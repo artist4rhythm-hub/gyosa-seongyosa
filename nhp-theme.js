@@ -175,7 +175,7 @@ export const THEME_CSS = `
 .nr.th-c td.sd{font-weight:800;color:#1E3932;font-size:11.8px}
 .nr.th-c td.lb{font-size:11px;font-weight:800;letter-spacing:.06em;color:#00704A;text-align:left;vertical-align:top;padding-top:8px}
 .nr.th-c table.score tr:not(.hd) td.b:last-child{font-size:17px;font-weight:900;color:#00704A}
-.nr.th-c table.att tr.hd:first-child td:not(:first-child){color:#00704A;border-bottom:1px solid #B5CBC0}
+.nr.th-c table.att tr.hd:first-child td:not(:first-child){color:#00704A}
 .nr.th-c .nn{font-size:12px;line-height:1.75;margin:4px 0 8px}
 .nr.th-c .nn b{color:#00704A;font-weight:800;letter-spacing:.04em}
 /* 출결 — 결석 · 지각 · 조퇴 · 체험학습 묶음 경계 */
@@ -197,6 +197,23 @@ export const THEME_CSS = `
 .nr.th-a tr.z td,.nr.th-c tr.z td{background:var(--zb)}
 .nr.th-a tr td.gp,.nr.th-c tr td.gp,.nr.th-a tr td.lb,.nr.th-c tr td.lb,.nr.th-a tr td.l0,.nr.th-c tr td.l0{background:var(--gp)}
 .nr.th-c tr.hd td{border-bottom-color:#9DB5AA}
+/* ▔ v221 머리 줄을 확연하게 — 위 굵은 선 + 아래 선 + 한 단계 진한 바탕 + 진한 글자 (음영 «없음»이어도 선으로 구분) */
+.nr.th-c{--hd:#C6DBCE;--hd2:#DBE9E1}
+.nr.th-c.sh2{--hd:#B2CFBE;--hd2:#CCE0D4}
+.nr.th-a{--hd:#E7E0CB;--hd2:#F1ECDD}
+.nr.th-a.sh2{--hd:#DAD0B3;--hd2:#E8E1CD}
+.nr.th-a.sh0,.nr.th-c.sh0{--hd:transparent;--hd2:transparent;--hdc:#1E3932}
+.nr.th-a tr.hd td,.nr.th-c tr.hd td{color:#1E3932;font-weight:800;border-top:1.5px solid #1E3932;border-bottom:1px solid #1E3932}
+.nr.th-a tr.hd td{padding-top:5.5px}.nr.th-c tr.hd td{padding-top:4.5px}      /* 위 선만큼 안쪽을 줄여 줄 높이는 그대로 (쪽 나눔이 달라지지 않게) */
+.nr.th-a tr.hd + tr.hd td{padding-top:7px}.nr.th-c tr.hd + tr.hd td{padding-top:6px}
+.nr.th-a tr.hd + tr.hd td,.nr.th-c tr.hd + tr.hd td{border-top:0}
+.nr.th-a tr.hd:has(+ tr.hd) td,.nr.th-c tr.hd:has(+ tr.hd) td{border-bottom:1px solid #9DB5AA}
+/* ▏ v221 표 왼쪽 목록 제목 칸 — 모두 가운데 (가로 · 세로) */
+.nr.th-a td.gp,.nr.th-c td.gp,.nr.th-a td.lb,.nr.th-c td.lb{text-align:center;vertical-align:middle;text-wrap:balance}
+.nr.th-c td.gp{letter-spacing:.03em}
+.nr.th-c td.gp,.nr.th-c td.lb{padding-top:6px}
+/* 옮겨 온 자유 표(raw)의 묶인 제목 칸 — 다른 제목 칸과 같은 글씨 */
+.nr.th-c table.raw td.gp,.nr.th-a table.raw td.gp{font-family:inherit;font-size:inherit;letter-spacing:0;color:#1E3932;font-weight:700}
 `;
 
 /* ── 칸 · 머리글 (A · C) ── */

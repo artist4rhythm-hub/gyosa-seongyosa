@@ -12,7 +12,7 @@
        - «교과 학습활동» 같은 큰 제목은 다음 칸과 함께 쪽을 넘김 (쪽 끝에 홀로 남지 않게)
        - 브라우저 인쇄에서 쪽 높이를 A4보다 아주 조금 작게 — 쪽 끝이 다음 장 맨 위로 밀려 잘리지 않게
    ═══════════════════════════════════════════════════════════ */
-import * as C from './nhp-core.js?v=217';
+import * as C from './nhp-core.js?v=221';
 const TH = C.TH;
 
 export const PAGE = { w: 794, h: 1123, m: 57, foot: 22 };   // A4 · 여백 15mm
@@ -129,6 +129,7 @@ function contHeadHTML(b, lang, no, theme){
 /* ═══ 쪽 나누기 — 문서 하나 → 쪽 요소들 ═══
    opt = { cover:true|false, coverKey:'cc1'…'old', inner:'old'|'a'|'c', shade:'0'|'1'|'2' (v145 음영), sign:{on,…}, draft, coverImg, logoImg, footL, footR(예전 모양) } */
 export async function paginate(doc, opt){
+  doc = C.polish(doc);      // 🗂 v221 옮겨 온 원본은 그릴 때만 다듬음 (머리 줄 · 목록 제목 가운데 · 긴 서술 줄 나눔)
   opt = opt || {};
   ensureCSS();
   const theme = (opt.inner === 'a' || opt.inner === 'c') ? opt.inner : 'old';

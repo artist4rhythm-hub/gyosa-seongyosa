@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=217';
+import * as TH from './nhp-theme.js?v=221';
 export { TH };
 
 export const ORG = 'daniel';
@@ -1159,9 +1159,11 @@ export const REPORT_CSS = `
 //         first=false — 위 줄에서 묶여 내려온 칸 때문에 이 줄 첫 칸이 실제로는 첫 칸이 아님 (음영 안 함)
 export function cellClass(c, edit, hd, idx, nohd, first){
   const gp = !hd && (c.gp || (c.rs > 1 && c.b && (!c.kd || c.kd === 'tx')));
-  return [c.b ? 'b' : '', c.al === 'c' ? 'c' : c.al === 'r' ? 'r' : '', c.mk ? 'mk' : '', c.sm ? 'sm' : '',
+  const l0 = !hd && !gp && !c.mk && idx === 0 && first !== false && c.kd !== 'lab' && c.kd !== 'sd' && ((!c.kd && c.b) || nohd);
+  const mid = c.al === 'c' || (l0 && !c.kd && !c.al && String(c.x || '').trim().length <= 24 && !/\n/.test(String(c.x || '').trim()));      // v221 짧은 목록 제목 칸은 가운데 (긴 서술 칸은 그대로)
+  return [c.b ? 'b' : '', mid ? 'c' : c.al === 'r' ? 'r' : '', c.mk ? 'mk' : '', c.sm ? 'sm' : '',
     !hd && c.kd === 'lab' ? 'lb' : '', gp ? 'gp' : '', !hd && c.kd === 'sd' ? 'sd' : '',
-    !hd && !gp && !c.mk && idx === 0 && first !== false && c.kd !== 'lab' && c.kd !== 'sd' && ((!c.kd && c.b) || nohd) ? 'l0' : '',
+    l0 ? 'l0' : '',
     edit && c.ut ? 'ut' : '', edit && c.ov ? 'ovr' : '', edit && c.hid ? 'hid' : ''].filter(Boolean).join(' ');
 }
 export function cellText(c, edit, theme){
@@ -1221,7 +1223,73 @@ export function numberSubjects(doc){
   (doc.blocks || []).forEach(b => { if(b.k === 'subj') m[b.id] = ++n; });
   return m;
 }
+/* 🗂 v221 옮겨 온 원본(src = import)을 «그릴 때만» 다듬음 — 저장된 원본은 그대로 (원본은 바꿀 수 없음)
+   ① 머리 줄 표시가 없는 자유 표(raw): 첫 줄이 짧은 제목들뿐이면 머리 줄로
+   ② 표 왼쪽의 목록 제목 칸: 가운데 정렬 + 옛 문서의 좁은 칸에 맞춰 넣었던 줄 바꿈을 풀어 다시 흐르게
+   ③ 줄 바꿈 없이 길게 이어진 서술: 문장 끝에서 두세 문장씩 줄을 나눔 */
+const POLISHED = new WeakMap();
+const oneLine = x => String(x || '').replace(/[ \t]*\n\s*(?!\s*\()/g, ' ').replace(/[ \t]*\n\s*(?=\()/g, '\n').replace(/[ \t]+/g, ' ').trim();
+export function softPara(x){
+  const s = String(x || '');
+  if(s.length < 260 || /\n/.test(s.trim())) return s;
+  // 문장 끝 = 글자 둘 이상 + 마침표(와 닫는 따옴표 · 괄호) 뒤의 빈칸 — «1. » · «5.21 » · «e.g. » 같은 곳에서는 끊지 않음 (옛 사파리도 읽는 정규식만 씀)
+  const parts = s.trim().replace(/([가-힣A-Za-z]{2}[.!?。]["'”’)\]]*)[ \t]+(?=\S)/g, '$1\u0000').split('\u0000');
+  if(parts.length < 3) return s;
+  const out = []; let cur = '';
+  parts.forEach((p, i) => {
+    cur = cur ? cur + ' ' + p : p;
+    const left = parts.slice(i + 1).join(' ').length;
+    if(cur.length >= 150 && left >= 90){ out.push(cur); cur = ''; }
+  });
+  if(cur) out.push(cur);
+  return out.join('\n');
+}
+function polishTable(t){
+  if(!t || t.cls !== 'raw' || t.auto || !(t.rows || []).length) return t;
+  const nc = colCount(t);
+  let rows = t.rows.map(r => Object.assign({}, r, { cells: (r.cells || []).map(c => Object.assign({}, c)) }));
+  const txt = c => String(c.x || '').trim();
+  if(!rows.some(r => r.hd) && rows.length >= 2 && nc >= 2){
+    const f = rows[0], cs = f.cells, short = c => { const x = oneLine(c.x); return x && x.length <= 16 && !/^[\d\s.,:~\-/()%]+$/.test(x) && !c.mk && !c.ov && !c.hid; };
+    const anyB = rows.some(r => r.cells.some(c => c.b));
+    const title = cs.length >= 2 && rowFull(f, nc) && cs.every(short)
+      && !cs.some(c => c.rs > 1)                                                        // 아래 줄까지 묶인 칸이 있으면 머리 줄이 아님 (쪽이 나뉠 때 표가 깨짐)
+      && (!anyB || cs.every(c => c.b))                                                  // 굵기 정보가 있는 표는 첫 줄이 모두 굵을 때만
+      && !rows.slice(1).some(r => r.cells.length === cs.length && r.cells.some((c, i) => txt(c) && txt(c) === txt(cs[i])));      // «제목–값» 줄이 되풀이되는 표는 머리 줄이 아님
+    const bodyLong = rows.slice(1).some(r => r.cells.some(c => txt(c).length > 16)) || rows.length >= 3;
+    if(title && bodyLong){
+      const mark = r => { r.hd = 1; r.cells.forEach(c => { c.x = oneLine(c.x); c.al = 'c'; c.b = 1; }); };
+      mark(f);
+      const g = rows[1];      // 2단 머리 줄 — 첫 줄에 합친 칸이 있고 둘째 줄도 짧은 제목뿐이면 함께
+      if(rows.length >= 3 && cs.some(c => c.cs > 1) && g.cells.length > cs.length && g.cells.every(short) && !g.cells.some(c => c.rs > 1)) mark(g);
+    }
+  }
+  const isLab = (r, c, i) => i === 0 && nc >= 2 && r.cells.length >= 2 && rowFull(r, nc) && txt(c) && txt(c).length <= 40 && !c.mk && !c.ov && !c.hid;
+  // 첫 칸이 «목록 제목» 칸인 표인지 — 어느 한 줄이라도 제목 옆에 긴 글이 있으면 그 표의 첫 칸은 모두 제목 칸 (한 표 안에서 모양이 섞이지 않게)
+  const labCol = rows.some(r => !r.hd && r.cells.some((c, i) => isLab(r, c, i)) && r.cells.some((o, k) => k > 0 && txt(o).length >= 30));
+  rows.forEach(r => {
+    if(r.hd) return;
+    r.cells.forEach((c, i) => {
+      if(isLab(r, c, i)){ c.x = oneLine(c.x); c.al = 'c'; if(labCol) c.b = 1; }
+      else if(txt(c).length >= 260 && !c.ov && !c.hid) c.x = softPara(c.x);
+    });
+  });
+  return Object.assign({}, t, { rows });
+}
+export function polish(doc){
+  if(!doc || doc.src !== 'import' || !Array.isArray(doc.blocks)) return doc;
+  if(POLISHED.has(doc)) return POLISHED.get(doc);
+  let out = doc;
+  try{
+    out = Object.assign({}, doc, { blocks: doc.blocks.map(b => Object.assign({}, b, {
+      tables: (b.tables || []).map(polishTable),
+      notes: (b.notes || []).map(n => (n && !n.ov && !n.hid && String(n.p || '').length >= 260) ? Object.assign({}, n, { p: softPara(n.p) }) : n) })) });
+  }catch(e){ out = doc; }
+  POLISHED.set(doc, out); POLISHED.set(out, out);
+  return out;
+}
 export function docHTML(doc, opt){
+  doc = polish(doc);
   opt = opt || {};
   const edit = !!opt.edit, lang = doc.lang || 'ko', theme = opt.theme || 'old', shade = opt.shade;
   const nos = numbersFor(doc, theme);
