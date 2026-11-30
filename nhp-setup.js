@@ -4,8 +4,8 @@
    · 학기 설정: 학기 정보 · 반과 담임 · 칸(과목 · 출결 · 담임평가 …) · 검토 순서와 검토관 · 담임평가 · 공통 목록 · 영문 · 용어 · 지난 나학평 가져오기
    ═══════════════════════════════════════════════════════════ */
 import * as IMP from './nhp-import.js?v=220';
-import * as GRP from './nhp-groups.js?v=144';
-import * as KEEP from './nhp-keep.js?v=212';
+import * as GRP from './nhp-groups.js?v=222';
+import * as KEEP from './nhp-keep.js?v=222';
 
 let A = null, C = null, esc = null, FS = null;
 const bind = a => { A = a; C = a.C; esc = a.esc; FS = a.FS; };
@@ -456,7 +456,7 @@ function secsHTML(t){
    · 칸을 눌러 여러 개 고름 · 과목 이름 = 그 줄 전체 · 반 이름 = 그 세로줄 전체 (부서를 골라 두면 그 부서만)
    · 고른 칸에 한 번에: 선생님 · 평가 방식 · 평가 틀 함께 쓰기 · 빼기 / 빈 자리 «＋» = 그 반에 칸 더하기(같은 과목 틀을 이어받음)
    · 부서 묶음은 학기 문서(nhpTerms.depts) — 기본 초등부 1~5 · 중등부 6~9 · 고등부 10~12 */
-let CV = '', MX_SEL = new Set(), MX_FOC = '', MX_DEPT = '', MX_F = '', MX_OFF = false;
+let CV = '', MX_SEL = new Set(), MX_FOC = '', MX_DEPT = '', MX_F = '', MX_OFF = false, MX_TRASH = false, TR_F = '', TR_SEL = new Set();
 const MX_NEW = {};      // 방금 만든 칸 — 목록에 아직 안 들어왔어도(곧 들어옴) 고른 채로 둠
 const mxFresh = id => MX_NEW[id] && Date.now() - MX_NEW[id] < 8000;
 const cvLoad = () => { try{ return localStorage.getItem('nhp_cv') || ''; }catch(e){ return ''; } };
@@ -518,7 +518,7 @@ function mxHTML(t){
   const cols = `grid-template-columns:var(--mxn,150px) repeat(${Math.max(1, vsecs.length)},minmax(54px,1fr))`;
   const fbtn = (k, l, cur, attr) => `<button class="mx-f${cur === k ? ' on' : ''}" data-${attr}="${esc(k)}">${l}</button>`;
   const head = `<div class="mx-tool"><div class="mx-stat"><span>반 <b>${M.secs.length}</b></span><span>칸 <b>${all.length}</b></span><span>틀 준비 <b class="ok">${subj.filter(s => !noFrame(s)).length}</b> / ${subj.length}</span><span>선생님 없음 <b class="${all.some(noTch) ? 'bad' : ''}">${all.filter(noTch).length}</b></span></div>
-      <span class="nh-sp"></span><button class="nh-btn sm" data-st="inherit">↩ 지난 학기 평가 틀</button><button class="nh-btn sm g" data-mxa="addsubj">＋ 과목 더하기</button></div>
+      <span class="nh-sp"></span>${trashList().length || MX_TRASH ? `<button class="nh-btn sm tr-open${MX_TRASH ? ' on' : ''}" data-mxa="trash" aria-pressed="${MX_TRASH}" title="뺀 칸 — 선생님 · 평가 틀 · 학생 입력을 그대로 보관해요">🗑 뺀 칸 <b>${trashList().length}</b></button>` : ''}<button class="nh-btn sm" data-st="inherit">↩ 지난 학기 평가 틀</button><button class="nh-btn sm g" data-mxa="addsubj">＋ 과목 더하기</button></div>
     <div class="mx-tool"><span class="mx-l">부서</span>${fbtn('', '전체', MX_DEPT, 'mxdept')}${M.groups.map(g => fbtn(g.d.id, `${esc(g.d.name)}${g.d.from ? ` ${esc(g.d.from)}~${esc(g.d.to)}` : ''}`, MX_DEPT, 'mxdept')).join('')}<button class="nh-btn xs ghost" data-mxa="depts">부서 묶음 고치기</button>
       <span class="nh-sp"></span><span class="mx-l">보기</span>${fbtn('', '모두', MX_F, 'mxf')}${fbtn('frame', '틀 없는 칸만', MX_F, 'mxf')}${fbtn('tch', '선생님 없는 칸만', MX_F, 'mxf')}</div>`;
   const grid = `<div class="mx-tw"><div class="mx-t" style="min-width:${120 + vsecs.length * 56}px">
@@ -531,7 +531,7 @@ function mxHTML(t){
           ${r.grp.length && !n ? `<div class="mx-g" style="grid-column:span ${Math.max(1, vsecs.length)}">👥 조별 과목 — 조마다 칸 ${r.grp.length}개 (아래 «조별 과목»에서)</div>`
             : vsecs.map(sec => r.cells[sec.id] ? mxCellHTML(r.cells[sec.id]) : `<button class="mx-c add" data-mxadd="${esc(r.key)}|${esc(sec.id)}" title="${esc(r.name)} — ${esc(C.secLabel(sec))}에 칸 더하기" aria-label="${esc(r.name)} ${esc(C.secLabel(sec))}에 칸 더하기">＋</button>`).join('')}</div>` + tail; }).join('') || '<div class="nh-empty">여기에 해당하는 칸이 없어요.</div>'}
     </div></div>`;
-  return `<div class="mx-wrap"><div class="mx-main">${head}${grid}</div><aside class="mx-side">${mxSideHTML(M)}</aside></div>${mxBarHTML(M)}`;
+  return `<div class="mx-wrap"><div class="mx-main">${head}${grid}</div><aside class="mx-side${MX_TRASH ? ' tr' : ''}">${MX_TRASH ? trashHTML() : mxSideHTML(M)}</aside></div>${mxBarHTML(M)}`;
 }
 function mxSideHTML(M){
   const f = MX_FOC && A.subOf(MX_FOC); const r = f && mxRowOf(M, f.id);
@@ -554,14 +554,14 @@ function mxBarHTML(M){
   const rs = [...new Set(sel.map(s => (mxRowOf(M, s.id) || {}).name).filter(Boolean))];
   const nSubj = sel.filter(s => s.kind === 'subj').length;
   return `<div class="mx-bar"><b>${sel.length}칸 고름</b><span class="w">${esc(rs.slice(0, 3).join(' · '))}${rs.length > 3 ? ` 외 ${rs.length - 3}` : ''}</span><span class="nh-sp"></span>
-    <button data-mxa="tch">선생님 바꾸기</button><button data-mxa="type"${nSubj ? '' : ' disabled'}>평가 방식</button><button class="gold" data-mxa="share"${nSubj >= 2 ? '' : ' disabled'} title="고른 교과 칸들이 한 평가 틀을 함께 써요">평가 틀 함께 쓰기</button>
+    <button class="hr" data-mxa="hr" title="고른 칸마다 그 반의 나학평 담임 선생님이 맡아요">🏫 각 반 담임으로</button><button data-mxa="tch">선생님 넣기 · 빼기</button><button data-mxa="type"${nSubj ? '' : ' disabled'}>평가 방식</button><button class="gold" data-mxa="share"${nSubj >= 2 ? '' : ' disabled'} title="고른 교과 칸들이 한 평가 틀을 함께 써요">평가 틀 함께 쓰기</button>
     ${sel.length === 1 ? `<button data-mxgo="s/${esc(sel[0].id)}/${sel[0].kind === 'subj' ? 'set' : 'in'}">칸 열기</button>` : ''}<button class="del" data-mxa="del">칸 빼기</button><button class="x" data-mxa="clear" aria-label="고르기 풀기">고르기 풀기</button></div>`;
 }
 function mxDraw(){
   const box = document.getElementById('mx-root'); if(!box || !A.TERM) return;
   const tw = box.querySelector('.mx-tw'); const x = tw ? tw.scrollLeft : 0, y = window.scrollY;
   const f = document.activeElement; let back = '';
-  if(f && box.contains(f)){ const k = ['mxc', 'mxrow', 'mxcol', 'mxpick', 'mxadd', 'mxdept', 'mxf', 'mxa'].find(k2 => k2 in f.dataset); if(k) back = `[data-${k}="${CSS.escape(f.dataset[k])}"]`; }
+  if(f && box.contains(f)){ const k = ['mxc', 'mxrow', 'mxcol', 'mxpick', 'mxadd', 'mxdept', 'mxf', 'mxa', 'trf', 'trpick', 'trback'].find(k2 => k2 in f.dataset); if(k) back = `[data-${k}="${CSS.escape(f.dataset[k])}"]`; }
   box.innerHTML = mxHTML(A.TERM);
   if(back){ const el = box.querySelector(back); if(el) el.focus({ preventScroll: true }); }
   const tw2 = box.querySelector('.mx-tw'); if(tw2) tw2.scrollLeft = x; window.scrollTo(0, y);
@@ -596,23 +596,163 @@ function mxBind(el){
     if(d.mxadd){ const i = d.mxadd.lastIndexOf('|'); return mxAdd(M.rows.find(x => x.key === d.mxadd.slice(0, i)), A.secOf(d.mxadd.slice(i + 1))); }
     const sel = [...MX_SEL].map(id => A.subOf(id)).filter(s => s && !s.removed && !s.grp);
     if(d.mxa === 'clear'){ MX_SEL.clear(); return mxDraw(); }
+    if(d.mxa === 'trash'){ MX_TRASH = !MX_TRASH; TR_SEL.clear(); return mxDraw(); }
+    if('trf' in d){ TR_F = d.trf; return mxDraw(); }
+    if(d.trpick){ if(TR_SEL.has(d.trpick)) TR_SEL.delete(d.trpick); else TR_SEL.add(d.trpick); return mxDraw(); }
+    if(d.trback) return trashBack(d.trback === '*' ? [...TR_SEL] : [d.trback]);
     if(d.mxa === 'off'){ MX_OFF = !MX_OFF; return mxDraw(); }
     if(d.mxa === 'addsubj') return mxAddSubj(M);
     if(d.mxa === 'depts') return mxDepts();
     if(d.mxa === 'tch') return mxTeachers(sel);
+    if(d.mxa === 'hr') return mxHr(sel);
     if(d.mxa === 'type') return mxType(sel.filter(s => s.kind === 'subj'));
     if(d.mxa === 'share') return mxShare(sel.filter(s => s.kind === 'subj'));
     if(d.mxa === 'del') return mxDel(sel);
   };
 }
+/* ── v222 선생님 묶음 — 부서(초등 · 중등 · 고등)마다: 그 부서 반의 담임 + 그 부서 칸을 맡은 선생님 · 손으로 옮긴 것(학기 문서 staffDept)이 먼저 ── */
+function tGroups(t){
+  const depts = deptsOf(t).filter(d => (t.sections || []).some(sec => deptIdOf(t, sec) === d.id));
+  const man = t.staffDept || {}; const sc = {}, hr = {};
+  const bump = (u, d, n) => { if(!u) return; sc[u] = sc[u] || {}; sc[u][d] = (sc[u][d] || 0) + n; };
+  (t.sections || []).forEach(sec => { const d = deptIdOf(t, sec) || '_'; if(sec.hrUid){ (hr[sec.hrUid] = hr[sec.hrUid] || []).push(Number(sec.gradeNo) || 0); bump(sec.hrUid, d, 100); } });
+  A.SUBS.filter(s => !s.removed && !s.grp).forEach(s => { const sec = A.secOf(s.secId); if(!sec) return; const d = deptIdOf(t, sec) || '_'; (s.teacherUids || []).forEach(u => bump(u, d, 1)); });
+  const ids = new Set(depts.map(d => d.id));
+  const hand = u => !!(man[u] && (ids.has(man[u]) || man[u] === '_'));
+  const deptOf = u => { if(hand(u)) return man[u]; const o = sc[u] || {}; const best = Object.keys(o).filter(k => ids.has(k)).sort((x, y) => o[y] - o[x])[0]; return best || '_'; };
+  const role = s => { const g = (hr[s.uid] || []).slice().sort((x, y) => x - y); const base = g.length ? `담임 ${g.join(' · ')}` : [s.role === 'partner' ? '협력' : '', s.position || ''].filter(Boolean).join(' '); return (base + (otherOrg(s) ? ' 그루터기' : '')).trim(); };
+  const people = A.staffPick().map(s => ({ uid: s.uid, name: s.name || '', role: role(s), hr: !!(hr[s.uid] || []).length, dept: deptOf(s.uid), hand: hand(s.uid) }));
+  const groups = depts.map(d => ({ id: d.id, name: d.name, sub: `${d.from}~${d.to}학년`, people: people.filter(p => p.dept === d.id) })).concat([{ id: '_', name: '그 밖', sub: '부서에 들지 않은 선생님', people: people.filter(p => p.dept === '_') }]);
+  return { depts, groups: groups.filter(g => g.people.length), people };
+}
+/* 고른 칸에 «넣기 · 빼기 · 바꾸기» — 칸마다 새 명단 (바뀌지 않는 칸은 건드리지 않음) */
+function tchPlan(ok, mode, uids){
+  const out = [];
+  ok.forEach(s => { const cur = s.teacherUids || [];
+    const nx = mode === 'add' ? cur.concat(uids.filter(u => !cur.includes(u))) : mode === 'del' ? cur.filter(u => !uids.includes(u)) : uids.slice();
+    if(nx.length !== cur.length || nx.some((u, i) => u !== cur[i])) out.push({ s, nx }); });
+  return out;
+}
 async function mxTeachers(sel){
   const { ok, locked } = mxLockedOut(sel); if(!ok.length) return A.toast('고른 칸이 모두 승인되어 잠겨 있어요.', 'err');
-  const common = (ok[0].teacherUids || []).filter(u => ok.every(s => (s.teacherUids || []).includes(u)));
-  const r = await pickPeople(A, `${ok.length}칸 — 맡은 선생님`, common, { help: `고른 <b>${ok.length}칸 모두</b> 여기서 고른 선생님(들)로 바뀌어요. 여러 분을 고르면 함께 입력할 수 있어요.${locked ? ` (승인된 ${locked}칸은 그대로)` : ''}` });
-  if(r == null) return;
-  const res = await mxEach(ok, s => A.saveSub(s.id, { teacherUids: r, turn: C.turnOf(Object.assign({}, s, { teacherUids: r })) }), '선생님을 바꾸는 중…');
+  let G = tGroups(A.TERM); let mode = 'add', q = '', edit = false; const pick = new Set();
+  const held = u => ok.filter(s => (s.teacherUids || []).includes(u)).length;
+  const closed = [...new Set(ok.flatMap(s => s.teacherUids || []))].filter(u => !G.people.some(p => p.uid === u));      // 나학평이 닫혔거나 명부에 없는 분 — 빼기 쉽게 따로
+  const ML = { add: ['＋ 넣기', '지금 맡은 선생님은 그대로 두고, 고른 분을 더해요'], del: ['－ 빼기', '고른 분만 빼요 — 다른 선생님은 그대로'], rep: ['⇄ 바꾸기', '고른 칸 모두 여기서 고른 분들로 통째로 바뀌어요'] };
+  const m = A.modal(`${ok.length}칸 — 맡은 선생님`, `<div class="tp">
+      <div class="tp-row"><span class="tp-l">무엇을</span><span data-modes class="tp-m"></span><span class="tp-d" data-md></span></div>
+      <div class="tp-row"><span class="tp-l">찾기</span><input class="nh-in" data-q placeholder="이름 찾기" aria-label="이름 찾기" style="flex:1;min-width:120px"><button class="nh-btn sm" data-ed></button></div>
+      <div class="nh-desc" style="margin:0">나학평을 열 수 있는 선생님만 나와요. 묶음은 그 부서 반의 담임 · 그 부서 칸을 맡은 선생님으로 저절로 나뉘고, «묶음 고치기»에서 옮길 수 있어요.</div>
+      <div data-list class="tp-list"></div><div class="tp-pre" data-pre aria-live="polite"></div></div>`,
+    `<span class="nh-desc" data-n style="margin:0 auto 0 0"></span><button class="nh-btn" data-c>취소</button><button class="nh-btn p" data-ok></button>`, 'mid');
+  const $ = k => m.box.querySelector(k);
+  const vis = p => !q || p.name.includes(q);
+  const pre = () => {
+    const uids = [...pick]; const P = uids.length ? tchPlan(ok, mode, uids) : [];
+    const none = P.filter(x => !x.nx.length).length;
+    $('[data-n]').textContent = `${pick.size}명 고름`;
+    const b = $('[data-ok]'); const lab = { add: '넣기', del: '빼기', rep: '바꾸기' }[mode];
+    b.textContent = P.length ? `${P.length}칸${mode === 'del' ? '에서' : mode === 'add' ? '에' : ''} ${lab}` : lab; b.disabled = edit || !P.length;
+    $('[data-pre]').innerHTML = edit ? '묶음을 옮기면 바로 저장돼요 (이 학기에만 · 평가 내용에는 영향이 없어요).'
+      : !uids.length ? '선생님을 골라 주세요.'
+      : `<b>이렇게 바뀌어요</b> ${ok.length}칸 중 <b>${P.length}칸</b>${mode === 'add' ? `에 ${uids.length}명을 더함` : mode === 'del' ? `에서 ${uids.length}명을 뺌` : `을 고른 ${uids.length}명으로 바꿈`}${ok.length - P.length ? ` · ${ok.length - P.length}칸은 이미 그 모습이라 그대로` : ''}${none ? ` · <b class="bad">${none}칸은 맡은 선생님이 없게 돼요</b>` : ''}${locked ? ` · 승인되어 잠긴 ${locked}칸은 건드리지 않음` : ''}`;
+  };
+  const draw = () => {
+    $('[data-modes]').innerHTML = Object.keys(ML).map(k => `<button class="mx-f${mode === k ? ' on' : ''}" data-mode="${k}" aria-pressed="${mode === k}">${ML[k][0]}</button>`).join('');
+    $('[data-md]').textContent = ML[mode][1]; $('[data-ed]').textContent = edit ? '✓ 묶음 고치기 끝' : '묶음 고치기'; $('[data-ed]').classList.toggle('g', edit);
+    const opt = cur => G.depts.map(d => `<option value="${esc(d.id)}"${cur === d.id ? ' selected' : ''}>${esc(d.name)}</option>`).join('') + `<option value="_"${cur === '_' ? ' selected' : ''}>그 밖</option>`;
+    const row = p => { const n = held(p.uid);
+      return edit ? `<label class="tp-p ed"><span class="nm">${esc(p.name)}</span><select class="nh-sel" data-dept="${esc(p.uid)}" aria-label="${esc(p.name)} 묶음">${opt(p.dept)}</select></label>`
+        : `<label class="tp-p${pick.has(p.uid) ? ' on' : ''}"><input type="checkbox" value="${esc(p.uid)}"${pick.has(p.uid) ? ' checked' : ''}><span class="nm">${esc(p.name)}</span><small>${esc(p.role)}</small>${n ? `<i title="고른 칸 중 ${n}칸을 맡고 있어요">${n}칸</i>` : ''}</label>`; };
+    $('[data-list]').innerHTML = (G.groups.map(g => { const P = g.people.filter(vis); if(!P.length) return '';
+      const all = P.every(p => pick.has(p.uid)); const nHr = g.people.filter(p => p.hr).length;
+      return `<section class="tp-g"><div class="tp-gh"><label><input type="checkbox" data-gall="${esc(g.id)}"${all ? ' checked' : ''}${edit ? ' disabled' : ''}><b>${esc(g.name)}</b></label><small>${esc(g.sub)} · ${g.people.length}명${nHr ? ` · 담임 ${nHr}` : ''}</small><span class="nh-sp"></span>
+          ${edit ? '' : `${nHr ? `<button class="nh-btn xs" data-ghr="${esc(g.id)}" aria-label="${esc(g.name)} 담임만 고르기">담임만</button>` : ''}<button class="nh-btn xs" data-gset="${esc(g.id)}" aria-label="${esc(g.name)} 모두 고르기">모두</button><button class="nh-btn xs ghost" data-gclr="${esc(g.id)}" aria-label="${esc(g.name)} 고른 것 풀기">풀기</button>`}</div>
+        <div class="tp-ps">${P.map(row).join('')}</div></section>`; }).join('')
+      + (closed.length && !edit ? `<section class="tp-g"><div class="tp-gh"><b>⚠ 나학평이 닫혔거나 명부에 없는 분</b><small>고른 칸에 남아 있어요 — «빼기»로 뺄 수 있어요</small></div><div class="tp-ps">${closed.map(u => `<label class="tp-p${pick.has(u) ? ' on' : ''}"><input type="checkbox" value="${esc(u)}"${pick.has(u) ? ' checked' : ''}><span class="nm">${esc(A.staffName(u) || '(퇴직?)')}</span><i>${held(u)}칸</i></label>`).join('')}</div></section>` : ''))
+      || '<div class="nh-empty">찾는 이름이 없어요.</div>';
+    pre();
+  };
+  m.box.addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; const d = b.dataset;
+    if(d.mode){ mode = d.mode; return draw(); }
+    const g = G.groups.find(x => x.id === (d.ghr || d.gset || d.gclr));
+    if(d.ghr && g){ g.people.forEach(p => pick.delete(p.uid)); g.people.filter(p => p.hr && vis(p)).forEach(p => pick.add(p.uid)); return draw(); }
+    if(d.gset && g){ g.people.filter(vis).forEach(p => pick.add(p.uid)); return draw(); }
+    if(d.gclr && g){ g.people.forEach(p => pick.delete(p.uid)); return draw(); }
+    if('ed' in d){ edit = !edit; return draw(); } });
+  m.box.addEventListener('change', async e => { const x = e.target;
+    if(x.dataset.gall){ const g = G.groups.find(y => y.id === x.dataset.gall); if(g) g.people.filter(vis).forEach(p => { if(x.checked) pick.add(p.uid); else pick.delete(p.uid); }); return draw(); }
+    if(x.dataset.dept){ const man = Object.assign({}, A.TERM.staffDept || {}); man[x.dataset.dept] = x.value;
+      if(await saveTerm({ staffDept: man })){ G = tGroups(A.TERM); draw(); } return; }
+    if(x.type === 'checkbox' && x.value){ if(x.checked) pick.add(x.value); else pick.delete(x.value); const l = x.closest('.tp-p'); if(l) l.classList.toggle('on', x.checked);
+      m.box.querySelectorAll('[data-gall]').forEach(c => { const g = G.groups.find(y => y.id === c.dataset.gall); const P = g ? g.people.filter(vis) : []; c.checked = !!P.length && P.every(p => pick.has(p.uid)); }); pre(); } });
+  $('[data-q]').addEventListener('input', e => { q = e.target.value.trim(); draw(); });
+  $('[data-c]').onclick = () => m.close();
+  $('[data-ok]').onclick = async () => {
+    const uids = [...pick]; const P = uids.length ? tchPlan(ok, mode, uids) : []; if(!P.length) return;
+    const none = P.filter(x => !x.nx.length).length;
+    if(none && !(await A.confirm('맡은 선생님이 없게 되는 칸', `이대로 하면 <b>${none}칸</b>은 맡은 선생님이 없게 돼요 (표에 «미정»으로 보여요). 계속할까요?`, '계속', true))) return;
+    m.close();
+    const res = await mxEach(P.map(x => x.s), s => { const nx = tchPlan([s], mode, uids)[0]; if(!nx) return null; return A.saveSub(s.id, { teacherUids: nx.nx, turn: C.turnOf(Object.assign({}, s, { teacherUids: nx.nx })) }); }, '선생님을 바꾸는 중…');
+    try{ await applyReview(A.TERM); }catch(e){ console.warn(e); }
+    A.toast(`${res.n}칸의 맡은 선생님을 ${{ add: '넣었어요', del: '뺐어요', rep: '바꿨어요' }[mode]} ✓${res.bad ? ` · ${res.bad}칸은 못 바꿈` : ''} — 되돌리려면 ⏱ 설정 타임머신`, res.bad ? 'err' : ''); PANE = 'cells'; rerender();
+  };
+  draw();
+}
+/* ── v222 🏫 각 반 담임으로 — 고른 칸마다 그 반의 나학평 담임이 맡음 ── */
+async function mxHr(sel){
+  const { ok, locked } = mxLockedOut(sel); if(!ok.length) return A.toast('고른 칸이 모두 승인되어 잠겨 있어요.', 'err');
+  const hrOf = s => { const sec = A.secOf(s.secId); return (sec && sec.hrUid) || ''; };
+  const noHr = ok.filter(s => !hrOf(s));
+  const todo = ok.filter(s => { const h = hrOf(s); const cur = s.teacherUids || []; return h && !(cur.length === 1 && cur[0] === h); });
+  const same = ok.length - noHr.length - todo.length;
+  if(!todo.length) return A.toast(noHr.length ? `담임이 정해지지 않은 반이에요 (${noHr.length}칸) — «반 · 나학평 담임»에서 먼저 정해 주세요.` : '이미 모두 그 반 담임이 맡고 있어요.', noHr.length ? 'err' : '');
+  const list = todo.slice(0, 12).map(s => `${esc(C.secLabel(A.secOf(s.secId)))} <small>${esc(A.subLabel(s))}</small> — ${esc(names(s.teacherUids).join(', ') || '미정')} → <b>${esc(A.staffName(hrOf(s)) || '(담임)')}</b>`).join('<br>') + (todo.length > 12 ? `<br><small>외 ${todo.length - 12}칸</small>` : '');
+  const off = [...new Set(todo.map(hrOf))].filter(u => !A.nhpOk(u));
+  if(!(await A.confirm(`🏫 각 반 담임으로 — ${todo.length}칸`, `<div class="ck-sum">${list}</div>이 칸들을 <b>그 반의 나학평 담임 선생님</b>이 맡아요 (지금 맡은 선생님은 빠져요).${same ? `<br>· 이미 담임이 맡은 ${same}칸은 그대로` : ''}${noHr.length ? `<br>· 담임이 없는 반의 ${noHr.length}칸은 그대로` : ''}${locked ? `<br>· 승인되어 잠긴 ${locked}칸은 건드리지 않음` : ''}${off.length ? `<br><b style="color:var(--danger)">⚠ ${off.map(u => esc(A.staffName(u))).join(' · ')} 선생님은 나학평이 닫혀 있어요.</b>` : ''}<br><small>되돌리려면 ⏱ 설정 타임머신에서요.</small>`, '담임으로 바꾸기'))) return;
+  const res = await mxEach(todo, s => { const h = hrOf(s); if(!h) return null; return A.saveSub(s.id, { teacherUids: [h], turn: C.turnOf(Object.assign({}, s, { teacherUids: [h] })) }); }, '담임 선생님으로 바꾸는 중…');
   try{ await applyReview(A.TERM); }catch(e){ console.warn(e); }
-  A.toast(`${res.n}칸의 맡은 선생님을 바꿨어요 ✓${res.bad ? ` · ${res.bad}칸은 못 바꿈` : ''}`, res.bad ? 'err' : ''); PANE = 'cells'; rerender();
+  A.toast(`${res.n}칸을 각 반 담임 선생님으로 바꿨어요 ✓${res.bad ? ` · ${res.bad}칸은 못 바꿈` : ''}`, res.bad ? 'err' : ''); PANE = 'cells'; rerender();
+}
+/* ── v222 🗑 뺀 칸 (휴지통) — 칸은 지워지지 않고 removed 표시만 · 여기서 그대로 되살림 (조별 과목으로 옮긴 칸은 «조 편성 타임머신»에서) ── */
+/* 뺀 때 · 뺀 사람 — updatedAt 은 검토 순서를 다시 맞출 때도 바뀌므로 따로 적어 둠 (승인되어 잠긴 칸은 규칙상 적을 수 없어 건너뜀) */
+const rmStamp = s => (s && s.state === 'done') ? {} : { rmAt: Date.now(), rmBy: A.CU.uid };
+const trMs = t => (t && typeof t.toMillis === 'function') ? t.toMillis() : (t && t.seconds ? t.seconds * 1000 : 0);
+function trashList(){ return A.SUBS.filter(s => s.removed && !s.grp && !s.grpTo).sort((a, b) => (Number(b.rmAt) || 0) - (Number(a.rmAt) || 0) || String(A.subLabel(a)).localeCompare(String(A.subLabel(b)), 'ko')); }
+function trashWhy(s){
+  if(!A.secOf(s.secId)) return '반이 없어졌어요';
+  if(A.SUBS.some(x => !x.removed && !x.grp && x.id !== s.id && x.secId === s.secId && x.kind === s.kind && (s.kind !== 'subj' || C.normKey(x.name) === C.normKey(s.name)))) return '같은 칸이 이미 있어요';
+  if(s.kind === 'subj' && A.SUBS.some(x => x.grp && !x.removed && C.normKey(x.name) === C.normKey(s.name))) return '지금은 조별 과목이에요';
+  return '';
+}
+function trashHTML(){
+  const L = trashList(); const me = A.CU.uid;
+  const n = s => (s.cnt && s.cnt.done) || 0;
+  const S = L.filter(s => TR_F === 'in' ? n(s) > 0 : TR_F === 'me' ? s.rmBy === me : true);
+  TR_SEL = new Set([...TR_SEL].filter(id => S.some(s => s.id === id && !trashWhy(s))));
+  const when = s => { const m = Number(s.rmAt) || 0; if(!m) return ''; const d = new Date(m), now = new Date(); const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; return d.toDateString() === now.toDateString() ? `오늘 ${hm}` : `${d.getMonth() + 1}/${d.getDate()} ${hm}`; };
+  const f = (k, l) => `<button class="mx-f${TR_F === k ? ' on' : ''}" data-trf="${k}" aria-pressed="${TR_F === k}">${l}</button>`;
+  return `<div class="tr-h"><b>🗑 뺀 칸 ${L.length}</b><small>이번 학기</small><span class="nh-sp"></span><button class="nh-btn xs" data-mxa="trash">닫기</button></div>
+    <div class="tr-f">${f('', `모두 ${L.length}`)}${f('in', `입력이 있는 칸 ${L.filter(s => n(s) > 0).length}`)}${f('me', '내가 뺀 것')}</div>
+    ${S.map(s => { const why = trashWhy(s); const it = ((s.setup || {}).items || []).length; const keep = [n(s) ? `학생 ${n(s)}명 입력` : '', s.kind === 'subj' && it ? `평가 틀 ${it}항목` : ''].filter(Boolean).join(' · ');
+      return `<div class="tr-i"><button class="cb${TR_SEL.has(s.id) ? ' on' : ''}" data-trpick="${esc(s.id)}" aria-pressed="${TR_SEL.has(s.id)}" aria-label="${esc(A.subLabel(s))} ${esc(C.secLabel(A.secOf(s.secId)) || '')} 고르기"${why ? ' disabled' : ''}>${TR_SEL.has(s.id) ? '✓' : ''}</button>
+        <div class="a"><div><b>${esc(A.subLabel(s))}</b> <small>${esc(C.secLabel(A.secOf(s.secId)) || '')}</small></div><small>${esc([when(s), s.rmBy && A.staffName(s.rmBy) ? A.staffName(s.rmBy) + ' 선생님이 뺌' : '', names(s.teacherUids).length ? '맡은 선생님 ' + names(s.teacherUids).join(', ') : ''].filter(Boolean).join(' · '))}</small>
+          <div><span class="k${keep ? ' on' : ''}">${keep ? esc(keep) + ' 보관 중' : '입력 없음'}</span>${why ? `<span class="k bad">${esc(why)}</span>` : ''}</div></div>
+        <button class="nh-btn xs" data-trback="${esc(s.id)}"${why ? ' disabled' : ''}>되살리기</button></div>`; }).join('') || '<div class="nh-empty">여기에 해당하는 뺀 칸이 없어요.</div>'}
+    ${TR_SEL.size ? `<div class="tr-b"><button class="nh-btn sm p" data-trback="*">고른 ${TR_SEL.size}칸 되살리기</button></div>` : ''}
+    <div class="nh-desc" style="margin-top:10px">뺀 칸은 지워지지 않아요 — 선생님 · 평가 틀 · 학생 입력을 그대로 보관해요. 조별 과목으로 바꾸며 접어 둔 반별 칸은 아래 «조별 과목 › ⏱ 조 편성 타임머신»에서 되살려요. 누가 · 언제 뺐는지는 이번 판(v222)부터 남아요.</div>`;
+}
+async function trashBack(ids){
+  const L = ids.map(id => A.subOf(id)).filter(s => s && s.removed && !s.grp && !s.grpTo && !trashWhy(s)); if(!L.length) return;
+  const inN = L.reduce((a, s) => a + ((s.cnt && s.cnt.done) || 0), 0);
+  const list = L.slice(0, 8).map(s => `${esc(A.subLabel(s))} <small>${esc(C.secLabel(A.secOf(s.secId)))}${names(s.teacherUids).length ? ' · ' + esc(names(s.teacherUids).join(', ')) : ''}</small>`).join('<br>') + (L.length > 8 ? `<br><small>외 ${L.length - 8}칸</small>` : '');
+  if(!(await A.confirm(`🗑 되살리기 — ${L.length}칸`, `<div class="ck-sum">${list}</div>뺄 때 모습 그대로 돌아와요 — 맡은 선생님의 «내 할 일»에 다시 보이고 출력에도 나와요.${inN ? `<br>학생 입력 <b>${inN}명분</b>도 함께 돌아와요.` : ''}`, '되살리기'))) return;
+  window.showLoading && showLoading('되살리는 중…'); let n = 0, bad = 0;
+  try{ for(const s0 of L){ const s = A.subOf(s0.id); if(!s || !s.removed || s.grpTo || trashWhy(s)){ bad++; continue; }
+      try{ mine(); await A.saveSub(s.id, s.state === 'done' ? { removed: false } : { removed: false, turn: C.turnOf(Object.assign({}, s, { removed: false })), rmAt: FS.deleteField(), rmBy: FS.deleteField() }); TR_SEL.delete(s.id); MX_NEW[s.id] = Date.now(); n++; }catch(e){ bad++; console.warn('되살리기', s.id, e); } } }
+  finally{ window.hideLoading && hideLoading(); }
+  try{ await applyReview(A.TERM); }catch(e){ console.warn(e); }
+  A.toast(`${n}칸을 되살렸어요 ✓${bad ? ` · ${bad}칸은 못 되살림` : ''}`, bad ? 'err' : ''); PANE = 'cells'; rerender();
 }
 async function mxType(sel){
   const { ok, locked } = mxLockedOut(sel); if(!ok.length) return A.toast('바꿀 수 있는 교과 칸이 없어요.', 'err');
@@ -652,7 +792,7 @@ async function mxDel(sel){
   const filled = ok.filter(s => s.cnt && s.cnt.done > 0).length;
   const list = ok.slice(0, 8).map(s => `${esc(A.subLabel(s))} <small>${esc(C.secLabel(A.secOf(s.secId)))}</small>`).join('<br>') + (ok.length > 8 ? `<br><small>외 ${ok.length - 8}칸</small>` : '');
   if(!(await A.confirm(`칸 빼기 — ${ok.length}칸`, `<div class="ck-sum">${list}</div>이 칸들을 뺍니다. 출력에 나오지 않고, 맡은 선생님의 «내 할 일»에서도 사라져요.${filled ? `<br><b>이미 입력이 있는 칸이 ${filled}개</b> 있어요 — 지우지 않고 보관해요 (빈 자리의 ＋를 누르면 입력과 함께 돌아와요).` : ''}${locked ? `<br>승인된 ${locked}칸은 그대로 두어요.` : ''}`, '빼기', true))) return;
-  const res = await mxEach(ok, s => A.saveSub(s.id, { removed: true, turn: [] }), '칸을 빼는 중…');
+  const res = await mxEach(ok, s => A.saveSub(s.id, Object.assign({ removed: true, turn: [] }, rmStamp(s))), '칸을 빼는 중…');
   ok.forEach(s => MX_SEL.delete(s.id));
   A.toast(`${res.n}칸을 뺐어요${res.bad ? ` · ${res.bad}칸은 못 뺌` : ''}`, res.bad ? 'err' : ''); PANE = 'cells'; rerender();
 }
@@ -677,7 +817,7 @@ async function mxAdd(r, sec){
       if(key && sib && !sib.share && key === 'sh_' + sib.id && sib.state !== 'done'){ mine(); await A.saveSub(sib.id, { share: key }); }
     } else id = await newCell(sec, r.kind);
     MX_NEW[id] = Date.now(); MX_SEL = new Set([id]); MX_FOC = id;
-    A.toast(r.kind === 'subj' && !old ? '칸을 더했어요 — 아래 띠에서 «선생님 바꾸기»로 맡은 선생님을 정해 주세요.' : '칸을 더했어요 ✓'); PANE = 'cells'; rerender();
+    A.toast(r.kind === 'subj' && !old ? '칸을 더했어요 — 아래 띠에서 «선생님 넣기 · 빼기»로 맡은 선생님을 정해 주세요.' : '칸을 더했어요 ✓'); PANE = 'cells'; rerender();
   }catch(e){ A.toast('더하지 못했어요 — ' + A.errText(e), 'err'); }
 }
 /* ＋ 과목 더하기 — 이름 · 방식 · 반(부서째로)을 한 번에 */
@@ -716,7 +856,7 @@ function mxAddSubj(M){
     window.hideLoading && hideLoading();
     made.forEach(x => { MX_NEW[x.id] = Date.now(); }); MX_SEL = new Set(made.map(x => x.id)); MX_FOC = (made[0] || {}).id || '';
     const rev = made.filter(x => x.old).length;
-    A.toast(`«${name}» ${made.length}칸을 더했어요${rev ? ` (그중 ${rev}칸은 보관해 둔 칸을 예전 모습 그대로 되살림)` : ''}${skip ? ` · 이미 있는 ${skip}반은 건너뜀` : ''}${bad ? ` · ${bad}반은 못 더함` : ''} — 아래 띠에서 «선생님 바꾸기»로 맡은 선생님을 정해 주세요.`, bad ? 'err' : ''); PANE = 'cells'; rerender();
+    A.toast(`«${name}» ${made.length}칸을 더했어요${rev ? ` (그중 ${rev}칸은 보관해 둔 칸을 예전 모습 그대로 되살림)` : ''}${skip ? ` · 이미 있는 ${skip}반은 건너뜀` : ''}${bad ? ` · ${bad}반은 못 더함` : ''} — 아래 띠에서 «선생님 넣기 · 빼기»로 맡은 선생님을 정해 주세요.`, bad ? 'err' : ''); PANE = 'cells'; rerender();
   };
 }
 /* 부서 묶음 고치기 — 학년 범위로 */
@@ -978,7 +1118,7 @@ function bindImport(el){ const box = el.querySelector('[data-imp]'); if(box) IMP
 /* ── 설정 저장 · 동작 ── */
 async function saveTerm(patch, msg){
   mine();
-  const KL = { start: '학기 정보', end: '학기 정보', due: '마감 날짜', days: '수업 일수', review: '검토 순서', depts: '부서 묶음', listEditors: '목록 담당', hr: '담임평가 항목', status: '학기 상태' };
+  const KL = { start: '학기 정보', end: '학기 정보', due: '마감 날짜', days: '수업 일수', review: '검토 순서', depts: '부서 묶음', staffDept: '선생님 묶음', listEditors: '목록 담당', hr: '담임평가 항목', status: '학기 상태' };
   const kb = {}; Object.keys(patch).filter(k => k !== 'finAll' && JSON.stringify(A.TERM[k] === undefined ? null : A.TERM[k]) !== JSON.stringify(patch[k] === undefined ? null : patch[k])).forEach(k => { kb[k] = A.TERM[k] === undefined ? null : JSON.parse(JSON.stringify(A.TERM[k])); });      // 실제로 바뀌는 칸의 직전 값만
   try{ await FS.updateDoc(FS.doc(A.db, 'nhpTerms', A.TERM.id), Object.assign({}, patch, { updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid })); if(A.keep) A.keep('term', kb, [...new Set(Object.keys(kb).map(k => KL[k] || k))].join(' · ')); Object.assign(A.TERM, patch); if(msg) A.toast(msg); return true; }
   catch(e){ A.toast('저장하지 못했어요 — ' + A.errText(e), 'err'); return false; }
@@ -1097,7 +1237,7 @@ function bindSetup(el){
       const n = Object.keys((ent && ent.rows) || {}).length;
       const ok = await A.confirm('칸 빼기', `«${esc(A.subLabel(s))}» 칸을 뺍니다.${n ? `<br><b>이미 ${n}명 입력이 있어요</b> — 지우지 않고 보관해요 (같은 종류 칸을 다시 더하면 돌아와요 · 과목은 «＋ 과목 더하기»가 아니라 나학평 담당에게 되살리기를 부탁하세요).` : ''}`, '빼기', true);
       if(!ok) return;
-      try{ await save(s.id, { removed: true, turn: [] }); A.toast('칸을 뺐어요.'); PANE = 'cells'; rerender(); }
+      try{ await save(s.id, Object.assign({ removed: true, turn: [] }, rmStamp(s))); A.toast('칸을 뺐어요.'); PANE = 'cells'; rerender(); }
       catch(err){ A.toast('빼지 못했어요 — ' + A.errText(err), 'err'); }
       return;
     }
@@ -1308,7 +1448,7 @@ async function saveHr(el){
       if(want.has(sec.id)){
         if(!cur) await newCell(sec, 'hr');
         else if(cur.removed) await save(cur.id, { removed: false, turn: C.turnOf(cur) });
-      } else if(cur && !cur.removed) await save(cur.id, { removed: true, turn: [] });
+      } else if(cur && !cur.removed) await save(cur.id, Object.assign({ removed: true, turn: [] }, rmStamp(cur)));
     }
     A.toast('담임평가를 저장했어요 ✓');
   }catch(e){ A.toast('저장하지 못했어요 — ' + A.errText(e), 'err'); }

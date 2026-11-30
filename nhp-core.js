@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=221';
+import * as TH from './nhp-theme.js?v=222';
 export { TH };
 
 export const ORG = 'daniel';
@@ -187,7 +187,7 @@ export function setupForType(prevSetup, type){
   const p = prevSetup || {};
   // 방식을 바꿔도 이미 만든 항목 · 서술 칸은 남긴다 (화면에서 안 보일 뿐)
   return Object.assign(base, p.items && p.items.length ? { items: p.items } : {},
-    p.narr && p.narr.length ? { narr: p.narr } : {}, p.score ? { score: p.score } : {}, p.a ? { a: p.a } : {}, p.r ? { r: p.r } : {}, p.noT ? { noT: true } : {});      // noT: 출력에 선생님 이름을 넣지 않음 (v216)
+    p.narr && p.narr.length ? { narr: p.narr } : {}, p.score ? { score: p.score } : {}, p.a ? { a: p.a } : {}, p.r ? { r: p.r } : {}, p.noT ? { noT: true } : {}, p.narrGone && p.narrGone.length ? { narrGone: p.narrGone } : {});      // noT: 출력에 선생님 이름을 넣지 않음 (v216)
 }
 
 /* ═══ v144 평가 틀 양식 (평가 틀 › ① 양식) — 고른 뒤에도 칸 · 항목은 자유롭게 ═══ */

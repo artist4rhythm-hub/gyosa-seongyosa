@@ -37,7 +37,7 @@ export function paneHTML(a){
   const rows = Object.values(by);
   const setOf = id => sets.find(x => x.id === id);
   let h = `<div class="nh-sec" style="margin-top:18px">👥 <b>조별 과목</b> <small>학년 · 반이 섞인 수업 — 반편성 › 조 편성의 조마다 칸 하나 (맡은 선생님 = 조 담당)</small><span class="nh-sp"></span>
-      <button class="nh-btn xs g" data-gp="make">＋ 조별 과목으로 만들기</button>${rows.length ? '<button class="nh-btn xs" data-gp="sync">🔄 조 편성에서 다시 맞추기</button>' : ''}<a class="nh-btn xs ghost" href="class.html#groups" target="_blank" rel="noopener">반편성 › 조 편성 열기 ↗</a></div>`;
+      <button class="nh-btn xs g" data-gp="make">＋ 조별 과목으로 만들기</button>${rows.length ? '<button class="nh-btn xs" data-gp="sync">🔄 조 편성에서 다시 맞추기</button>' : ''}<button class="nh-btn xs" data-gp="tm" title="조별 과목으로 바꾸기 · 다시 맞추기 직전 모습으로 되살려요">⏱ 조 편성 타임머신</button><a class="nh-btn xs ghost" href="class.html#groups" target="_blank" rel="noopener">반편성 › 조 편성 열기 ↗</a></div>`;
   if(!sets.length) h += `<div class="nh-desc">이 학기(${esc(C.termLabel(A.TERM))}) 조 편성이 아직 없어요 — 반편성 › 👥 조 편성에서 «지혜의 계단 조»를 먼저 만들어 주세요.</div>`;
   if(!rows.length) return h + (sets.length ? `<div class="nh-desc">아직 조별 과목이 없어요. «＋ 조별 과목으로 만들기»로 «지혜의 계단» · «예배»를 조마다 칸으로 바꿀 수 있어요 (반마다 칸에 이미 쓴 내용은 학생을 따라 옮겨져요).</div>` : '');
   h += rows.map(r => {
@@ -55,6 +55,7 @@ export function bindPane(a, el, rerender){
     e.stopPropagation();
     if(b.dataset.gp === 'make') await makeDialog(rerender);
     if(b.dataset.gp === 'sync') await syncAll(rerender);
+    if(b.dataset.gp === 'tm') await openGrpTM(rerender);
   });
 }
 
@@ -132,6 +133,7 @@ export async function makeGroupSubject(set, name, srcCells, baseId, a){
   const order = src.length ? Math.min(...src.map(s => s.order || 100)) : 150;
   window.showLoading && showLoading('조 칸을 만드는 중…');
   const made = [], madeEnt = [];
+  const before = snapCells(src.concat(grpCells().filter(s => s.grp.set === set.id && C.normKey(s.name) === C.normKey(name))));      // ⏱ v222 바꾸기 직전 모습
   try{
     // ① 반마다 칸의 학생 입력 (못 읽으면 아무것도 바꾸지 않음)
     const ent = {}; for(const s of src) ent[s.id] = (await readEnt(s.id)).rows;
@@ -164,6 +166,7 @@ export async function makeGroupSubject(set, name, srcCells, baseId, a){
     await commit(src.map(s => ({ ref: FS.doc(A.db, 'nhpSubjects', s.id), upd: 1, data: s.state === 'done'
       ? { removed: true, turn: [], updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid }
       : { removed: true, turn: [], grpTo: set.id, updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid } })));
+    keepGrp('make', name, set, before, made, src.length);
     A.toast(`«${name}» 조 칸 ${(set.groups || []).length}개를 만들었어요 ✓${moved ? ` (학생 ${moved}명 입력을 옮김)` : ''}`);
   }catch(e){
     console.error(e);
@@ -172,6 +175,128 @@ export async function makeGroupSubject(set, name, srcCells, baseId, a){
     A.toast('만들지 못했어요 — ' + A.errText(e) + (made.length ? (undone ? ' (만들던 조 칸은 지워서 처음으로 되돌렸어요 — 다시 해 보세요)' : ' (만들던 조 칸이 남았을 수 있어요 — 칸 목록을 확인해 주세요)') : ''), 'err');
   }
   window.hideLoading && hideLoading();
+}
+
+/* 조 칸의 조원 · 담당을 바꾸는 한 묶음 (검토관 · 차례 · 학생 수도 함께) */
+function memb(c, ids, extra){
+  const nd = Object.assign({}, c, { studentIds: ids }, extra || {}); const rv = C.rvForSub(A.TERM, C.GRP_SEC, nd);
+  return Object.assign({ studentIds: ids, rv: rv.rv, rvL: rv.rvL, finL: rv.finL, turn: C.turnOf(Object.assign(nd, { rv: rv.rv })), cnt: { done: Math.min((c.cnt || {}).done || 0, ids.length), total: ids.length }, updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid }, extra || {});
+}
+
+/* ═══ ⏱ v222 조 편성 타임머신 ═══
+   · «조별 과목으로 만들기» · «다시 맞추기» · «되살리기» 직전의 칸 모습(뺐는지 · 조원 · 담당 · 조 이름)을 nhpKeep(kind 'groups')에 남김 — 보안 규칙 v60 게시 뒤부터
+   · 학생 입력은 건드리지 않음: 만들 때 · 맞출 때 예전 칸의 입력을 지우지 않으므로, 칸을 그때 모습으로 돌리면 그때 입력이 그대로 보임
+   · 되살리면 그 뒤에 새로 생긴 조 칸은 «뺀 칸»으로(지우지 않음 · 승인된 칸도 접기만) · 승인되어 잠긴 칸의 조원 · 담당은 그대로 두고,
+     그 때문에 학생이 두 칸에 들거나 빠지게 되면 되살리지 않음 */
+function snapCells(cells){
+  const o = {};
+  (cells || []).forEach(s => { o[s.id] = { label: s.grp ? `${s.name} · ${s.grp.name || ''}` : `${s.name} · ${C.secLabel(A.secOf(s.secId)) || ''}`, g: s.grp ? 1 : 0, removed: !!s.removed, grpTo: s.grpTo || '',
+    studentIds: s.grp ? (s.studentIds || []).slice() : null, teacherUids: (s.teacherUids || []).slice(), gname: s.grp ? (s.grp.name || '') : '' }; });
+  return o;
+}
+function keepGrp(op, name, set, cells, made, n){
+  try{ if(A.keep) A.keep('groups', { op, name, setId: set.id, setName: set.name || '', cells, made: (made || []).slice() }, `${{ make: '조별 과목으로 바꿈', sync: '다시 맞추기', back: '되살리기 직전' }[op]} · ${name}`.slice(0, 60), n || Object.keys(cells).length); }catch(e){ console.warn('조 편성 보관', e); }
+}
+const tmMs = t => (t && typeof t.toMillis === 'function') ? t.toMillis() : (t && t.seconds ? t.seconds * 1000 : 0);
+const sameIds = (a, b) => eqSet(a || [], b || []);
+/* 그때 모습과 지금이 다른 칸 → 무엇을 바꿀지 */
+function backPlan(v){
+  const d = v.data || {}; const out = { todo: [], locked: 0, gone: 0, made: [] };
+  Object.keys(d.cells || {}).forEach(id => { const w = d.cells[id]; const cur = A.subOf(id); if(!cur){ out.gone++; return; }
+    const diff = (!!cur.removed !== !!w.removed) || ((cur.grpTo || '') !== (w.grpTo || '')) || (w.g && (!sameIds(cur.studentIds, w.studentIds) || !sameIds(cur.teacherUids, w.teacherUids) || ((cur.grp || {}).name || '') !== (w.gname || '')));
+    if(!diff) return;
+    if(cur.state === 'done'){      // 승인되어 잠긴 칸 — 규칙상 «뺐는지»만 바꿀 수 있음 (조원 · 담당 · 조로 옮긴 표시는 그대로)
+      if(!!cur.removed !== !!w.removed) out.todo.push({ cur, w, lk: 1 }); else out.locked++; return; }
+    out.todo.push({ cur, w }); });
+  (d.made || []).forEach(id => { const cur = A.subOf(id); if(cur && !cur.removed) out.made.push(cur); });
+  // 그때는 없던 같은 과목의 조 칸 (그 뒤 «다시 맞추기»로 생긴 것 따위) — 함께 접어야 학생이 두 칸에 들지 않음
+  A.SUBS.filter(s => s.grp && !s.removed && s.grp.set === d.setId && C.normKey(s.name) === C.normKey(d.name || '') && !(s.id in (d.cells || {})) && !out.made.some(c => c.id === s.id)).forEach(s => out.made.push(s));
+  // 되살린 뒤 모습을 미리 맞춰 봄 — 승인되어 잠긴 칸 때문에 학생이 두 칸에 들거나 어느 칸에도 없게 되면 되살리지 않음
+  const fam = {}; const put = (c, live, ids) => { fam[c.id] = { live, ids }; };
+  A.SUBS.filter(s => (s.id in (d.cells || {})) || out.made.some(c => c.id === s.id)).forEach(c => put(c, !c.removed, A.subStudents(Object.assign({}, c, { removed: false }))));
+  const nowIn = {}; Object.values(fam).forEach(f => { if(f.live) f.ids.forEach(sid => { nowIn[sid] = (nowIn[sid] || 0) + 1; }); });
+  out.todo.forEach(({ cur, w, lk }) => put(cur, !w.removed, (w.g && !lk) ? (w.studentIds || []) : A.subStudents(Object.assign({}, cur, { removed: false }))));
+  out.made.forEach(c => { fam[c.id].live = false; });
+  const thenIn = {}; Object.values(fam).forEach(f => { if(f.live) f.ids.forEach(sid => { thenIn[sid] = (thenIn[sid] || 0) + 1; }); });
+  out.twice = Object.keys(thenIn).filter(sid => thenIn[sid] > 1 && !(nowIn[sid] > 1)); out.none = Object.keys(nowIn).filter(sid => !thenIn[sid]);
+  out.lkFold = out.made.filter(c => c.state === 'done').length + out.todo.filter(x => x.lk && x.w.removed).length;
+  return out;
+}
+/* 되살리면 자리를 옮기는 학생 가운데 — 지금 칸에 쓴 입력이 돌아갈 칸의 입력과 다른 학생 수 (그 입력은 지금 칸에 남음) */
+async function backLoss(P){
+  const now = {}, then = {};
+  P.made.forEach(c => A.subStudents(c).forEach(sid => { now[sid] = c; }));
+  P.todo.forEach(({ cur, w }) => { if(!cur.removed) A.subStudents(cur).forEach(sid => { now[sid] = now[sid] || cur; });
+    if(!w.removed) (w.g ? (w.studentIds || []) : A.subStudents(Object.assign({}, cur, { removed: false }))).forEach(sid => { then[sid] = cur; }); });
+  const ent = {}; const rowsOf = async c => { if(!(c.id in ent)){ try{ ent[c.id] = (await readEnt(c.id)).rows; }catch(e){ ent[c.id] = null; } } return ent[c.id]; };
+  let n = 0, unk = false;
+  for(const sid of Object.keys(now)){ const a = now[sid], b = then[sid]; if(!b || a.id === b.id) continue;
+    const ra = await rowsOf(a), rb = await rowsOf(b); if(ra == null || rb == null){ unk = true; continue; }
+    const x = ra[sid]; if(!x || !Object.keys(x).length) continue;
+    const y = rb[sid] ? C.mapRow(rb[sid], b.setup, a.setup) : null;
+    if(JSON.stringify(x) !== JSON.stringify(y || {}) && JSON.stringify(x) !== JSON.stringify(rb[sid] || {})) n++; }
+  return { n, unk };
+}
+async function backTo(v, rerender){
+  const P = backPlan(v); const d = v.data || {};
+  if(P.twice.length || P.none.length) return A.confirm('⏱ 지금은 되살릴 수 없어요', `승인되어 잠긴 칸이 있어 이대로 되살리면 ${[P.twice.length ? `학생 ${P.twice.length}명이 두 칸에 들고` : '', P.none.length ? `학생 ${P.none.length}명이 어느 칸에도 없게 돼요` : ''].filter(Boolean).join(', ').replace(/들고$/, '들게 돼요')}.<br>${esc(P.twice.concat(P.none).slice(0, 10).map(A.stuName).join(', '))}${P.twice.length + P.none.length > 10 ? ' …' : ''}<br><br>최종 검토관이 잠긴 칸을 «🔓 다시 열기» 한 뒤에 다시 눌러 주세요. 아무것도 바꾸지 않았어요.`, '알겠어요');
+  if(!P.todo.length && !P.made.length) return A.toast(P.locked ? '바뀐 칸이 모두 승인되어 잠겨 있어요 — «다시 열기» 한 뒤에 되살릴 수 있어요.' : '지금과 같아요 — 되살릴 것이 없어요.', P.locked ? 'err' : '');
+  window.showLoading && showLoading('살펴보는 중…'); let loss = { n: 0, unk: false };
+  try{ loss = await backLoss(P); }catch(e){ loss.unk = true; } window.hideLoading && hideLoading();
+  const tch = [...new Set(P.todo.map(x => x.cur).concat(P.made).flatMap(c => (c.teacherUids || [])).concat(P.todo.flatMap(x => x.w.teacherUids || [])))].map(u => A.staffName(u)).filter(Boolean);
+  const back = P.todo.filter(x => x.cur.removed && !x.w.removed).length, fold = P.todo.filter(x => !x.cur.removed && x.w.removed).length + P.made.length, memb2 = P.todo.length - back - (fold - P.made.length);
+  const msg = `<b>${esc(d.name || '')}</b> — ${esc(fmtAt(v))} 모습으로 되살려요.<br>${[back ? `다시 꺼내는 칸 ${back}개` : '', fold ? `«뺀 칸»으로 접는 칸 ${fold}개 (지우지 않음)` : '', memb2 > 0 ? `조원 · 담당을 그때로 돌리는 조 ${memb2}개` : ''].filter(Boolean).join(' · ')}
+    ${loss.n ? `<br><br><b style="color:var(--danger)">그 뒤에 지금 칸에서 쓰거나 고친 입력이 ${loss.n}명분 있어요.</b> 이 입력은 지금 칸에 그대로 보관되고, 돌아가는 칸에는 그때 입력이 보여요.` : ''}${loss.unk ? '<br><small>일부 칸의 입력을 읽지 못해 «그 뒤에 쓴 입력» 수가 정확하지 않을 수 있어요.</small>' : ''}
+    ${P.locked ? `<br>· 승인되어 잠긴 ${P.locked}칸은 조원 · 담당을 그대로 둬요.` : ''}${P.lkFold ? `<br>· 접는 칸 가운데 ${P.lkFold}칸은 승인된 칸이에요 — 내용은 그대로 보관돼요.` : ''}${P.gone ? `<br>· 지금은 없는 칸 ${P.gone}개는 건너뛰어요.` : ''}
+    ${tch.length ? `<br><br>화면이 바뀌는 선생님: ${tch.slice(0, 14).map(esc).join(' · ')}${tch.length > 14 ? ` 외 ${tch.length - 14}명` : ''}` : ''}<br><small>되살리기 직전 모습도 타임머신에 남아요.</small>`;
+  if(!(await A.confirm('⏱ 이때로 되살리기', msg, '되살리기', !!loss.n))) return;
+  window.showLoading && showLoading('되살리는 중…');
+  const set = { id: d.setId || '', name: d.setName || '' };
+  const before = snapCells(P.todo.map(x => x.cur).concat(P.made)); let wrote = false;
+  try{
+    const stamp = { updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid }; const ops = [];
+    // ① 그때 있던 칸을 먼저 꺼내고 ② 그 뒤에 생긴 칸을 접음 — 중간에 멈춰도 학생이 어느 칸에도 없는 일은 없게
+    P.todo.filter(x => !x.w.removed).forEach(({ cur, w, lk }) => {
+      if(lk) ops.push({ ref: FS.doc(A.db, 'nhpSubjects', cur.id), upd: 1, data: Object.assign({ removed: false }, stamp) });
+      else if(w.g) ops.push({ ref: FS.doc(A.db, 'nhpSubjects', cur.id), upd: 1, data: memb(Object.assign({}, cur, { removed: false }), (w.studentIds || []).slice(), { teacherUids: (w.teacherUids || []).slice(), removed: false, grp: Object.assign({}, cur.grp, { name: w.gname || '' }) }) });
+      else ops.push({ ref: FS.doc(A.db, 'nhpSubjects', cur.id), upd: 1, data: Object.assign({ removed: false, turn: C.turnOf(Object.assign({}, cur, { removed: false })), grpTo: w.grpTo ? w.grpTo : FS.deleteField() }, stamp) }); });
+    if(ops.length){ await commit(ops); wrote = true; }
+    const ops2 = [];
+    P.todo.filter(x => x.w.removed).forEach(({ cur, w, lk }) => ops2.push({ ref: FS.doc(A.db, 'nhpSubjects', cur.id), upd: 1, data: Object.assign({ removed: true, turn: [] }, w.grpTo && !lk ? { grpTo: w.grpTo } : {}, stamp) }));
+    P.made.forEach(c => ops2.push({ ref: FS.doc(A.db, 'nhpSubjects', c.id), upd: 1, data: Object.assign({ removed: true, turn: [] }, stamp) }));
+    if(ops2.length){ await commit(ops2); wrote = true; }
+    A.toast(`되살렸어요 ✓ (칸 ${ops.length + ops2.length}개)${P.locked ? ` · 잠긴 ${P.locked}칸은 그대로` : ''}`);
+  }catch(e){ console.error(e); A.toast('일부를 되살리지 못했어요 — ' + A.errText(e) + ' · 타임머신에서 다시 눌러 주세요', 'err'); }
+  finally{ if(wrote) keepGrp('back', d.name || '', set, before, [], Object.keys(before).length); }
+  // 칸 목록이 새 모습으로 들어올 때까지 잠깐 기다렸다가 다시 그림 (옛 목록으로 그리지 않게)
+  const want = P.todo.map(x => [x.cur.id, !!x.w.removed]).concat(P.made.map(c => [c.id, true]));
+  for(let i = 0; i < 30 && wrote && want.some(([id, rm]) => { const c = A.subOf(id); return c && !!c.removed !== rm; }); i++) await new Promise(r => setTimeout(r, 100));
+  window.hideLoading && hideLoading();
+  rerender();
+}
+const fmtAt = v => { const m = tmMs(v.at); if(!m) return ''; const t = new Date(m), now = new Date(); const hm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; return (t.toDateString() === now.toDateString() ? '오늘' : `${t.getMonth() + 1}/${t.getDate()}`) + ' ' + hm; };
+async function openGrpTM(rerender){
+  const m = A.modal('⏱ 조 편성 타임머신', '<div data-b><div class="nh-desc">불러오는 중…</div></div>', '<button class="nh-btn" data-c>닫기</button>', 'mid');
+  m.box.querySelector('[data-c]').onclick = () => m.close();
+  const box = m.box.querySelector('[data-b]'); let L = [];
+  try{
+    const q = await FS.getDocs(FS.query(FS.collection(A.db, 'nhpKeep'), FS.where('termId', '==', A.TERM.id)));
+    q.forEach(x => { let v; try{ v = x.data({ serverTimestamps: 'estimate' }); }catch(e){ v = x.data(); } if(v.kind === 'groups') L.push(Object.assign({ id: x.id }, v)); });
+    L.sort((a, b) => tmMs(b.at) - tmMs(a.at));
+  }catch(e){ box.innerHTML = `<div class="nh-warn">불러오지 못했어요 — ${esc(A.errText(e))}</div>`; return; }
+  const OP = { make: ['조별 과목으로 바꿈', 'warn'], sync: ['다시 맞추기', 'info'], back: ['되살리기 직전', 'gray'] };
+  const sum = cells => { const C2 = Object.values(cells || {}).filter(c => !c.removed); const g = C2.filter(c => c.g), s = C2.filter(c => !c.g);
+    return [s.length ? `반별 칸 ${s.length}개` : '', g.length ? `조 칸 ${g.length}개 · 학생 ${g.reduce((a, c) => a + (c.studentIds || []).length, 0)}명` : ''].filter(Boolean).join(' · ') || '칸 없음'; };
+  const nowOf = v => { const d = v.data || {}; const ids = Object.keys(d.cells || {}).concat(d.made || []); return snapCells(ids.map(id => A.subOf(id)).filter(Boolean)); };
+  const off = A.keepOff && A.keepOff('groups');
+  box.innerHTML = `<div class="nh-desc">«조별 과목으로 만들기» · «다시 맞추기»를 하기 직전 모습이 여기에 남아요. 되살리면 그때 칸이 학생 입력과 함께 돌아오고, 그 뒤에 생긴 조 칸은 «뺀 칸»으로 접혀요 (지우지 않음).</div>
+    ${off ? '<div class="nh-warn">보관이 꺼져 있어요 — 🔐 보안 규칙 v60을 게시하면 켜져요.</div>' : ''}
+    ${L.map(v => { const d = v.data || {}; const P = backPlan(v); const n = P.todo.length + P.made.length; const o = OP[d.op] || OP.sync;
+      return `<div class="stg" style="margin-top:8px"><div class="h"><span class="ch ${o[1]}">${esc(o[0])}</span><b style="font-size:13.5px">${esc(d.name || '')}</b><span class="ch gray">${esc(d.setName || '조 편성')}</span><span class="nh-sp"></span><small style="color:var(--ink-2)">${esc(fmtAt(v))} · ${esc(v.byName || '')}</small></div>
+        <div class="gtm"><div><small>그때</small><b>${esc(sum(d.cells))}</b></div><span aria-hidden="true">→</span><div class="now"><small>지금</small><b>${esc(sum(nowOf(v)))}</b></div></div>
+        <div class="frow" style="align-items:center;margin-top:6px"><small style="color:var(--ink-2)">${n ? `지금과 다른 칸 ${n}개` : '지금과 같아요'}${P.locked ? ` · 승인되어 잠긴 칸 ${P.locked}개는 그대로` : ''}</small><span class="nh-sp"></span><button class="nh-btn xs" data-gtm="${esc(v.id)}"${n ? '' : ' disabled'}>이때로 되살리기</button></div></div>`; }).join('')
+      || '<div class="nh-empty">아직 남은 모습이 없어요 — «조별 과목으로 만들기»나 «다시 맞추기»를 하면 그 직전 모습이 여기에 남아요.</div>'}`;
+  box.onclick = async e => { const b = e.target.closest('[data-gtm]'); if(!b) return; const v = L.find(x => x.id === b.dataset.gtm); if(!v) return; m.close(); await backTo(v, rerender); };
 }
 
 /* ═══ 🔄 조 편성에서 다시 맞추기 ═══
@@ -233,6 +358,8 @@ async function syncAll(rerender){
   try{
     for(const x of plans){
       const P = x.p; const base = x.r.cells[0];
+      const before = snapCells(x.r.cells); let wrote = false; const newIds = [];
+      try{
       // ① 입력 읽기 (못 읽으면 여기서 멈춤 — 아무것도 안 바뀜)
       const E = {};
       for(const id of new Set(P.moves.flatMap(mo => [mo.from.id].concat(String(mo.to).startsWith('new:') ? [] : [mo.to])))) E[id] = await readEnt(id);
@@ -245,7 +372,7 @@ async function syncAll(rerender){
           grp: { set: x.set.id, gid: g.id, name: g.name || '', setName: x.set.name || '' } }), { createdAt: FS.serverTimestamp(), updatedBy: A.CU.uid }) });
         n++;
       });
-      if(ops1.length) await commit(ops1);
+      if(ops1.length){ await commit(ops1); wrote = true; Object.values(newId).forEach(id => newIds.push(id)); }
       // ③ 옮긴 학생 입력 — 지금 든 칸의 것이 가장 새것 → 새 칸의 그 학생 줄을 바꿔 씀 (예전 칸 줄은 지우지 않음)
       const put = {};
       P.moves.forEach(mo => {
@@ -260,15 +387,14 @@ async function syncAll(rerender){
         if(E[id] && E[id].exists){ const d = { updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid }; Object.keys(put[id]).forEach(sid => { d[`rows.${sid}`] = put[id][sid]; }); ops2.push({ ref, upd: 1, data: d }); }
         else ops2.push({ ref, merge: 1, data: { termId: A.TERM.id, subjectId: id, secId: '__grp', kind: 'subj', rows: put[id], updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid } });
       });
-      if(ops2.length) await commit(ops2);
+      if(ops2.length){ await commit(ops2); wrote = true; }
       // ④ 조원 · 담당 · 없어진 조
       const ops3 = [];
-      const memb = (c, ids, extra) => { const nd = Object.assign({}, c, { studentIds: ids }, extra || {}); const rv = C.rvForSub(A.TERM, C.GRP_SEC, nd);
-        return Object.assign({ studentIds: ids, rv: rv.rv, rvL: rv.rvL, finL: rv.finL, turn: C.turnOf(Object.assign(nd, { rv: rv.rv })), cnt: { done: Math.min((c.cnt || {}).done || 0, ids.length), total: ids.length }, updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid }, extra || {}); };
       P.upd.forEach(u => { ops3.push({ ref: FS.doc(A.db, 'nhpSubjects', u.c.id), upd: 1, data: memb(u.c, u.ids, { teacherUids: (u.g.teachers || []).slice(), grp: Object.assign({}, u.c.grp, { name: u.g.name || '', setName: x.set.name || '' }) }) }); n++; });
       P.keep.forEach(k => { ops3.push({ ref: FS.doc(A.db, 'nhpSubjects', k.c.id), upd: 1, data: memb(k.c, k.ids) }); n++; });
       P.gone.forEach(c => { ops3.push({ ref: FS.doc(A.db, 'nhpSubjects', c.id), upd: 1, data: { removed: true, turn: [], updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid } }); n++; });
-      if(ops3.length) await commit(ops3);
+      if(ops3.length){ await commit(ops3); wrote = true; }
+      } finally { if(wrote) keepGrp('sync', x.r.name, x.set, before, newIds, x.r.cells.length); }      // ⏱ v222 맞추기 직전 모습 (중간에 멈춰도 그때까지 바뀐 것을 되돌릴 수 있게)
     }
     A.toast(`맞췄어요 ✓ (칸 ${n}개)`);
   }catch(e){ A.toast('일부를 맞추지 못했어요 — ' + A.errText(e) + ' · 다시 «🔄 다시 맞추기»를 누르면 남은 것을 이어서 맞춰요', 'err'); console.error(e); }

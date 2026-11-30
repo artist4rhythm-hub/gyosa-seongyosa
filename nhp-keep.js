@@ -20,7 +20,7 @@ const SJ = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Arra
 const same = (a, b) => SJ(a == null ? null : a) === SJ(b == null ? null : b);
 const clone = v => v == null ? v : JSON.parse(JSON.stringify(v));
 const KIND = { term: '학기 설정', lists: '공통 목록', cells: '칸', cfg: '출력 · 영문', forms: '기관 양식' };
-const TERM_L = { start: '학기 시작', end: '학기 끝', due: '마감 날짜', days: '총 수업 일수', sections: '반 · 담임 · 학생', review: '검토 순서 · 검토관', depts: '부서 묶음', listEditors: '공통 목록 담당', hr: '담임평가 항목', status: '학기 상태', year: '학년도', term: '학기', name: '학기 이름', mgrs: '나학평 담당' };
+const TERM_L = { start: '학기 시작', end: '학기 끝', due: '마감 날짜', days: '총 수업 일수', sections: '반 · 담임 · 학생', review: '검토 순서 · 검토관', depts: '부서 묶음', staffDept: '선생님 묶음', listEditors: '공통 목록 담당', hr: '담임평가 항목', status: '학기 상태', year: '학년도', term: '학기', name: '학기 이름', mgrs: '나학평 담당' };
 const LIST_L = { activities: '특별활동', parentEdu: '부모교육', visions: '비전트립', camps: '캠프', serve: '봉사 · 수상', books: '도서', setups: '옮겨 온 틀' };
 const CELL_L = { name: '이름', teacherUids: '맡은 선생님', order: '순서', studentIds: '듣는 학생', share: '함께 쓰기', grp: '조', secId: '반', removed: '빼기(휴지통)', rv: '검토관', rvL: '검토 단계 이름', printName: '출력 이름', printTeacher: '출력 선생님 이름', hide: '출력에서 빼기', type: '평가 방식', setup: '평가 틀', kind: '종류', cat: '갈래', dept: '부서' };
 const CFG_L = { print: '출력 모양 (표지 · 속지 · 확인 칸)', rep: '영문판 대표', levelEn: '단계 영문 이름', classEn: '반 영문 이름', translators: '번역 담당', list: '기관 양식 모음' };
@@ -56,7 +56,7 @@ async function load(){
   q.forEach(d => { let x; try{ x = d.data({ serverTimestamps: 'estimate' }); }catch(e){ x = d.data(); } out.push(Object.assign({ id: d.id }, x)); });
   out.forEach(x => { if(!ms(x.at)) x.at = FS.Timestamp.fromMillis(Date.now()); });
   out.sort((a, b) => ms(b.at) - ms(a.at));
-  return out;
+  return out.filter(x => x.kind !== 'groups');      // 조 편성 직전 모습은 «조별 과목 › ⏱ 조 편성 타임머신»에서
 }
 /* 30일이 지난 것 — «같은 것을 바꾼» 보관끼리 하루에 하나(그날의 마지막)만 남김. 담당만 · 사흘에 한 번. 지운 id 목록을 돌려줌 */
 const sigOf = x => { const d = x.data || {}; return x.kind === 'cells' ? Object.keys(d.cells || {}).sort().map(id => id + ':' + Object.keys((d.cells[id] || {}).before || {}).sort().join('+')).join(',') : Object.keys(d).sort().join(','); };

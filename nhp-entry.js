@@ -13,7 +13,7 @@
    · v202 🗄 가져오기 서랍: 내 다른 반 · 다른 선생님 · 지난 학기의 «내용»(모든 학생 같은 글 · 학생별 글 · 5단계)을 같은 학생끼리 · 문장 모음(나만 — userMemos.nhpPhrases)
    · v201 🎉 특별활동: 활동 날짜의 출결(결석 · 지각 · 조퇴 · 체험학습 · 휴학)을 학생 칸에 보여 줌 · 수업일 모두 빠진 학생은 출석부대로 자동으로 뺌 · «한 곳에서» 화면(nhp-acts.js)
    ═══════════════════════════════════════════════════════════ */
-import * as SETUP from './nhp-setup.js?v=220';
+import * as SETUP from './nhp-setup.js?v=222';
 import * as ACTS from './nhp-acts.js?v=212';
 import * as CLUBS from './nhp-clubs.js?v=207';
 
@@ -1576,6 +1576,25 @@ function scoreEditorHTML(st, dis){
       ${!avgManual && CAN.setup ? '<button class="nh-btn xs ghost" data-ej="avgopen" title="다른 반과 합친 평균처럼, 저절로 계산한 값 대신 정한 값을 내보낼 때만">반 평균을 직접 넣기…</button>' : ''}</div>
     <div class="nh-desc">모든 항목에 비율(%)이 있으면 총 점수가 비율대로 계산돼요 (예: 기말 60 · 어휘력 30 · 태도 10).${avgManual ? ' «반 평균 직접» 칸을 채운 항목은 저절로 계산한 평균 대신 그 값이 나가요 — 비우면 다시 자동이에요.' : ''}</div></div>`;
 }
+/* ⏱ v222 뺀 서술 항목 — 틀에 보관해 둔 것(narrGone) + 예전에 빼서 학생 글만 남은 것 */
+function narrWritten(id){ const R = (ENT && ENT.rows) || {}; return SIDS.filter(sid => String(((R[sid] || {}).n || {})[id] || '').trim()).length; }
+function narrLost(){
+  if(!SUB || SUB.type === 'R') return [];                                   // 암송 · 읽기 칸의 내용 칸(c1~c3)은 서술 항목이 아님
+  const st = (SUB && SUB.setup) || {}; const known = new Set((st.narr || []).concat(st.narrGone || []).map(n => n.id)); const R = (ENT && ENT.rows) || {}; const cnt = {};
+  SIDS.forEach(sid => Object.keys((R[sid] || {}).n || {}).forEach(k => { if(!known.has(k) && !/^c[123]$/.test(k) && String(R[sid].n[k] || '').trim()) cnt[k] = (cnt[k] || 0) + 1; }));
+  return Object.keys(cnt).map(id => ({ id, n: cnt[id] }));
+}
+function narrGoneHTML(st, hr){
+  const live = new Set((st.narr || []).map(n => n.id));
+  const G = (st.narrGone || []).filter(x => !live.has(x.id)).slice().reverse(); const L = ['hr', 'subj', 'vision', 'camp'].includes(SUB.kind) ? narrLost() : [];
+  if(!G.length && !L.length) return '';
+  const when = m => { if(!m) return ''; const d = new Date(m), now = new Date(); const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; return (d.toDateString() === now.toDateString() ? '오늘' : `${d.getMonth() + 1}/${d.getDate()}`) + ' ' + hm; };
+  const row = (id, t, sub, n) => `<div class="ng-i"><div class="a"><b>${esc(t)}</b><small>${esc(sub)}</small>${n ? `<span class="k">학생 ${n}명의 글 보관 중</span>` : ''}</div>${CAN.setup ? `<button class="nh-btn xs" data-nrback="${esc(id)}">이 항목만 되살리기</button>` : ''}</div>`;
+  return `<div class="ng"><div class="ng-h">뺀 ${hr ? '항목' : '서술 칸'} ${G.length + L.length}</div>
+    ${G.map(x => row(x.id, x.t || '서술', [when(x.at), x.by ? x.by + ' 선생님이 뺌' : ''].filter(Boolean).join(' · '), (hr || C.isEach(x)) ? narrWritten(x.id) : 0)).join('')}
+    ${L.map(x => row(x.id, '(이름이 남지 않은 항목)', '예전에 뺀 항목 — 되살린 뒤 이름을 다시 적어 주세요', x.n)).join('')}
+    <div class="nh-desc" style="margin:6px 0 0">되살려도 지금 항목 · 지금 글은 그대로예요 — 뺐던 항목과 그 글이 한 줄 더 생겨요.</div></div>`;
+}
 function narrEditorHTML(st, dis, hr){
   const N = st.narr || [];
   return `<div class="st-card"><div class="frow" style="align-items:center"><b style="font-size:14px">${hr ? '담임평가 항목' : '서술 칸'}</b><span class="nh-sp"></span>${CAN.setup ? (hr ? `<button class="nh-btn xs g" data-ej="narradd" data-each="1">＋ 항목</button>` : `<button class="nh-btn xs" data-ej="narradd" data-each="0" data-t="수업 내용 개관">＋ 수업 내용 개관 (같은 글)</button><button class="nh-btn xs g" data-ej="narradd" data-each="1" data-t="교사 서술 평가">＋ 교사 서술 평가 (학생마다)</button>`) : ''}</div>
@@ -1584,6 +1603,7 @@ function narrEditorHTML(st, dis, hr){
       ${hr ? '' : `<select class="nh-sel" style="height:34px" data-nreach="${i}"${dis}><option value="0"${each ? '' : ' selected'}>모든 학생 같은 글</option><option value="1"${each ? ' selected' : ''}>학생마다 따로</option></select>`}
       <span class="nh-sp"></span>${CAN.setup ? `<button class="nh-btn xs" data-nrup="${i}" ${i ? '' : 'disabled'}>↑</button><button class="nh-btn xs r" data-nrdel="${i}">✕</button>` : ''}</div>
       ${each ? '' : `<textarea class="nh-ta" rows="3" placeholder="모든 학생에게 나갈 글 (비워 두면 출력에 안 나와요)" data-nrf="${i}" data-f="fixed"${dis}>${esc(n.fixed || '')}</textarea>`}</div>`; }).join('') || '<div class="nh-desc">서술 칸이 없어요.</div>'}
+    ${narrGoneHTML(st, hr)}
     <datalist id="narr-pre">${C.NARR_PRESETS.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>`;
 }
 /* 평가 틀 저장 (0.6초 모아서) — 칸마다 따로 · 저장 전에 다른 분의 변경이 와도 내 화면 것을 지키고 저장 */
@@ -1940,8 +1960,18 @@ async function onClick(e){
     SUB.setup = Object.assign({}, SUB.setup, { items: it }); saveSetup(true); drawBody(); return; }
   if(d.scdel){ const sc = Object.assign({}, SUB.setup.score); sc.cols = sc.cols.slice(); sc.cols.splice(+d.scdel, 1); SUB.setup = Object.assign({}, SUB.setup, { score: sc }); saveSetup(true); drawBody(); return; }
   if(d.nrup || d.nrdel){ const N = (SUB.setup.narr || []).slice(); const i = +(d.nrup || d.nrdel);
-    if(d.nrdel){ if(!(await A.confirm('서술 칸 빼기', `«${esc(N[i].t || '서술')}» 칸을 뺄까요? (학생들이 쓴 글은 보관돼요)`, '빼기', true))) return; N.splice(i, 1); } else { [N[i - 1], N[i]] = [N[i], N[i - 1]]; }
-    SUB.setup = Object.assign({}, SUB.setup, { narr: N }); saveSetup(true); drawBody(); return; }
+    let gone = null;
+    if(d.nrdel){ if(!(await A.confirm('서술 칸 빼기', `«${esc(N[i].t || '서술')}» 칸을 뺄까요? (학생들이 쓴 글은 보관돼요 — 아래 «뺀 항목»에서 되살릴 수 있어요)`, '빼기', true))) return;
+      const x = N.splice(i, 1)[0];      // ⏱ v222 뺀 항목을 틀 안에 보관 (같은 id 로 되살리면 학생 글이 그대로 다시 보임)
+      gone = ((SUB.setup.narrGone || []).filter(y => y.id !== x.id)).concat([Object.assign({}, x, { at: Date.now(), by: String(A.me().name || '').slice(0, 40) })]).slice(-20);
+    } else { [N[i - 1], N[i]] = [N[i], N[i - 1]]; }
+    SUB.setup = Object.assign({}, SUB.setup, { narr: N }, gone ? { narrGone: gone } : {}); saveSetup(true); drawBody(); return; }
+  if(d.nrback){ const G = (SUB.setup.narrGone || []).slice(); const N = (SUB.setup.narr || []).slice(); let x = G.find(y => y.id === d.nrback);
+    if(!x && narrLost().some(y => y.id === d.nrback)) x = { id: d.nrback, t: '되살린 항목', each: 1, fixed: '' };      // 예전에 뺀 항목 (이름은 남아 있지 않음)
+    if(!x || N.some(y => y.id === x.id)) return;
+    const it = { id: x.id, t: x.t || '', each: SUB.kind === 'hr' ? true : C.isEach(x), fixed: x.fixed || '' };      // 모든 학생 같은 글(개관)이던 항목은 그 모양 그대로
+    SUB.setup = Object.assign({}, SUB.setup, { narr: N.concat([it]), narrGone: G.filter(y => y.id !== x.id) }); saveSetup(true); drawBody();
+    A.toast(`«${it.t || '서술'}» 항목을 되살렸어요 ✓ — 학생 글도 다시 보여요`); return; }
   if(d.bkdel){ const B = (SUB.setup.books || []).slice(); B.splice(+d.bkdel, 1); SUB.setup = Object.assign({}, SUB.setup, { books: B }); saveSetup(true); drawBody(); return; }
   if(d.form){ if(!STRUCT()) return; await pickForm(d.form); return; }
   if(d.lay && t.tagName === 'BUTTON'){ if(!CAN.setup) return; const lay = Object.assign({}, SUB.setup.lay || {});
