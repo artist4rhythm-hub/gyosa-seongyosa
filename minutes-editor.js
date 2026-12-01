@@ -1501,10 +1501,43 @@ async function persist(ctx, id, data, o){
   });
   /* 📜 v177 한 줄 기록 (수퍼관리자만 · 관리자 › 활동 로그) */
   if(typeof ctx.log === 'function'){ try{ ctx.log(o.sum && /되돌림/.test(o.sum) ? '되돌림' : prevData ? '고침' : '새로 씀', { ...saved, id }, { rev: saved.rev, detail: sumTxt || '' }); }catch(e){} }
-  await syncTasks(ctx, id, saved, prevData);
-  if(!(o.sum && /되돌림/.test(o.sum))) await markAgendas(ctx, id, saved, prevData);   // 수정 이력 «되돌리기»에서는 안건 상태를 바꾸지 않음
+  await keepUndo(ctx, id, saved, prevData, sumTxt, !!(o.sum && /되돌림/.test(o.sum)));
+  const reverted = !!(o.sum && /되돌림/.test(o.sum));
+  await syncTasks(ctx, id, saved, prevData, reverted);
+  if(!reverted || o.undo) await markAgendas(ctx, id, saved, prevData);
+  if(o.undo) await reopenAgendas(ctx, id, saved, prevData);            // ↩ v225 잘못 게시하며 «다룸»으로 바꾼 안건을 다시 «기다리는 안건»으로   // 수정 이력 «되돌리기»에서는 안건 상태를 바꾸지 않음
   if(typeof ctx.onPersist === 'function'){ try{ await ctx.onPersist(id, saved, prevData); }catch(e){ console.warn('onPersist', e); } }   // 🔒 v175 공유본 맞추기
   return saved;
+}
+/* ↩ v225 게시 되돌리기 — 고쳐서 게시하기 «직전» 모습을 나만 읽는 보관함(mtgDrafts · 임시 저장과 같은 곳)에 한 벌.
+   게시한 본인이 30분 안에 «게시 전 모습으로 되돌리기» (수정 이력은 지금처럼 수퍼관리자만). 되돌린 뒤에는 지움 */
+export const undoId = (uid, id) => `${uid}_${id}~undo`;
+async function keepUndo(ctx, id, saved, prev, sum, reverted){
+  const { db, FS, CU } = ctx;
+  const ref = FS.doc(db, 'mtgDrafts', undoId(CU.uid, id));
+  try{
+    if(!prev || reverted || prev.deleted){ await FS.deleteDoc(ref).catch(() => {}); return; }
+    const snap = { type: prev.type || '', title: prev.title || '', date: prev.date || '', time: prev.time || '', place: prev.place || '', writerUid: prev.writerUid || '', writerName: prev.writerName || '',
+      att: prev.att || {}, attNames: prev.attNames || {}, guests: prev.guests || '', topics: prev.topics || [], imported: !!prev.imported };
+    const body = { uid: CU.uid, name: CU.name || '', book: saved.org === 'lead' ? 'lead' : '', org: saved.org, meetingId: id + '~undo', mid: id, kind: 'undo',
+      rev: saved.rev, prevRev: prev.rev || 0, title: String(ctx.C.titleOf(saved) || '').slice(0, 200), date: saved.date || '', sum: String(sum || '').slice(0, 600),
+      data: snap, atMs: Date.now(), updatedAt: FS.serverTimestamp() };
+    if(bytes(body) > MAXB){ await FS.deleteDoc(ref).catch(() => {}); return; }
+    await FS.setDoc(ref, body);
+  }catch(e){ console.warn('undo keep', e); }
+}
+/* ↩ v225 게시 되돌리기 — 되돌린 회의록에 더는 없는 안건(잘못 게시할 때 넣었던 것)이 이 회의록에 묶여 있으면 «기다리는 안건»으로 */
+async function reopenAgendas(ctx, id, m, bad){
+  const { db, FS } = ctx; const K = COL(ctx); if(!K.a) return;
+  const now = new Set((m.topics || []).map(t => t.agendaId).filter(Boolean));
+  const ids = [...new Set(((bad && bad.topics) || []).map(t => t.agendaId).filter(x => x && !now.has(x)))];
+  for(const aid of ids){
+    try{
+      const sn = await FS.getDoc(FS.doc(db, K.a, aid)); if(!sn.exists()) continue;
+      const a = sn.data(); if(a.meetingId !== id || a.deleted) continue;
+      await FS.updateDoc(FS.doc(db, K.a, aid), { status: 'open', usedAt: null, usedByUid: '', usedByName: '', meetingId: '', meetingDate: '', meetingTitle: '', updatedAt: FS.serverTimestamp() });
+    }catch(e){ console.warn('agenda reopen', e); }
+  }
 }
 /* 📮 v180 회의록에 넣은 안건 → «다룸» (이 회의록으로 바로 가기) · 올린 분께 알림 — 이번에 새로 넣은 것만 */
 async function markAgendas(ctx, id, m, prev){
@@ -1535,7 +1568,7 @@ async function markAgendas(ctx, id, m, prev){
   });
   if(jobs.length) await Promise.all(jobs);
 }
-async function syncTasks(ctx, id, m, prev){
+async function syncTasks(ctx, id, m, prev, quiet){
   const { db, FS, C, CU } = ctx;
   const K = COL(ctx);
   const want = new Map();
@@ -1546,12 +1579,14 @@ async function syncTasks(ctx, id, m, prev){
   const mtitle = C.titleOf(m);
   for(const [key, { t, ti, k }] of want){
     const def = { meetingId: id, org: m.org, sem: m.sem, date: m.date, mtitle, topicId: t.id, topicNo: ti + 1, topicTitle: t.title || '', kid: k.id,
-      h: C.textOf(k.h).trim(), uids: k.uids || [], names: k.names || {}, due: k.due || '', deleted: false, updatedAt: FS.serverTimestamp() };
+      h: C.textOf(k.h).trim(), uids: k.uids || [], names: k.names || {}, due: k.due || '', deleted: false, gone: false, updatedAt: FS.serverTimestamp() };
     if(have.has(key)) batch.set(FS.doc(db, K.t, key), def, { merge: true });
     else batch.set(FS.doc(db, K.t, key), { ...def, status: 'todo', cmt: 0, createdAt: FS.serverTimestamp(), createdBy: CU.uid });
   }
-  for(const key of have.keys()) if(!want.has(key)) batch.delete(FS.doc(db, K.t, key));
+  /* 🛟 v225 뺀 임무는 지우지 않고 숨겨만 둠(gone) — 되돌리거나 다시 넣으면 진행 상태 · 댓글 수가 그대로 돌아옴. 홈 · 내 임무 · 뱃지는 deleted 를 걸러 냄 */
+  for(const [key, v] of have) if(!want.has(key) && !(v.gone && v.deleted)) batch.update(FS.doc(db, K.t, key), { deleted: true, gone: true, updatedAt: FS.serverTimestamp() });
   try{ await batch.commit(); }catch(e){ console.warn('tasks', e); X && X.toast && X.toast('임무를 홈에 올리지 못했어요 — ' + (e.code || e.message), 'err'); }
+  if(quiet) return;                                                    // ↩ v225 되돌리기로 돌아온 임무는 «새로 맡았어요» 알림을 다시 보내지 않음
   const old = new Map();
   ((prev && prev.topics) || []).forEach(t => (t.tasks || []).forEach(k => old.set(k.id, new Set(k.uids || []))));
   const jobs = [];
@@ -1568,11 +1603,11 @@ async function syncTasks(ctx, id, m, prev){
   if(jobs.length && typeof ctx.dailyEv === 'function') Promise.all(jobs).then(() => ctx.dailyEv('mtg', { meetingId: id })).catch(()=>{});
 }
 /* 수정 이력에서 «이 모습으로 되돌리기» */
-export async function saveRevert(ctx, m, ver){
+export async function saveRevert(ctx, m, ver, sum, undo){
   X = X || ctx;
   const v = ver.data || {};
   const data = { org: m.org, type: v.type || '', title: v.title || '', date: v.date || m.date, time: v.time || '', place: v.place || '',
     writerUid: v.writerUid || '', writerName: v.writerName || '', att: v.att || {}, attNames: v.attNames || {}, guests: v.guests || '',
     topics: (v.topics || []).map(t => { const { ed, ...rest } = t; return rest; }), imported: !!v.imported };
-  return persist(ctx, m.id, data, { baseRev: m.rev || 0, sum: `${ver.rev}번째 모습으로 되돌림` });
+  return persist(ctx, m.id, data, { baseRev: m.rev || 0, sum: sum || `${ver.rev}번째 모습으로 되돌림`, undo: !!undo });
 }
