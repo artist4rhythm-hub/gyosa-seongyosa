@@ -106,7 +106,7 @@ body{font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;background:var
 <script src="org-core.js"></script>
 <script src="student-status.js"></script>
 <script src="menu.js"></script>
-<script src="timemachine.js"></script>
+<script src="timemachine.js?v=224"></script>
 <script src="filename.js"></script>
 <script src="sidebar.js"></script>
 <script type="module" src="union.js?v=64"></script>
@@ -134,7 +134,7 @@ body{font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;background:var
 <script type="module">
 import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
-import { getFirestore, initializeFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, updateDoc, deleteDoc, Timestamp, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, initializeFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, updateDoc, deleteDoc, Timestamp, onSnapshot, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { cachedCol, dropLists } from './listcache.js?v=137';   // 📉 v137 명단을 같은 탭에서 잠깐 기억
 import { gateRecalc } from './gate-client.js?v=122';   // 🎫 반이 바뀌면 학부모 출입증(반 게시판)도 바로 따라감 (v122)
 
@@ -190,7 +190,17 @@ const GRADES = {
 let CU = null;
 let STUDENTS = [];     // 학생 캐시
 let STAFF = [];        // 교직원 캐시 (담임 지정용)
+// ⏱ v224 타임머신 «비교해서 고르기»에 이름으로 보여 주기
+const tmStaff = u => { const x = STAFF.find(s => s.uid === u || s.id === u); return x ? (x.name || '') : (u ? '(명부에 없음)' : ''); };
+const tmStuNames = v => { const a = (v || []).map(id => (STUDENTS.find(s => s.id === id) || {}).name || '(명단에 없음)'); return a.length ? `${a.length}명 (${a.slice(0, 5).join(', ')}${a.length > 5 ? ' …' : ''})` : '(없음)'; };
 let CLASSES = [];      // 현재 연도 반 목록
+// ⏱ 되살리기 · 되돌리기 전에 — 그 반의 학생이 지금 다른 반에도 있으면 알려 줌 (두 반에 겹치지 않게)
+const tmClsWarn = docs => {
+  const ids = new Set((docs || []).map(d => d.id)); const out = [];
+  (docs || []).forEach(d => { if(d.year != null && d.year !== curYear) return;
+    (d.students || []).forEach(sid => { const o = CLASSES.find(c => !ids.has(c.id) && (c.students || []).includes(sid)); if(o) out.push(`${(STUDENTS.find(x => x.id === sid) || {}).name || '학생'}(지금 ${o.name || '다른 반'})`); }); });
+  return out.length ? `학생 ${out.length}명이 지금 다른 반에 있어요 — 되돌리면 두 반에 함께 들어가요: ${out.slice(0, 6).join(', ')}${out.length > 6 ? ' …' : ''}\n되돌린 뒤 반편성에서 한쪽을 빼 주세요.` : '';
+};
 let curYear = new Date().getFullYear();
 
 // 자퇴/퇴원(quit) 학생: 이번 학년도(3월~익년 2월) 자퇴자는 반편성에 포함 가능 (수행성 경비 정산용)
@@ -277,12 +287,23 @@ onAuthStateChanged(auth, async (user) => {
     // ⏱ 타임머신 — 이번 학년도(내 기관) 반 편성 전체를 묶음으로 보관·복원
     if(window.TM) TM.init({
       page:'class', pageLabel:'반편성', db,
-      F:{doc,getDoc,setDoc,addDoc,deleteDoc,getDocs,collection,Timestamp},
+      F:{doc,getDoc,setDoc,addDoc,deleteDoc,getDocs,collection,Timestamp,query,where},
       me:()=>({uid:CU.uid, name:CU.name||''}),
       canRestore:()=>isAdmin(),
       targets:[
-        {col:'classes', scope:()=>({year:curYear, org__in:myOrgs()}), label:'반 편성 (올해 전체)'},
+        {col:'classes', scope:()=>({year:curYear, org__in:myOrgs()}), label:'반 편성 (올해 전체)',
+         warn: tmClsWarn, name: d=>d.name, sub: d=>[d.grade, `학생 ${(d.students||[]).length}명`].filter(Boolean).join(' · '),
+         ignore:['updatedAt','createdAt'],
+         fields:{name:'반 이름',org:'기관',dept:'부서',grade:'학년',gradeList:'학년',teacherUid:'담임',deputies:'부담임',students:'학생',grades:'학생별 학년',year:'연도'},
+         fmt:(k,v)=> k==='students' ? tmStuNames(v) : k==='teacherUid' ? (tmStaff(v)||'(없음)') : k==='deputies' ? ((v||[]).map(tmStaff).filter(Boolean).join(', ')||'(없음)') : k==='gradeList' ? ((v||[]).join('·')||'(없음)') : k==='grades' ? `${Object.keys(v||{}).length}명 지정` : null},
       ],
+      // 🗑 v224 지운 반 · 조 편성 — 타임머신 서랍 맨 위 «지운 것»
+      trash:[
+        {col:'classes', label:'반', ok:d=>myOrgs().includes(d.org), name:d=>d.name, warn:tmClsWarn, sub:d=>[`${d.year||''}년`, d.grade, `학생 ${(d.students||[]).length}명`].filter(Boolean).join(' · ')},
+        {col:'groupSets', label:'조 편성', ok:d=>myOrgs().includes(d.org), name:d=>d.name, sub:d=>[`${d.year||''}년`, `조 ${(d.groups||[]).length}개`, `학생 ${(d.groups||[]).reduce((a,g)=>a+((g.members||[]).length),0)}명`].filter(Boolean).join(' · ')},
+      ],
+      // 되돌리기 «전»에 그 반에 있던 학생 + «뒤»에 있는 학생 모두 출입증을 다시 계산
+      onRestoredDocs: async (col, ids, prev)=>{ if(col==='classes'){ try{ const st = new Set(); (prev||[]).forEach(d=>(d.students||[]).forEach(x=>st.add(x))); const C2 = (await getDocs(collection(db,'classes'))); C2.forEach(x=>{ if(ids.includes(x.id)) (x.data().students||[]).forEach(y=>st.add(y)); }); if(st.size) gateRecalc([...st]); }catch(e){} } },
       onRestored: async ()=>{ await loadClasses(); renderClasses(); }
     });
     await loadStudents();
@@ -348,7 +369,7 @@ function tabsHTML(){
 async function renderGroups(){
   $I('main-body').innerHTML = tabsHTML() + '<div id="grp-body"></div>';
   try{
-    if(!GRP){ GRP = await import('./groups.js?v=144'); const st = document.createElement('style'); st.textContent = GRP.CSS; document.head.appendChild(st); }
+    if(!GRP){ GRP = await import('./groups.js?v=224'); const st = document.createElement('style'); st.textContent = GRP.CSS; document.head.appendChild(st); }
     await loadClasses();
     await GRP.render($I('grp-body'), { db, me: () => CU, students: () => STUDENTS, staff: () => STAFF, classes: () => CLASSES, year: () => curYear, canEdit: () => isAdmin(), orgs: () => myOrgs(), toast });
   }catch(e){ $I('grp-body').innerHTML = `<div class="acard"><p class="empty">조 편성을 열지 못했어요 — ${e.message || e}</p></div>`; }
@@ -567,10 +588,11 @@ async function saveClass(editId){
 window.saveClass = saveClass;
 
 async function deleteClass(id){
-  await TM.snapBundle('classes', {year:curYear, org__in:myOrgs()}, '반 삭제 전');
   const c = CLASSES.find(x=>x.id===id);
-  if(!confirm(`"${c?.name}" 반을 삭제할까요?\n(학생 정보는 삭제되지 않고 반 배정만 해제됩니다)`)) return;
+  if(!confirm(`"${c?.name}" 반을 삭제할까요?\n(학생 정보는 삭제되지 않고 반 배정만 해제됩니다)\n\n지운 반은 오른쪽 «⏱ 타임머신» 서랍 맨 위 «지운 것»에 보관되어, 되살리면 학생 배정까지 그대로 돌아와요.`)) return;
   try {
+    // 🗑 v224 지우기 직전 모습을 «지운 것»에 보관 (보관이 안 되면 지우지 않음)
+    if(!window.TM || typeof TM.trashDoc !== 'function' || !(await TM.trashDoc('classes', id, {label:'반 삭제'}))) return toast('지우기 전 보관을 하지 못해 지우지 않았어요. 잠시 뒤 다시 해 주세요.', 'err');
     await deleteDoc(doc(db,'classes',id));
     logActivity('삭제', '반편성', `${curYear}년 ${c?.name||''} 삭제`);
     gateRecalc(c?.students||[]);

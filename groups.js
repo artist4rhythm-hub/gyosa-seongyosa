@@ -221,8 +221,10 @@ function editSet(){
   });
   const del = document.querySelector('.mov [data-del]');
   if(del) del.onclick = async () => {
-    if(!confirm(`«${CUR.name}» 편성을 지울까요? (되돌릴 수 없어요)`)) return;
-    try{ await deleteDoc(doc(X.db, 'groupSets', CUR.id)); document.querySelector('.mov').remove(); CUR = null; X.toast('지웠어요', 'ok'); }catch(e){ X.toast('지우지 못했어요 — ' + (e.code || e.message), 'err'); }
+    if(!confirm(`«${CUR.name}» 편성을 지울까요?\n지운 편성은 오른쪽 «⏱ 타임머신» 서랍 맨 위 «지운 것»에 보관되어 되살릴 수 있어요.`)) return;
+    try{ // 🗑 v224 지우기 직전 모습을 «지운 것»에 보관 (보관이 안 되면 지우지 않음)
+      if(!window.TM || typeof window.TM.trashDoc !== 'function' || !(await window.TM.trashDoc('groupSets', CUR.id, { label: '조 편성 삭제' }))){ X.toast('지우기 전 보관을 하지 못해 지우지 않았어요. 잠시 뒤 다시 해 주세요.', 'err'); return; }
+      await deleteDoc(doc(X.db, 'groupSets', CUR.id)); document.querySelector('.mov').remove(); CUR = null; X.toast('지웠어요', 'ok'); }catch(e){ X.toast('지우지 못했어요 — ' + (e.code || e.message), 'err'); }
   };
 }
 function pickTeachers(gid){

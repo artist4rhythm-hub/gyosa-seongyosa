@@ -279,7 +279,7 @@ html[data-theme="dark"] .sr-sub.w,html[data-theme="dark"] .ss-qc.w .material-sym
 <script src="student-status.js"></script>
 <script src="orgbar.js"></script>
 <script src="menu.js"></script>
-<script src="timemachine.js"></script>
+<script src="timemachine.js?v=224"></script>
 <script src="filename.js"></script>
 <script src="sidebar.js"></script>
 <script type="module" src="union.js?v=64"></script>
@@ -424,12 +424,19 @@ onAuthStateChanged(auth, async (user) => {
     // ⏱ 타임머신 — 학생 명부 전체를 묶음으로 보관·복원
     if(window.TM) window.TM.init({
       page:'students', pageLabel:'학생관리', db,
-      F:{doc,getDoc,setDoc,addDoc,deleteDoc,getDocs,collection,Timestamp},
+      F:{doc,getDoc,setDoc,addDoc,deleteDoc,getDocs,collection,Timestamp,query,where},
       me:()=>({uid:CU.uid, name:CU.name||''}),
       canRestore:()=>isAdmin(),
       targets:[
-        {col:'students', scope:()=>({org__in:myOrgs()}), label:'학생 명부 (내 기관 전체)'},
+        {col:'students', scope:()=>({org__in:myOrgs()}), label:'학생 명부 (내 기관 전체)',
+         name: d=>d.name, sub: d=>[d.studentNo, STATUS[d.status||'active']].filter(Boolean).join(' · '),
+         ignore:['updatedAt','history','createdAt'],
+         fields:{name:'이름',gender:'성별',birth:'생년월일',admitDate:'입학일',transferDate:'편입일',quitDate:'자퇴일',status:'재적상태',phone:'학생연락처',email:'이메일',guardian:'보호자',guardianPhone:'보호자연락처',address:'주소',emergency:'비상연락처',homeTel:'집전화',memo:'특이사항',studentNo:'학번',org:'기관',siblings:'형제 연결',guardians:'보호자(어머니 · 아버지 · 그 외)',leaves:'휴학 기간',joinCode:'학부모 연결 코드'},
+         fmt:(k,v)=> k==='status' ? (STATUS[v||'active']||v) : k==='gender' ? ({M:'남',F:'여'}[v]||v||'(없음)') : k==='siblings' ? `${(v||[]).length}명` : k==='leaves' ? ((v||[]).map(l=>`${l.start||''}~${l.end||'미정'}`).join(', ')||'(없음)') : k==='guardians' ? (Array.isArray(v)&&v.length ? v.map(g=>[g.rel||g.role||'',g.name||'',g.phone||''].filter(Boolean).join(' ')).join(' / ').slice(0,60) : '(없음)') : null},
       ],
+      // 🗑 v224 지운 학생 — 타임머신 서랍 맨 위 «지운 것» (되살리면 같은 학생으로 돌아와 출결 · 나학평 · 학부모 연결이 이어짐)
+      trash:[{col:'students', label:'학생', ok:d=>myOrgs().includes(d.org), name:d=>d.name, sub:d=>[d.studentNo, STATUS[d.status||'active']].filter(Boolean).join(' · ')}],
+      onRestoredDocs: async (col, ids)=>{ if(col==='students' && ids && ids.length) try{ gateRecalc(ids); }catch(e){} },
       onRestored: async ()=>{ await loadStudents(); renderList(); }
     });
     window.setLoadStep && window.setLoadStep('반 편성 불러오는 중…', 75);
@@ -1940,10 +1947,11 @@ window.saveStudent = saveStudent;
 
 // ── 학생 삭제 ──
 async function deleteStudent(id){
-  await window.TM.snapBundle('students', {org__in:myOrgs()}, '학생 삭제 전');
-  if(!confirm('정말 이 학생을 삭제할까요?\n출석·성적 등 연결된 데이터가 있으면 문제가 될 수 있습니다.\n(자퇴/졸업은 삭제 대신 재적상태 변경을 권장합니다)')) return;
+  if(!confirm('정말 이 학생을 삭제할까요?\n(자퇴/졸업은 삭제 대신 재적상태 변경을 권장합니다)\n\n지운 학생은 오른쪽 «⏱ 타임머신» 서랍 맨 위 «지운 것»에 보관되어, 되살리면 출결 · 나학평 · 학부모 연결이 그대로 이어져요.')) return;
   try {
     const s = STUDENTS.find(x=>x.id===id);
+    // 🗑 v224 지우기 직전 모습을 «지운 것»에 보관 (보관이 안 되면 지우지 않음)
+    if(!window.TM || typeof window.TM.trashDoc !== 'function' || !(await window.TM.trashDoc('students', id, {label:'학생 삭제'}))) return toast('지우기 전 보관을 하지 못해 지우지 않았어요. 잠시 뒤 다시 해 주세요.', 'err');
     await deleteDoc(doc(db,'students',id));
     logActivity('삭제', '학생', `${s?.name||''} 학생 삭제`);
     gateRecalc([id]);   // 🎫 학부모 연결도 정리
