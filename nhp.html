@@ -225,6 +225,8 @@ button.mx-n:hover{background:var(--sb-mint-2)}
 .gtm{display:grid;grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr);gap:8px;align-items:center;margin-top:6px}.gtm>div{background:var(--sb-mint-2,#F4F7F5);border-radius:10px;padding:7px 10px;display:flex;flex-direction:column;gap:1px;font-size:13px}.gtm>div.now{background:var(--sb-mint,#E8F3EF)}.gtm small{font-size:11.5px;color:var(--ink-2)}.gtm>span{text-align:center;color:var(--ink-2)}
 .ng{margin-top:12px;border:1px dashed #E0B9A4;background:#FFF8F4;border-radius:12px;padding:10px 12px}.ng-h{font-size:13px;font-weight:800;color:#9A3412;margin-bottom:4px}.ng-i{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid #F1D9CC}.ng-i:first-of-type{border-top:0}.ng-i .a{display:flex;flex-direction:column;gap:2px;font-size:13.5px}.ng-i small{font-size:12px;color:var(--ink-2)}.ng-i .k{align-self:flex-start;font-size:11.5px;font-weight:800;border-radius:999px;padding:1px 8px;background:#FBF3DC;color:#5C4A12;border:1px solid #E6CF8C}
 html[data-theme="dark"] .ng{background:#2A211C;border-color:#6B4A3A}html[data-theme="dark"] .tp-pre,html[data-theme="dark"] .tp-p i,html[data-theme="dark"] .tr-i .k.on,html[data-theme="dark"] .ng-i .k{background:#2A2618;color:#E6D29A;border-color:#5C4A12}html[data-theme="dark"] .nh-btn.tr-open{background:#2A211C;color:#F0B49A}
+.ud{border:1.5px solid #E6CF8C;background:#FFFBEA;border-radius:14px;padding:10px 14px;margin-bottom:12px}.ud-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:#5C4A12}.ud-h small{font-size:12px;color:#6B5A1E}.ud-i{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid #EFE2B4;margin-top:6px;font-size:13.5px}.ud-i small{font-size:12px;color:var(--ink-2)}.nh-btn.ud-b{border-color:#C9A227;color:#5C4A12;background:#FFFBEA}
+html[data-theme="dark"] .ud{background:#2A2618;border-color:#5C4A12}html[data-theme="dark"] .ud-h,html[data-theme="dark"] .ud-h small,html[data-theme="dark"] .nh-btn.ud-b{color:#E6D29A}html[data-theme="dark"] .nh-btn.ud-b{background:#2A2618}
 .tr-b{position:sticky;bottom:0;background:var(--surface);padding:8px 0;border-top:1px solid var(--line)}
 .mx-pk{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:5px 0;border-bottom:1px dashed var(--line)}
 @media (max-width:1180px){ .mx-wrap{grid-template-columns:1fr} .mx-side{position:static;max-height:none} }
@@ -901,9 +903,9 @@ import { getFirestore, initializeFirestore, doc, getDoc, getDocs, setDoc, addDoc
   onSnapshot, serverTimestamp, Timestamp, writeBatch, runTransaction, orderBy, limit }
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { cachedCol } from './listcache.js?v=137';
-import * as C from './nhp-core.js?v=222';
-import * as P from './nhp-print.js?v=222';
-import * as ENTRY from './nhp-entry.js?v=222';
+import * as C from './nhp-core.js?v=223';
+import * as P from './nhp-print.js?v=223';
+import * as ENTRY from './nhp-entry.js?v=223';
 import * as ACTS from './nhp-acts.js?v=212';
 import * as SETUP from './nhp-setup.js?v=222';
 import * as EDIT from './nhp-edition.js?v=212';
@@ -1101,10 +1103,19 @@ A.saveSub = async function(id, patch){
   const s = A.subOf(id); if(s) Object.keys(patch).forEach(k => { const v = patch[k]; if(v && v._methodName === 'deleteField') delete s[k]; else s[k] = v; });      // 지우는 표시(deleteField)는 화면 값에 남기지 않음
 };
 /* 상태 바꾸기 — 알림까지 */
+let BACK_OFF = false;
+A.backOff = () => BACK_OFF;
 A.act = async function(sub, act, msg){
   const before = Object.assign({}, sub);
   const patch = C.patchFor(sub, act, A.me(), msg);
-  await A.saveSub(sub.id, patch);
+  // ↩ v223 «직전 상태»(back)는 보안 규칙 v61 부터 — 그 전에는 거절되므로 빼고 한 번 더 (상태 바꾸기 자체는 그대로 됨)
+  const plain = Object.assign({}, patch); delete plain.back;
+  const denied = e => /permission/i.test(String((e && e.code) || '') + String((e && e.message) || ''));
+  if(act === 'undo' && !patch.back) throw new Error('되돌릴 기록이 없어요');
+  if(patch.back && (!BACK_OFF || act === 'undo')){
+    try{ await A.saveSub(sub.id, Object.assign({}, patch, { backAt: serverTimestamp() })); const s0 = A.subOf(sub.id); if(s0) s0.backAt = s0.updatedAt = Timestamp.now(); }
+    catch(e){ if(!denied(e)) throw e; await A.saveSub(sub.id, plain); if(act !== 'undo') BACK_OFF = true; }      // «직전 상태»를 빼니 됐을 때만 끔 (다른 까닭의 거절이면 여기서 다시 거절되어 그대로 알림)      // 되돌리기도 한 번 더 — 나학평 담당은 규칙 v61 전에도 됨 (다른 분은 여기서 거절)
+  } else await A.saveSub(sub.id, plain);
   try{ LIVE.did(sub.id, 0, act); }catch(e){}
   const after = Object.assign({}, before, patch);
   const where = `${A.whereOf(sub)} · ${A.subLabel(sub)}`;
@@ -1113,6 +1124,7 @@ A.act = async function(sub, act, msg){
   if(act === 'redo'){ to = sub.teacherUids || []; kind = 'redo'; title = '↩️ 나학평 수정 요청'; body = `${where} — ${msg || ''}`; }
   else if(act === 'approve'){ to = sub.teacherUids || []; kind = 'done'; title = '✅ 나학평 승인'; body = `${where} — 최종 승인되었어요`; }
   else if(act === 'reopen'){ to = sub.teacherUids || []; kind = 'reopen'; title = '🔓 나학평 다시 열림'; body = `${where}${msg ? ' — ' + msg : ''}`; }
+  else if(act === 'undo'){ to = (sub.teacherUids || []).concat(C.turnOf(before), C.turnOf(after)); kind = 'undo'; title = '↩ 나학평 — 방금 한 것을 되돌렸어요'; body = `${where} — ${C.stateOf(Object.assign({}, before, { log: [] })).ko} → ${C.stateOf(Object.assign({}, after, { log: [] })).ko} (${A.CU.name || ''})`; }
   else if(act === 'submit' || act === 'ok'){ to = C.turnOf(after); kind = 'turn'; title = '📒 나학평 검토할 칸'; body = `${where} — ${C.stateOf(after).ko}`; }
   to = C.uniq(to).filter(u => u !== A.CU.uid);
   if(!to.length) return patch;
@@ -1398,6 +1410,17 @@ function rowsHTML(rows){
     return out.join(''); }).join('')}</div>`;
 }
 const gradeOrder = s => { const sec = A.secOf(s.secId); return (sec && sec.gradeNo) || 99; };
+/* ↩ v223 방금 내가 바꾼 칸 — 30분 안에는 되돌릴 수 있음 (한꺼번에 넘긴 것도) · 내 할 일과 진행 현황 맨 위 */
+function undoBarHTML(){
+  const uid = A.CU.uid; let h = '';
+  const UD = A.SUBS.filter(s => !s.removed).map(s => ({ s, u: C.undoOf(s, uid, false) })).filter(x => x.u && x.u.mine && x.u.act !== 'undo');
+  if(UD.length){
+    const AK = { submit: '작성완료', withdraw: '되찾기', ok: '검토완료', redo: '수정 요청', approve: '최종 승인', reopen: '다시 열기' };
+    h += `<div class="ud"><div class="ud-h"><b>↩ 방금 내가 바꾼 칸 ${UD.length}</b><small>잘못 눌렀다면 30분 안에 되돌릴 수 있어요</small><span class="nh-sp"></span>${UD.length > 1 ? `<button class="nh-btn xs" data-undo="*">${UD.length}칸 모두 되돌리기</button>` : ''}</div>
+      ${UD.slice(0, 12).map(({ s, u }) => `<div class="ud-i"><div class="a"><b>${esc(A.subLabel(s))}</b> <small>${esc(A.whereOf(s))}</small><br><small>${esc(AK[u.act] || u.act)} · ${esc(u.ko)} → ${esc(C.stateOf(Object.assign({}, s, { log: [] })).ko)} · ${Math.max(1, Math.round(u.left / 60000))}분 남음</small></div><button class="nh-btn xs" data-undo="${esc(s.id)}">되돌리기</button></div>`).join('')}${UD.length > 12 ? `<small style="color:var(--ink-2)">외 ${UD.length - 12}칸</small>` : ''}</div>`;
+  }
+  return h;
+}
 function homeHTML(){
   if(!A.TERM) return A.TERMS.length ? `<div class="nh-empty">위에서 학기를 골라 주세요.</div>`
     : `<div class="nh-empty">아직 나학평 학기가 없어요.<br>${A.isMgr ? '<b>«＋ 학기 열기»</b>로 2026학년도 2학기를 열면 반편성 · 시간표에서 반과 과목 칸이 만들어져요.' : '나학평 담당 선생님이 학기를 열면 내가 쓸 칸이 여기에 나와요.'}</div>`;
@@ -1409,10 +1432,11 @@ function homeHTML(){
   const turn = live.filter(s => (s.state === 'review' || s.state === 'final') && (s.turn || []).includes(uid));
   const t = A.TERM;
   let h = '';
+  h += undoBarHTML();
   if(t.src === 'import') h += `<div class="nh-info">🗂 이 학기는 <b>예전 나학평에서 옮겨 온 지난 자료</b>예요. «🗂 지난 나학평»에서 학생별 원본을 보고 출력본(가리기 · 고치기 · 영문)을 만들 수 있어요.</div>`;
   if(A.NOTIFS.length){
     h += `<div class="nh-sec">🔔 <b>알림</b> ${A.NOTIFS.length}개 <span class="nh-sp"></span><button class="nh-btn xs ghost" data-act="readall">모두 읽음</button></div>`;
-    h += A.NOTIFS.slice(0, 8).map(n => `<div class="nh-note" data-notif="${esc(n.id)}"><div style="font-size:18px">${n.kind === 'redo' ? '↩️' : n.kind === 'done' ? '✅' : n.kind === 'tm' ? '⏱' : '🔓'}</div><div><b>${esc(n.kind === 'redo' ? '수정 요청' : n.kind === 'done' ? '승인 완료' : n.kind === 'tm' ? '그때 모습으로 되살림' : '다시 열림')}</b> · ${esc(n.text || '')}<small>${esc(n.fromName || '')}</small></div></div>`).join('');
+    h += A.NOTIFS.slice(0, 8).map(n => `<div class="nh-note" data-notif="${esc(n.id)}"><div style="font-size:18px">${n.kind === 'redo' ? '↩️' : n.kind === 'done' ? '✅' : n.kind === 'tm' ? '⏱' : n.kind === 'undo' ? '↩' : '🔓'}</div><div><b>${esc(n.kind === 'redo' ? '수정 요청' : n.kind === 'done' ? '승인 완료' : n.kind === 'tm' ? '그때 모습으로 되살림' : n.kind === 'undo' ? '방금 한 것을 되돌림' : '다시 열림')}</b> · ${esc(n.text || '')}<small>${esc(n.fromName || '')}</small></div></div>`).join('');
   }
   // 요약 줄 (한 번만)
   const dd = t.due && t.due.entry ? (() => { const days = Math.ceil((new Date(t.due.entry + 'T23:59:59') - new Date()) / 864e5); const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(t.due.entry); return `${m ? `${+m[1]}월 ${+m[2]}일` : esc(t.due.entry)} <small style="color:${days < 0 ? 'var(--danger)' : '#8A6410'}">${days < 0 ? `${-days}일 지남` : days === 0 ? '오늘' : 'D-' + days}</small>`; })() : '<small>정하지 않음</small>';
@@ -1479,7 +1503,7 @@ function boardHTML(){
   const secs = (A.TERM.sections || []).slice().sort((a, b) => (a.gradeNo || 99) - (b.gradeNo || 99));
   const filt = s => BD_F === 'all' ? true : BD_F === 'mine' ? ((s.turn || []).includes(uid) || (s.teacherUids || []).includes(uid)) : BD_F === 'redo' ? C.stateOf(s).k === 'redo' : (s.state || 'draft') === BD_F;
   const fb = (k, l, n) => `<button class="ch ${BD_F === k ? 'mint' : 'gray'}" style="border:0;cursor:pointer;font-family:inherit" data-bdf="${k}">${l}${n != null ? ` ${n}` : ''}</button>`;
-  let h = `<div class="frow" style="align-items:center;margin-bottom:10px"><div class="nh-tabs" style="border:0;padding:0;margin:0"><button data-bdv="grid" class="${BD_V === 'grid' ? 'on' : ''}">▦ 반 × 과목</button><button data-bdv="people" class="${BD_V === 'people' ? 'on' : ''}">👤 선생님별</button></div>${ACTS.canLists(A) ? '<button class="nh-btn sm g" data-actsopen title="특별활동을 한 곳에서 — 이름 · 날짜 · 활동 사항을 한 번 쓰면 해당하는 반 모두에 들어가요 (그날 결석한 학생은 출석부대로 빠짐)">🎉 특별활동</button>' : ''}${A.isMgr ? '<button class="nh-btn sm" data-termlog title="이번 학기에 누가 무엇을 고쳤는지 — 선생님 · 반 · 과목 · 날짜로 걸러 보기 (나학평 담당만)">📜 고친 기록</button>' : ''}
+  let h = undoBarHTML() + `<div class="frow" style="align-items:center;margin-bottom:10px"><div class="nh-tabs" style="border:0;padding:0;margin:0"><button data-bdv="grid" class="${BD_V === 'grid' ? 'on' : ''}">▦ 반 × 과목</button><button data-bdv="people" class="${BD_V === 'people' ? 'on' : ''}">👤 선생님별</button></div>${ACTS.canLists(A) ? '<button class="nh-btn sm g" data-actsopen title="특별활동을 한 곳에서 — 이름 · 날짜 · 활동 사항을 한 번 쓰면 해당하는 반 모두에 들어가요 (그날 결석한 학생은 출석부대로 빠짐)">🎉 특별활동</button>' : ''}${A.isMgr ? '<button class="nh-btn sm" data-termlog title="이번 학기에 누가 무엇을 고쳤는지 — 선생님 · 반 · 과목 · 날짜로 걸러 보기 (나학평 담당만)">📜 고친 기록</button>' : ''}
     <span class="nh-sp"></span><div class="bd-sum" style="margin:0">${fb('all', '전체', live.length)}${fb('mine', '나와 관련')}${fb('draft', '작성 중', cnt('draft'))}${fb('redo', '수정 요청', cnt('redo'))}${fb('review', '검토 중', cnt('review'))}${fb('final', '최종 대기', cnt('final'))}${fb('done', '승인', cnt('done'))}</div></div>
     <div class="nh-desc bx-legend"><span class="bx-c t-draft demo"><span>3<small>/12</small></span><i class="bx-p"><b style="width:25%"></b></i></span> 작성 중 = 채운 학생 / 전체 · <span class="bx-key t-info">검토</span> <span class="bx-key t-purple">최종</span> <span class="bx-key t-warn">수정</span> <span class="bx-key t-ok">승인</span> · <b style="color:#C2410C">주황 테두리</b> = 지금 내 차례 · 칸을 누르면 그 칸으로 가요</div>`;
   h += progChartHTML(live);   // 📊 v187 단계 · 선생님별 입력 진행
@@ -1566,6 +1590,21 @@ function peopleBoardHTML(live, secs, uid, filt){
   if(!body) return `<div class="nh-empty">고른 조건에 맞는 칸이 없어요.</div>`;
   return `<div class="nh-tw bx-w"><table class="nh-t bx-t bx2 bxp one"><thead><tr><th class="fc">선생님</th><th class="fc2">맡은 칸</th>${secs.map(sec => `<th class="c sv2">${secHead(sec)}</th>`).join('')}${hasGrp ? '<th class="c sv2">조별</th>' : ''}<th class="c">승인<br><small>/ 칸</small></th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
+/* ↩ v223 방금 내가 바꾼 칸 되돌리기 (내 할 일) */
+async function undoMine(id){
+  const uid = A.CU.uid;
+  const L = A.SUBS.filter(s => !s.removed && (id === '*' || s.id === id)).map(s => ({ s, u: C.undoOf(s, uid, false) })).filter(x => x.u && x.u.mine && x.u.act !== 'undo');
+  if(!L.length) return A.toast('되돌릴 수 있는 칸이 없어요 (30분이 지났거나 그 사이 다른 분이 상태를 바꿨어요).', 'err');
+  const list = L.slice(0, 10).map(({ s, u }) => `${esc(A.whereOf(s))} · ${esc(A.subLabel(s))} — <b>${esc(u.ko)}</b>(으)로`).join('<br>') + (L.length > 10 ? `<br><small>외 ${L.length - 10}칸</small>` : '');
+  if(!(await A.confirm(`↩ 되돌리기 — ${L.length}칸`, `<div class="ck-sum">${list}</div>방금 바꾸기 전 상태로 돌아가요. 입력 내용은 그대로예요. (기록에 남고, 맡은 선생님 · 검토하실 분에게 알림이 가요)`, '되돌리기'))) return;
+  window.showLoading && showLoading('되돌리는 중…'); let n = 0, f = 0, why = '';
+  for(const { s } of L){ const cur = A.subOf(s.id);
+    if(!cur || !C.undoOf(cur, uid, false)){ f++; continue; }
+    try{ await A.act(cur, 'undo'); n++; }catch(e){ f++; why = A.errText(e); } }
+  window.hideLoading && hideLoading();
+  A.toast(f ? `${n}칸 되돌림 · ${f}칸은 못 함${why ? ' — ' + why : ''}${/권한/.test(why) ? ' (그 사이 칸이 바뀌었거나 30분이 지났어요 · 🔐 보안 규칙 v61 게시 전이면 게시가 필요해요)' : ''}` : `${n}칸을 되돌렸어요 ✓`, f ? 'err' : '');
+  route(true);
+}
 async function bulkAct(secId){
   const uid = A.CU.uid;
   const ss = A.SUBS.filter(s => s.secId === secId && !s.removed && (s.turn || []).includes(uid) && (s.state === 'review' || s.state === 'final'));
@@ -1580,8 +1619,10 @@ async function bulkAct(secId){
     catch(e){ f++; }
   }
   window.hideLoading && hideLoading();
-  A.toast(f ? `${n}칸 넘김 · ${f}칸 실패 (${A.errText({ code: 'permission' })})` : `${n}칸을 넘겼어요 ✓`, f ? 'err' : '');
-  route(true);
+  try{ await route(true); }catch(e){}
+  const ub = document.querySelector('#nh .ud');      // ↩ v223 방금 넘긴 칸을 되돌리는 줄이 맨 위에 생김 — 보이게 올려 줌
+  if(ub) try{ ub.scrollIntoView({ block: 'center' }); }catch(e){}
+  A.toast(f ? `${n}칸 넘김 · ${f}칸 실패 (${A.errText({ code: 'permission' })})` : `${n}칸을 넘겼어요 ✓${ub ? ' — 잘못 넘겼다면 위 노란 줄에서 되돌릴 수 있어요' : ''}`, f ? 'err' : '');
 }
 
 /* ═══ 🖨 출력 · 원본 ═══ */
@@ -1913,7 +1954,7 @@ async function viewReport(rid){
 
 /* ═══ 누르기 (한 곳에서) ═══ */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-actsopen],[data-termlog],[data-go],[data-act],[data-open],[data-notif],[data-board],[data-printsec],[data-bdf],[data-bdv],[data-bulk],[data-pv],[data-edo],[data-prall],[data-prprint],[data-issue],[data-rp],[data-red],[data-rlink],[data-prsec],[data-dzc],[data-dzi],[data-dzs],[data-dzreset],[data-pbook],[data-pbsec],[data-pshelf]');
+  const t = e.target.closest('[data-actsopen],[data-termlog],[data-go],[data-act],[data-open],[data-notif],[data-board],[data-printsec],[data-bdf],[data-bdv],[data-bulk],[data-undo],[data-pv],[data-edo],[data-prall],[data-prprint],[data-issue],[data-rp],[data-red],[data-rlink],[data-prsec],[data-dzc],[data-dzi],[data-dzs],[data-dzreset],[data-pbook],[data-pbsec],[data-pshelf]');
   if(!t || !$I('nh').contains(t)) return;
   if(t.dataset.go){ A.go(t.dataset.go); return; }
   // v148 출력 화면 — 반 카드 · 출력 모양 그림
@@ -1928,6 +1969,7 @@ document.addEventListener('click', async e => {
   if(t.dataset.pbsec){ PAST_SEC[t.dataset.term] = t.dataset.pbsec; route(true); return; }
   if(t.hasAttribute('data-pshelf')){ A.go('past'); return; }
   if(t.dataset.open){ A.go('s/' + t.dataset.open); return; }
+  if(t.dataset.undo){ undoMine(t.dataset.undo); return; }
   if(t.dataset.board){ BD_F = 'all'; A.go('board'); return; }
   if(t.dataset.printsec){ e.stopPropagation(); A.go('print/' + t.dataset.printsec); return; }
   if('termlog' in t.dataset){ ENTRY.openTermLog(A); return; }

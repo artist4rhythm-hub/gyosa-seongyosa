@@ -898,7 +898,7 @@ function stepsUI(now){
 function backNotes(){
   if(SUB.state !== 'draft') return [];
   const L = SUB.log || []; let from = -1;
-  L.forEach((l, i) => { if(l.act === 'submit' && (L[i + 1] || {}).act !== 'withdraw') from = i; });      // 넘겼다가 바로 되찾은 것은 세지 않음 — 받은 요청이 그대로 남게
+  L.forEach((l, i) => { if(l.act === 'submit' && (L[i + 1] || {}).act !== 'withdraw' && !((L[i + 1] || {}).act === 'undo' && (L[i + 1] || {}).of === 'submit')) from = i; });      // 넘겼다가 바로 되찾은 것은 세지 않음 — 받은 요청이 그대로 남게
   return L.slice(from + 1).filter(l => (l.act === 'redo' || l.act === 'reopen') && l.msg);
 }
 /* 의견 글에 나온 학생 — 이름 석 자(띄어 써도) 먼저 · 다음은 성 없는 이름 뒤에 조사나 한글 아닌 글자가 올 때만 (낱말 속 글자는 빼려고) */
@@ -915,6 +915,7 @@ function backNoteHTML(){
   return `<div class="stp-back"><b>${l.act === 'reopen' ? '다시 열린 칸' : '검토에서 돌아온 의견'}${N.length > 1 ? ` ${N.length}건` : ''}</b><span>${esc(l.name || '')}: «${esc(l.msg)}» <small>${esc(fmtAt(l.at))}</small></span><span class="nh-sp"></span>
     ${CAN.edit ? `<button class="nh-btn sm w" data-ej="backgo" data-i="${i}">${i >= 0 ? esc(A.stuName(SIDS[i])) + ' 고치러 가기' : '고치러 가기'}</button>` : ''}${N.length > 1 ? '<button class="nh-btn sm" data-tab="log">모두 보기</button>' : ''}</div>`;
 }
+const ACTK = { submit: '작성완료', withdraw: '되찾기', ok: '검토완료', redo: '수정 요청', approve: '최종 승인', reopen: '다시 열기', undo: '되돌리기' };
 function actsHTML(p){
   const b = [];
   if(CAN.submit) b.push(`<button class="nh-btn g" data-ej="submit">📨 작성완료 · 검토로</button>`);
@@ -923,6 +924,8 @@ function actsHTML(p){
   if(CAN.approve) b.push(`<button class="nh-btn pu" data-ej="approve">🔒 최종 승인</button>`);
   if(CAN.redo) b.push(`<button class="nh-btn w" data-ej="redo">↩️ 수정 요청</button>`);
   if(CAN.reopen) b.push(`<button class="nh-btn sm" data-ej="reopen">🔓 다시 열기</button>`);
+  const u = C.undoOf(SUB, A.CU.uid, A.isMgr);      // ↩ v223 방금 한 상태 바꾸기 되돌리기
+  if(u && u.act !== 'undo') b.push(`<button class="nh-btn sm ud-b" data-ej="stundo" title="${esc(u.ko)}(으)로 돌아가요${u.mine ? ` · ${Math.max(1, Math.round(u.left / 60000))}분 남음` : ' (나학평 담당)'}">↩ «${esc(ACTK[u.act] || u.act)}» 되돌리기</button>`);
   void p;
   return b.join('');
 }
@@ -1860,10 +1863,10 @@ function docWithNo(doc, nos){
 }
 function logHTML(){
   const L = (SUB.log || []).slice().reverse();
-  const AN = { submit: '📨 작성완료', withdraw: '↩ 되찾기', ok: '✅ 검토완료', redo: '↩️ 수정 요청', approve: '🔒 최종 승인', reopen: '🔓 다시 열기', cmt: '💬 코멘트', edit: '✏️ 고침' };
+  const AN = { submit: '📨 작성완료', withdraw: '↩ 되찾기', ok: '✅ 검토완료', redo: '↩️ 수정 요청', approve: '🔒 최종 승인', reopen: '🔓 다시 열기', cmt: '💬 코멘트', edit: '✏️ 고침', undo: '↩ 되돌리기' };
   const canCmt = A.isMgr || (SUB.state === 'draft' && CAN.teacher) || CAN.now;
   return `${canCmt ? `<div class="st-card"><div class="fl"><label>한 줄 코멘트 (이 칸 기록에 남아요 — 학과 개관 · 평가 항목 · 학생 평가에 대한 의견)</label><textarea class="nh-ta" rows="2" id="ej-cmt" placeholder="예: 3번 항목 표현을 다듬어 주세요"></textarea></div><button class="nh-btn sm p" data-ej="cmt">남기기</button></div>` : ''}
-    <div class="st-card">${L.map(l => `<div class="lg-row"><div style="min-width:110px"><b>${esc(AN[l.act] || l.act)}</b><br><small>${esc(fmtAt(l.at))}</small></div><div style="flex:1"><b>${esc(l.name || A.staffName(l.uid))}</b>${l.st ? ` <span class="ch gray">${esc(l.st)}</span>` : ''}${l.msg ? `<div style="white-space:pre-wrap;margin-top:2px">${esc(l.msg)}</div>` : ''}</div></div>`).join('') || '<div class="nh-desc">아직 기록이 없어요.</div>'}</div>
+    <div class="st-card">${L.map(l => `<div class="lg-row"><div style="min-width:110px"><b>${esc(AN[l.act] || l.act)}</b><br><small>${esc(fmtAt(l.at))}</small></div><div style="flex:1"><b>${esc(l.name || A.staffName(l.uid))}</b>${l.act === 'undo' && l.of ? ` <span class="ch warn">«${esc(ACTK[l.of] || l.of)}»을 되돌림</span>` : ''}${l.fr && l.to ? ` <span class="ch gray">${esc(l.fr)} → ${esc(l.to)}</span>` : l.st ? ` <span class="ch gray">${esc(l.st)}</span>` : ''}${l.msg ? `<div style="white-space:pre-wrap;margin-top:2px">${esc(l.msg)}</div>` : ''}</div></div>`).join('') || '<div class="nh-desc">아직 기록이 없어요.</div>'}</div>
     ${chgPaneHTML()}`;
 }
 
@@ -1899,6 +1902,12 @@ async function doAct(act){
     const ok = await A.confirm('🔒 최종 승인', '승인하면 이 칸은 <b>잠겨요</b> (아무도 입력을 고칠 수 없음 · 다시 열면 고칠 수 있음).', '승인');
     if(!ok) return;
   }
+  if(act === 'undo'){
+    const u = C.undoOf(SUB, A.CU.uid, A.isMgr); if(!u) return A.toast('되돌릴 수 없어요 — 30분이 지났거나 그 사이 다른 분이 상태를 바꿨어요.', 'err');
+    const who = u.by && u.by !== A.CU.uid ? `${esc(A.staffName(u.by) || '')} 선생님이 한 ` : '방금 한 ';
+    const ok = await A.confirm('↩ 되돌리기', `${who}<b>«${esc(ACTK[u.act] || u.act)}»</b>을 되돌려요.<br><b>${esc(C.stateOf(Object.assign({}, SUB, { log: [] })).ko)}</b> → <b>${esc(u.ko)}</b><br><br>입력 내용은 그대로예요. 기록에 남고, 맡은 선생님 · 검토하실 분에게 알림이 가요.${u.s === 'done' ? '<br>이 칸은 다시 <b>잠겨요</b>.' : ''}`, '되돌리기');
+    if(!ok) return;
+  }
   if(act === 'cmt'){ msg = (document.getElementById('ej-cmt') || {}).value || ''; if(!msg.trim()) return A.toast('코멘트를 적어 주세요.', 'err'); }
   try{
     // v198 상태가 바뀌면 입력이 잠기므로 — 아직 저장 대기 중인 입력 · 평가 틀부터 저장하고, 그 모습을 타임머신에 보관
@@ -1912,7 +1921,7 @@ async function doAct(act){
     }
     await A.act(SUB, act, msg);
     SUB = A.subOf(SUB.id);
-    A.toast({ submit: '검토로 보냈어요 ✓', withdraw: '되찾았어요 — 다시 고칠 수 있어요', ok: '검토완료 ✓ 다음 단계로', redo: '수정 요청을 보냈어요', approve: '최종 승인했어요 🔒', reopen: '다시 열었어요', cmt: '코멘트를 남겼어요' }[act] || '됐어요');
+    A.toast({ undo: '되돌렸어요 ✓', submit: '검토로 보냈어요 ✓', withdraw: '되찾았어요 — 다시 고칠 수 있어요', ok: '검토완료 ✓ 다음 단계로', redo: '수정 요청을 보냈어요', approve: '최종 승인했어요 🔒', reopen: '다시 열었어요', cmt: '코멘트를 남겼어요' }[act] || '됐어요');
     draw();
   }catch(e){ A.toast('하지 못했어요 — ' + A.errText(e), 'err'); }
 }
@@ -1980,6 +1989,7 @@ async function onClick(e){
     SUB.setup = Object.assign({}, SUB.setup, { lay }); saveSetup(true); drawBody(); return; }
   const a = d.ej; if(!a) return;
   if(['submit', 'withdraw', 'ok', 'redo', 'approve', 'reopen', 'cmt'].includes(a)) return doAct(a);
+  if(a === 'stundo') return doAct('undo');      // 상태 되돌리기 (입력 되돌리기 단추 #ej-undo 의 'undo' 와 다른 이름)
   if(a === 'retry') return flush();
   if(a === 'undo') return undoRedo(false);
   if(a === 'again') return undoRedo(true);

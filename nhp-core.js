@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=222';
+import * as TH from './nhp-theme.js?v=223';
 export { TH };
 
 export const ORG = 'daniel';
@@ -350,6 +350,25 @@ export function canDo(d, uid, isMgr){
     teacher, now, fin,
   };
 }
+/* ↩ v223 방금 한 상태 바꾸기 되돌리기 — 칸에 적어 둔 «직전 상태»(back · backAt)
+   · 상태를 바꿀 때마다 { s · g: 바꾸기 전 상태 · 단계, ts · tg: 바꾼 뒤, by: 누가, act } 를 적음 (규칙 v61 이 «실제 전 · 후 상태와 같은지» 확인)
+   · 바꾼 본인은 30분 안에, 나학평 담당은 그 뒤에도 — 그 사이 다른 분이 상태를 또 바꾸지 않았을 때만 (지금 상태 = ts · tg)
+   · 본인은 «그 뒤로 이 칸에 아무 저장도 없을 때»만 (updatedAt = backAt · 같은 저장에서 찍힘) — 맡은 선생님이 이미 고치기 시작했거나
+     옛 화면에서 누가 상태를 바꿨다가 돌아온 경우를 막음. 작성완료 · 되찾기는 «되찾기» 단추가 따로 있어 본인 되돌리기에서 뺌 */
+export const UNDO_MS = 30 * 60 * 1000;
+const backMs = t => !t ? 0 : typeof t.toMillis === 'function' ? t.toMillis() : t.seconds ? t.seconds * 1000 : (typeof t === 'number' ? t : 0);
+export function undoOf(d, uid, isMgr, now){
+  const b = d && d.back; if(!b || !b.s || d.removed) return null;
+  if((d.state || 'draft') !== b.ts || (d.stage || 0) !== (b.tg || 0)) return null;
+  if(b.s === (d.state || 'draft') && (b.g || 0) === (d.stage || 0)) return null;
+  if(b.s === 'review' && !(('r' + ((b.g || 0) + 1)) in (d.rv || {}))) return null;      // 그 단계가 지금 검토 순서에 없음
+  const at = backMs(d.backAt), t = now || Date.now();
+  const log = Array.isArray(d.log) ? d.log : [];
+  const fresh = b.s !== 'draft' || !log.length || (log[log.length - 1] || {}).act === 'submit';
+  const mine = b.by === uid && at > 0 && t - at < UNDO_MS && fresh && backMs(d.updatedAt) === at && !['submit', 'withdraw'].includes(b.act);
+  if(!mine && !isMgr) return null;
+  return { act: b.act || '', s: b.s, g: b.g || 0, by: b.by || '', at, mine, left: mine ? Math.max(0, UNDO_MS - (t - at)) : 0, ko: stateOf(Object.assign({}, d, { state: b.s, stage: b.g || 0, log: [] })).ko };
+}
 /* 상태 바꾸기 — 바꿀 칸만 돌려준다 (화면이 그대로 저장) */
 export function patchFor(d, act, me, msg){
   const at = new Date().toISOString();
@@ -371,10 +390,21 @@ export function patchFor(d, act, me, msg){
     p = { state: 'done', doneAt: at, doneBy: me.uid };
   } else if(act === 'reopen'){
     p = { state: 'draft', stage: 0 };
+  } else if(act === 'undo'){
+    const b = d.back || {};
+    p = { state: b.s || 'draft', stage: b.g || 0 };
+    if(b.s === 'done'){ p.doneAt = b.da || at; p.doneBy = b.db || me.uid; }
+    entry.of = b.act || '';
   } else if(act === 'cmt'){
     p = {};
   }
   if(msg) entry.msg = String(msg).slice(0, 500);
+  const next0 = Object.assign({}, d, p);
+  if(act !== 'cmt'){      // 기록에 «무엇에서 → 무엇으로» · 칸에 «직전 상태»(되돌리기용)
+    entry.fr = stateOf(Object.assign({}, d, { log: [] })).ko; entry.to = stateOf(Object.assign({}, next0, { log: [] })).ko;
+    p.back = { s: d.state || 'draft', g: d.stage || 0, ts: next0.state || 'draft', tg: next0.stage || 0, by: me.uid, act };
+    if((d.state || 'draft') === 'done'){ p.back.da = d.doneAt || ''; p.back.db = d.doneBy || ''; }
+  }
   log.push(entry);
   p.log = log;
   const next = Object.assign({}, d, p);
