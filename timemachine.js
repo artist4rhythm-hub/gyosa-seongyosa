@@ -298,7 +298,9 @@ const TM = {
     }
     return v;
   },
-  _target(col){ return (this._cfg.targets||[]).concat(this._cfg.trash||[]).find(t=>t.col===col) || {}; },
+  /* 같은 보관함이 targets 와 trash 에 함께 있으면 칸마다 정한 쪽을 씀 (예: 학사일정 — 묶음 target 에는 name/sub 가 없고 trash 에 있음) */
+  _target(col){ const all = (this._cfg.targets||[]).concat(this._cfg.trash||[]).filter(t=>t.col===col); if(!all.length) return {};
+    const out = {}; for(const k of ['name','sub','warn','fields','fmt','ignore','label','ok','scope','docId']){ const h = all.find(t=>t[k] != null); if(h) out[k] = h[k]; } out.col = col; return out; },
   _nameOf(col, d){ const t = this._target(col); try{ if(t.name) return String(t.name(d)||''); }catch(e){} return String(d.name || d.title || d.label || d.id || ''); },
   _subOf(col, d){ const t = this._target(col); try{ if(t.sub) return String(t.sub(d)||''); }catch(e){} return ''; },
   async _current(col, scope){
@@ -345,9 +347,19 @@ const TM = {
       const g = await F.getDoc(F.doc(c.db, col, docId));
       if(!g.exists()) return 'gone';                 // 이미 없음(다른 분이 먼저 지움) — 보관할 것이 없으니 지우기는 그대로 진행
       const d = { id: docId, ...g.data() };
-      await this._store({ key: 'trash|' + col + '|' + docId, col, docId, trash: true, label: (info && info.label) || '지움',
+      /* v226 함께 지우는 문서(예: 행사에 딸린 쉬는 날)도 같은 보관본에 — 되살릴 때 함께 돌아옴 */
+      const extra = [];
+      for(const w of ((info && info.with) || [])){
+        if(!w || !w.col || !w.id) continue;
+        try{ const x = await F.getDoc(F.doc(c.db, w.col, w.id)); if(x.exists()) extra.push({ col: w.col, id: w.id, data: x.data() }); }
+        catch(e){ throw new Error('함께 지울 것을 읽지 못했어요'); }
+      }
+      const rec = { key: 'trash|' + col + '|' + docId, col, docId, trash: true, label: (info && info.label) || '지움',
         name: String((info && info.name) || this._nameOf(col, d)).slice(0, 80), sub: String((info && info.sub) || this._subOf(col, d)).slice(0, 120),
-        org: d.org || '', data: JSON.stringify(g.data()) });
+        org: d.org || '', data: JSON.stringify(g.data()) };
+      if(extra.length){ rec.extra = JSON.stringify(extra); rec.nExtra = extra.length; }
+      if(this._bytes(JSON.stringify(rec)) > 900000) throw new Error('너무 커서 보관하지 못했어요');
+      await this._store(rec);
       return true;
     } catch(e){ console.warn('[TM] 지운 것 보관 실패', e); return false; }
   },
@@ -380,10 +392,24 @@ const TM = {
     const cur = await F.getDoc(F.doc(c.db, s.col, s.docId));
     if(cur.exists()) throw new Error('이미 있어요 — 되살릴 필요가 없어요.');
     try{ window.dropLists && window.dropLists(s.col); }catch(e){}
-    await F.setDoc(F.doc(c.db, s.col, s.docId), this._revive(JSON.parse(s.data||'{}')));
+    /* 딸린 문서 먼저 (지금 없는 것만 · 이미 있는 것은 건드리지 않음) → 본 문서 */
+    let ex = []; try{ ex = JSON.parse(s.extra || '[]'); }catch(e){ ex = []; }
+    let back = 0, skip = 0;
+    try{
+      for(const x of ex){
+        const g2 = await F.getDoc(F.doc(c.db, x.col, x.id));
+        if(g2.exists()){ skip++; continue; }
+        await F.setDoc(F.doc(c.db, x.col, x.id), this._revive(x.data || {})); back++;
+        try{ window.dropLists && window.dropLists(x.col); }catch(e){}
+      }
+      await F.setDoc(F.doc(c.db, s.col, s.docId), this._revive(JSON.parse(s.data||'{}')));
+    }catch(e){
+      /* 딸린 것만 일부 돌아오고 멈춤 — 그대로 다시 «되살리기»를 누르면 이미 있는 것은 건너뛰고 이어서 됨 */
+      throw new Error(back ? `함께 지운 것 ${back}개까지만 되살리고 멈췄어요 — 다시 «되살리기»를 누르면 이어서 돼요 (${e.message||''})` : (e.message || '되살리지 못했어요'));
+    }
     try{ await F.deleteDoc(F.doc(c.db,'snapshots',snapId)); }catch(e){}
     try{ window.dropLists && window.dropLists(s.col); }catch(e){}
-    return { col: s.col, id: s.docId, name: s.name || '', prev: [] };
+    return { col: s.col, id: s.docId, name: s.name || '', prev: [], extra: back, extraSkip: skip, extraCols: [...new Set(ex.map(x=>x.col))] };
   },
 
   /* 되돌리기(통째로) — 실행 전에 지금 상태를 «되돌리기 직전» 라벨로 한 번 더 보관한다.
@@ -474,7 +500,7 @@ const TM = {
     if(bin.length){
       html += `<div class="tm-bin"><div class="tm-bin-h"><b>🗑 지운 것 ${bin.length}</b><span>계속 보관 · 되살리면 그대로 돌아와요</span></div>
         ${bin.slice(0, 30).map(b=>`<div class="tm-bin-i"><div class="tm-i-b"><div class="tm-lb"><i>${this._esc(b.kind)}</i>${this._esc(b.name || '(이름 없음)')}</div>
-          <div class="tm-mt">${this._ago(b.at)} · ${this._esc(b.byName||'')}${b.byName ? ' 선생님이 지움' : ''}${b.sub ? ' · ' + this._esc(b.sub) : ''}</div></div>
+          <div class="tm-mt">${this._ago(b.at)} · ${this._esc(b.byName||'')}${b.byName ? ' 선생님이 지움' : ''}${b.sub ? ' · ' + this._esc(b.sub) : ''}${b.nExtra ? ' · 함께 지운 것 ' + Number(b.nExtra) : ''}</div></div>
           ${canR?`<button class="tm-btn" data-tmbin="${this._esc(b.id)}">되살리기</button>`:''}</div>`).join('')}${bin.length > 30 ? `<div class="tm-mt" style="padding:6px 10px">외 ${bin.length - 30}개</div>` : ''}</div>`;
     }
     for(const t of (c.targets||[])){
@@ -528,7 +554,8 @@ const TM = {
     if(!confirm(`«${name.trim() || '이것'}»을(를) 되살릴까요?\n지울 때 모습 그대로 돌아와요.` + (w ? '\n\n⚠ ' + w : ''))){ if(btn){ btn.disabled = false; btn.textContent = '되살리기'; } return; }
     try {
       const r = await this.trashRestore(snapId);
-      say(`되살렸습니다 — ${r.name}`, 'ok');
+      say(`되살렸습니다 — ${r.name}${r.extra ? ` (함께 지운 것 ${r.extra}개도)` : ''}${r.extraSkip ? ` · ${r.extraSkip}개는 이미 있어 그대로` : ''}`, 'ok');
+      for(const col of (r.extraCols || [])) try{ if(this._cfg.onRestoredDocs) await this._cfg.onRestoredDocs(col, [], []); }catch(e){}
       await this._after(r.col, [r.id], r.prev);
     } catch(e){
       say('되살리기 실패: '+(e.message||''),'err');

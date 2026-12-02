@@ -178,7 +178,7 @@
 <script src="filename.js"></script>
 <script src="sidebar.js"></script>
 <script type="module" src="union.js?v=64"></script>
-<script src="timemachine.js?v=224"></script>
+<script src="timemachine.js?v=226"></script>
 <script type="module">
 import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
@@ -293,6 +293,9 @@ onAuthStateChanged(auth, async user => {
         {col:'actMembers',  scope:()=>({ledgerId:CUR?.id||'__none__'}), label:'참가자 · 회비 (지금 보는 활동)'},
         {col:'actExpenses', scope:()=>({ledgerId:CUR?.id||'__none__'}), label:'지출 기록 (지금 보는 활동)'},
       ],
+      /* 🗑 v226 참가자에서 뺀 사람 — 되살리면 회비 · 입금 확인 그대로 (지금 보는 활동 것만) */
+      trash:[ {col:'actMembers', label:'참가자', ok:d=>!!CUR && d.ledgerId===CUR.id, warn:ds=>{ const dup = (ds||[]).filter(d=>d.studentId && MEMBERS.some(m=>m.studentId===d.studentId && m.id!==d.id)); return dup.length ? `${dup.map(d=>d.name).join(', ')} 학생은 지금 참가자에 다시 들어 있어요 — 되살리면 두 번 들어가요.` : ''; }, name:d=>d.name||'(이름 없음)', sub:d=>[d.grade||'', d.fee!=null ? fmt(Number(d.fee)||0)+'원' : '', d.paid ? '입금 확인됨' : ''].filter(Boolean).join(' · ')} ],
+      onRestoredDocs: async (col)=>{ if(col==='actMembers' && CUR){ await reloadLedgerData(); await pushSums(); renderDetail(); } },
       onRestored: async ()=>{ if(CUR){ await reloadLedgerData(); await pushSums(); renderDetail(); } }
     });
 
@@ -617,14 +620,22 @@ window.bulkRemove = async function(){
   if(!canMgr(CUR) || isLocked()) return;
   const sel = mSelList();
   if(!sel.length){ toast('먼저 체크박스로 뺄 인원을 골라 주세요.','err'); return; }
-  if(!confirm(`선택한 ${sel.length}명을 참가자에서 뺄까요?\n(입금 완료 ${sel.filter(m=>m.paid).length}명 포함)`)) return;
-  for(const m of sel){ try { await deleteDoc(doc(db,'actMembers', m.id)); } catch(e){} }
+  if(!confirm(`선택한 ${sel.length}명을 참가자에서 뺄까요?\n(입금 완료 ${sel.filter(m=>m.paid).length}명 포함 · 오른쪽 «⏱ 타임머신 › 지운 것»에서 되살릴 수 있어요)`)) return;
+  const done = [];
+  for(const m of sel){ try {
+    const kept = window.TM && typeof window.TM.trashDoc === 'function' ? await window.TM.trashDoc('actMembers', m.id, { label:'참가자 일괄 빼기' }) : false;   // 🗑 v226 보관이 안 되면 빼지 않음
+    if(!kept) continue;
+    await deleteDoc(doc(db,'actMembers', m.id)); done.push(m);
+  } catch(e){} }
+  const failed = sel.length - done.length;
+  if(!done.length){ toast(`«지운 것»에 보관하지 못해 아무도 빼지 않았어요 — 잠시 뒤 다시 해 주세요`,'err'); return; }
+  sel.length = 0; sel.push(...done);
   const ids=new Set(sel.map(m=>m.id));
   MEMBERS = MEMBERS.filter(m=>!ids.has(m.id));
-  MSEL.clear();
+  ids.forEach(x=>MSEL.delete(x));                    // 못 뺀 사람은 체크된 채로
   logAct('참가자 일괄 빼기', `${sel.length}명 (${sel.slice(0,5).map(m=>m.name).join(', ')}${sel.length>5?' 외':''})`);
   await pushSums(); renderDetail();
-  toast(`${sel.length}명을 뺐습니다.`,'ok');
+  toast(failed ? `${sel.length}명을 뺐어요 · ${failed}명은 «지운 것»에 보관하지 못해 그대로 뒀어요 (체크된 채로)` : `${sel.length}명을 뺐습니다.`, failed ? 'err' : 'ok');
 };
 window.bulkFee = async function(){
   if(!canMgr(CUR) || isLocked()) return;
@@ -690,7 +701,9 @@ window.togglePaid = async function(id){
 window.removeMember = async function(id){
   const m = MEMBERS.find(x=>x.id===id); if(!m || !canMgr(CUR)) return;
   if(isLocked()) return lockedToast();
-  if(!confirm(`${m.name}을(를) 참가자에서 뺄까요?`)) return;
+  if(!confirm(`${m.name}을(를) 참가자에서 뺄까요?\n(오른쪽 «⏱ 타임머신 › 지운 것»에서 되살릴 수 있어요)`)) return;
+  const kept = window.TM && typeof window.TM.trashDoc === 'function' ? await window.TM.trashDoc('actMembers', id, { label:'참가자 빼기' }) : false;   // 🗑 v226
+  if(!kept){ toast('«지운 것»에 보관하지 못해 빼지 않았어요 — 잠시 뒤 다시 해 주세요','err'); return; }
   await deleteDoc(doc(db,'actMembers',id));
   MEMBERS = MEMBERS.filter(x=>x.id!==id);
   logAct('참가자 빼기', m.name||'');
@@ -913,6 +926,31 @@ const pendingExp   = () => EXPENSES.filter(e=>e.status==='req');
 /* 📷 영수증 사진 — 기록 문서 안에 담는다 (v125: 예전 긴 변 1100px · 품질 0.72 → 글자가 읽히게)
    receipt-image.js 가 해상도를 먼저 지키며 480KB 안에 맞춘다
    (활동을 열 때 지출 기록을 모두 내려받으므로 가볍게 · 이전 기록 보관함에 함께 담겨도 1MB 안) */
+/* ✂️ v226 영수증 편집(자르기 · 회전 · 자동 여백 제거) — 수행성 경비와 같은 편집 화면 (receipt-crop.js)
+   사진을 고르면 바로 편집 화면 → 다듬은 사진을 EF_PHOTO 에 두었다가 저장할 때 씀. 편집 화면을 못 열면 예전처럼 저장할 때 줄임 */
+let EF_PHOTO = null, EF_FILE = null, RC = null;
+async function openCrop(file){
+  try{ RC = RC || await import('./receipt-crop.js?v=226'); }catch(e){ return undefined; }   // undefined = 편집 화면을 못 엶 (예전 방식)
+  const R = RI || await RI_P;
+  return RC.cropFile(file, { cap: R ? R.CAP_INDOC : undefined });
+}
+function showExpPhoto(){
+  const box = $I('ef-photo-new'); if(!box) return;
+  if(EF_PHOTO){ box.style.display = 'flex'; box.querySelector('img').src = EF_PHOTO; const d = $I('ef-photo-del'); if(d) d.checked = false; }
+  else box.style.display = 'none';
+}
+window.pickExpPhoto = async function(inp){
+  const f = inp.files && inp.files[0]; if(!f) return;
+  let u;
+  try{ u = await openCrop(f); }catch(err){ toast(err.message || '사진을 열지 못했어요','err'); inp.value = ''; return; }
+  if(u === undefined) return;                          // 편집 화면 없이 — 저장할 때 예전처럼 줄임
+  if(u === null){ inp.value = ''; return; }            // 취소 — 사진을 고르지 않은 것으로 (이미 다듬은 것은 그대로)
+  EF_PHOTO = u; EF_FILE = f; inp.value = ''; showExpPhoto();
+};
+window.reEditExpPhoto = async function(){
+  if(!EF_FILE) return;
+  try{ const u = await openCrop(EF_FILE); if(u){ EF_PHOTO = u; showExpPhoto(); } }catch(err){ toast(err.message || '사진을 열지 못했어요','err'); }
+};
 async function shrinkImage(file){
   const R = RI || await RI_P;
   if(!R) throw new Error('사진 다듬기 파일(receipt-image.js)을 불러오지 못했어요 — 새로고침 뒤 다시 해 주세요');
@@ -1298,12 +1336,14 @@ window.openExpForm = function(id, mode){
           <label style="font-size:12px;color:var(--ts);display:flex;gap:5px;align-items:center">
             <input type="checkbox" id="ef-photo-del"> 붙인 사진 떼기</label>
         </div>` : ''}
-      <input class="fin" id="ef-photo" type="file" accept="image/*"></div>
+      <input class="fin" id="ef-photo" type="file" accept="image/*" onchange="pickExpPhoto(this)">
+      <div id="ef-photo-new" style="display:none;gap:9px;align-items:center;margin-top:6px"><img alt="다듬은 영수증 사진" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--ivd)"><span style="font-size:12px;color:var(--ts)">다듬은 사진을 붙여요</span><button type="button" class="btn line sm" onclick="reEditExpPhoto()">다시 편집</button></div></div>
     <div class="mfoot">
       <button class="btn gray" onclick="closeModal()">닫기</button>
       <button class="btn" onclick="saveExpense('${id||''}','${m}')">${e?'저장':m==='direct'?'기록하기':'신청하기'}</button>
     </div>`);
   initExpRows(e);
+  EF_PHOTO = null; EF_FILE = null;                    // 새 입력 창마다 비움
 };
 
 /* ── 지출 줄 편집기 ── */
@@ -1384,7 +1424,9 @@ async function saveExpenseInner(id, mode){
   // 📷 영수증 사진: 새로 골랐으면 압축, 「떼기」면 비우기, 아니면 그대로
   let receiptImg;   // undefined = 손대지 않음
   const pf = $I('ef-photo');
-  if(pf && pf.files && pf.files[0]){
+  if(EF_PHOTO){
+    receiptImg = EF_PHOTO;                             // ✂️ v226 편집 화면에서 다듬은 사진
+  } else if(pf && pf.files && pf.files[0]){
     try { toast('영수증 사진 다듬는 중…'); receiptImg = await shrinkImage(pf.files[0]); }
     catch(err){ toast(err.message||'사진 처리 실패','err'); return; }
   } else if($I('ef-photo-del') && $I('ef-photo-del').checked){
@@ -2165,5 +2207,9 @@ function openModal(html){
 window.openModal = openModal;
 window.closeModal = function(){ $I('modal-mount').innerHTML = ''; };
 </script>
+<!-- 📡 v226 현우의 관제탑 연결 — 하루 한 번 «열림»(기기마다 · 앱 단위)과 화면 오류만 보냄 (입력한 내용 · 로그인 정보는 보내지 않음)
+     같은 날 두 번째 화면부터는 화면별 «열림»을 보내지 않음: 화면이 40여 개라 관제탑의 최근 기록 칸(7일 1천 건 · 30일 5천 건)을 다른 앱 몫까지 채우지 않게 -->
+<script>(function(){try{var a='gyosa-seongyosa',k=function(){return 'hc_seenp_'+a+'_'+(location.pathname+location.hash).slice(0,120)},m=function(){var d=new Date().toISOString().slice(0,10);if(localStorage.getItem('hc_seen_'+a)===d)localStorage.setItem(k(),d)};m();addEventListener('hashchange',m)}catch(e){}})();</script>
+<script src="https://artist4rhythm-hub.github.io/hyunwoo-control/connect.js" data-app="gyosa-seongyosa" defer></script>
 </body>
 </html>

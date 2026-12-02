@@ -416,6 +416,8 @@ function initTM(){
         { col:'clubEnrollments',  scope:{semId:SEM.id}, label:`학부모 신청 묶음 · ${SEM.name}` },
       ] : []),
     ],
+    /* 🗑 v226 영구 삭제한 개설 신청서 — 되살릴 때까지 «지운 것»에 (강사 연락처 · 답변은 보관하지 않음) */
+    trash:[ { col:'clubApplications', label:'개설 신청서', name:a=>a.title||'(이름 없음)', sub:a=>[(SEMS.find(x=>x.id===a.semId)||{}).name||'', a.instructorName||''].filter(Boolean).join(' · ') } ],
     onRestored: async ()=>{ await loadSems(); if(SEM){ await loadApps(); } render(); },
   });
 }
@@ -2499,12 +2501,14 @@ window.restoreApp = async (id)=>{
 };
 window.hardDelete = async (id)=>{
   const a = APPS.find(x=>x.id===id); if(!a) return;
-  if(!confirm(`«${a.title||''}» 을(를) 영구 삭제합니다.\n마지막 사본은 ⏱ 타임머신에 남지만, 목록에서는 완전히 사라져요.\n정말 진행할까요?`)) return;
+  if(!confirm(`«${a.title||''}» 을(를) 영구 삭제합니다.\n목록에서는 사라지고, 오른쪽 «⏱ 타임머신 › 지운 것»에 남아요 (강사 연락처 · 답변은 지워져요).\n정말 진행할까요?`)) return;
   if(!confirm('한 번 더 확인 — 영구 삭제할까요?')) return;
   await snapApps('영구 삭제 전');
+  const kept = window.TM && typeof window.TM.trashDoc === 'function' ? await window.TM.trashDoc('clubApplications', id, { label:'영구 삭제' }) : false;
+  if(!kept){ toast('«지운 것»에 보관하지 못해 지우지 않았어요 — 잠시 뒤 다시 해 주세요'); return; }
   try{ await deleteDoc(doc(db,'clubApplications',id));
     try{ await deleteDoc(doc(db,'clubAppPrivate',id)); delete PRIV[id]; }catch(e){}   // 🔒 v168 따로 둔 연락처도 함께
-    APPS = APPS.filter(x=>x.id!==id); toast('영구 삭제했습니다 (⏱ 타임머신에 사본 보관)'); renderApps();
+    APPS = APPS.filter(x=>x.id!==id); toast('영구 삭제했습니다 — ⏱ 타임머신 › 지운 것에 보관'); renderApps();
   }catch(e){ toast('영구 삭제 실패: '+(e.message||'')); }
 };
 
@@ -2625,7 +2629,7 @@ function renderGrid(){
   }
 }
 </script>
-<script src="timemachine.js?v=224"></script>
+<script src="timemachine.js?v=226"></script>
 <script src="modal-close.js"></script>
 <script src="org-core.js"></script>
 <script src="menu.js"></script>
@@ -2634,5 +2638,9 @@ function renderGrid(){
 <script src="sidebar.js"></script>
 <script type="module" src="union.js?v=64"></script>
 <script type="module" src="badges.js"></script>
+<!-- 📡 v226 현우의 관제탑 연결 — 하루 한 번 «열림»(기기마다 · 앱 단위)과 화면 오류만 보냄 (입력한 내용 · 로그인 정보는 보내지 않음)
+     같은 날 두 번째 화면부터는 화면별 «열림»을 보내지 않음: 화면이 40여 개라 관제탑의 최근 기록 칸(7일 1천 건 · 30일 5천 건)을 다른 앱 몫까지 채우지 않게 -->
+<script>(function(){try{var a='gyosa-seongyosa',k=function(){return 'hc_seenp_'+a+'_'+(location.pathname+location.hash).slice(0,120)},m=function(){var d=new Date().toISOString().slice(0,10);if(localStorage.getItem('hc_seen_'+a)===d)localStorage.setItem(k(),d)};m();addEventListener('hashchange',m)}catch(e){}})();</script>
+<script src="https://artist4rhythm-hub.github.io/hyunwoo-control/connect.js" data-app="gyosa-seongyosa" defer></script>
 </body>
 </html>

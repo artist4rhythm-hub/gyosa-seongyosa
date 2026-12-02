@@ -387,7 +387,7 @@ html[data-theme="dark"]{--xl-am-bg:#221C0E;--xl-am-box:#2E2510;--xl-am-line:#5C4
 <script src="modal-close.js"></script>
 <script src="org-core.js"></script>
 <script src="menu.js"></script>
-<script src="timemachine.js?v=224"></script>
+<script src="timemachine.js?v=226"></script>
 <script src="filename.js"></script>
 <script src="drawer.js"></script>
 <script src="sidebar.js"></script>
@@ -671,6 +671,12 @@ async function loadData(){
       targets:[
         {col:'studentPayments', docId:()=>payDocId(), label:'입금·환급 기록 (지금 보는 기관·학기)'},
       ],
+      /* 🗑 v226 지운 예치금 입금 · 학교 반납 기록 — 되살릴 때까지 «지운 것»에 */
+      trash:[
+        {col:'expenseDeposits', label:'예치금 입금', ok:d=>myOrgs().includes(d.org) && (CU.role==='super' || isExpManager(d.org)), name:d=>`${d.date||''} 예치금 ₩${won(d.amount)}`, sub:d=>[ORGS[d.org]||d.org, d.semester, d.teacher, d.memo].filter(Boolean).join(' · ')},
+        {col:'expenseSchoolReturns', label:'학교 반납', ok:d=>myOrgs().includes(d.org) && (CU.role==='super' || isExpManager(d.org)), name:d=>`${d.date||''} 학교 반납 ₩${won(d.amount)}`, sub:d=>[ORGS[d.org]||d.org, d.semester, d.memo].filter(Boolean).join(' · ')},
+      ],
+      onRestoredDocs: async (col)=>{ if((col==='expenseDeposits' || col==='expenseSchoolReturns') && $I('tab-report') && $I('tab-report').style.display!=='none') renderReport(); },
       onRestored: async ()=>{ if($I('tab-pay') && $I('tab-pay').style.display!=='none') renderPay(); }
     });
   } catch(e){ toast('데이터 로드 실패: '+e.message,'err'); }
@@ -5591,8 +5597,11 @@ window.saveSchoolReturn = async ()=>{
   }catch(e){ toast('저장 실패: '+(e.code==='permission-denied'?'보안 규칙(expenseSchoolReturns) 게시가 필요합니다':e.message),'err'); }
 };
 window.delSchoolReturn = async id=>{
-  if(!confirm('이 반납 기록을 지울까요?')) return;
-  try{ await deleteDoc(doc(db,'expenseSchoolReturns',id));
+  if(!confirm('이 반납 기록을 지울까요?\n(오른쪽 «⏱ 타임머신 › 지운 것»에서 되살릴 수 있어요)')) return;
+  try{
+    const kept = window.TM && typeof window.TM.trashDoc === 'function' ? await window.TM.trashDoc('expenseSchoolReturns', id, { label:'반납 기록 삭제' }) : false;
+    if(!kept){ toast('«지운 것»에 보관하지 못해 지우지 않았어요','err'); return; }
+    await deleteDoc(doc(db,'expenseSchoolReturns',id));
     SCHOOL_RETURNS = SCHOOL_RETURNS.filter(r=>r.id!==id);
     document.querySelector('.modal-bg')?.remove(); toast('지웠습니다.','ok'); renderReport();
   }catch(e){ toast('삭제 실패','err'); }
@@ -5600,8 +5609,10 @@ window.delSchoolReturn = async id=>{
 
 async function delDeposit(id){
   if(!isExpManager(reportOrg)){ toast('경비 관리자만 삭제할 수 있습니다.','err'); return; }
-  if(!confirm('이 예치금 입금 기록을 삭제할까요?')) return;
+  if(!confirm('이 예치금 입금 기록을 삭제할까요?\n(오른쪽 «⏱ 타임머신 › 지운 것»에서 되살릴 수 있어요)')) return;
   try {
+    const kept = window.TM && typeof window.TM.trashDoc === 'function' ? await window.TM.trashDoc('expenseDeposits', id, { label:'예치금 입금 삭제' }) : false;
+    if(!kept){ toast('«지운 것»에 보관하지 못해 지우지 않았어요','err'); return; }
     await deleteDoc(doc(db,'expenseDeposits',id));
     toast('삭제했습니다.');
     renderReport();
@@ -5889,5 +5900,9 @@ async function deleteYear(){
 }
 window.deleteYear = deleteYear;
 </script>
+<!-- 📡 v226 현우의 관제탑 연결 — 하루 한 번 «열림»(기기마다 · 앱 단위)과 화면 오류만 보냄 (입력한 내용 · 로그인 정보는 보내지 않음)
+     같은 날 두 번째 화면부터는 화면별 «열림»을 보내지 않음: 화면이 40여 개라 관제탑의 최근 기록 칸(7일 1천 건 · 30일 5천 건)을 다른 앱 몫까지 채우지 않게 -->
+<script>(function(){try{var a='gyosa-seongyosa',k=function(){return 'hc_seenp_'+a+'_'+(location.pathname+location.hash).slice(0,120)},m=function(){var d=new Date().toISOString().slice(0,10);if(localStorage.getItem('hc_seen_'+a)===d)localStorage.setItem(k(),d)};m();addEventListener('hashchange',m)}catch(e){}})();</script>
+<script src="https://artist4rhythm-hub.github.io/hyunwoo-control/connect.js" data-app="gyosa-seongyosa" defer></script>
 </body>
 </html>

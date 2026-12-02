@@ -1608,7 +1608,14 @@ function refreshCanEdit(){
       targets:[
         {col:'academicEvents', scope:()=>({year:curYear}), label:'학사일정 행사 (올해 전체)'},
         {col:'holidays', scope:{}, label:'쉬는 날 원장 (공휴일·휴무)'},
+        {col:'academicYears', docId:()=>yearDocId(YEAR_INFO.year), label:'학년도 · 학기 · 방학 (지금 보는 캘린더)'},
       ],
+      /* 🗑 v226 지운 행사 · 학기 — 되살릴 때까지 계속 보관 (행사에 딸린 쉬는 날 · 방학 기간도 함께) */
+      trash:[
+        {col:'academicEvents', label:'행사', warn:ds=>{ const n = (ds||[]).filter(d=>ALL_EVENTS.some(x=>x.id!==d.id && x.title===d.title && x.startDate===d.startDate)); return n.length ? `같은 날 같은 이름의 행사(${n.map(d=>d.title).join(', ')})가 지금 있어요 — 되살리면 두 번 보여요.` : ''; }, name:d=>d.title||'(제목 없음)', sub:d=>[d.startDate===d.endDate||!d.endDate ? d.startDate : `${d.startDate} ~ ${d.endDate}`, d.startTime||''].filter(Boolean).join(' · ')},
+        {col:'terms', label:'학기', name:d=>`${d.year}학년도 ${d.term}학기`, sub:d=>`${d.start||''} ~ ${d.end||''} · 출석부 · 경비와 함께 쓰는 학기`},
+      ],
+      onRestoredDocs: async (col, ids)=>{ if(col==='academicEvents') ids.forEach(id=>gcalNudge(id)); if(col==='terms'){ try{ await loadLedgerTerms(); await loadYear(YEAR_INFO.year); renderYearBar(); }catch(e){} } },
       onRestored: async ()=>{ await loadEvents(curYear, curMonth, true); render(); gcalNudge(); }   // 🔄 되돌린 것도 구글에
     });
   }
@@ -3407,8 +3414,10 @@ window.delTerm = async function(kind, idx){
   const key = kind==='term' ? 'terms' : 'breaks';
   const it = YEAR_INFO[key][idx]; if(!it) return;
   if(it.ledger){
-    if(!confirm(`"${it.name}"을(를) 지울까요?\n(출석부·경비의 학기 설정에서도 함께 사라집니다)`)) return;
+    if(!confirm(`"${it.name}"을(를) 지울까요?\n(출석부·경비의 학기 설정에서도 함께 사라집니다 · 오른쪽 «⏱ 타임머신 › 지운 것»에서 되살릴 수 있어요)`)) return;
     try {
+      const kept = window.TM && typeof window.TM.trashDoc === 'function' ? await window.TM.trashDoc('terms', it.id.slice(2), { label: '학기 삭제' }) : false;
+      if(!kept){ toast('«지운 것»에 보관하지 못해 지우지 않았어요 — 잠시 뒤 다시 해 주세요','err'); return; }
       await deleteDoc(doc(db,'terms', it.id.slice(2)));
       await loadLedgerTerms();
       await loadYear(YEAR_INFO.year);
@@ -3417,7 +3426,16 @@ window.delTerm = async function(kind, idx){
     } catch(e){ toast('삭제 실패: '+(e.message||''),'err'); }
     return;
   }
-  if(!confirm(`"${it.name}"을(를) 지울까요?`)) return;
+  if(!confirm(`"${it.name}"을(를) 지울까요?\n(오른쪽 «⏱ 타임머신 › 학년도 · 학기 · 방학»에서 되돌릴 수 있어요)`)) return;
+  /* 지우기 전 학년도 문서를 보관 — 보관이 안 되면 지우지 않음 (예전 이름 «2026» 문서도) */
+  try{
+    /* 저장은 언제나 yearDocId 로 하므로, 보관도 그 이름으로 (예전 이름 «2026» 문서에서 읽었어도) — 되돌리면 지금 읽는 문서가 돌아옴 */
+    const to = yearDocId(YEAR_INFO.year), ids = [to, String(YEAR_INFO.year)]; let kept = false;
+    for(const yid of ids){ const g = await getDoc(doc(db,'academicYears', yid)); if(!g.exists() || (yid !== to && g.data().org)) continue;   // 예전 이름 문서는 기관 칸이 없는 것만 (loadYear 와 같게)
+      if(!window.TM || !window.TM._cfg) break;
+      await window.TM._store({ key: window.TM._key('academicYears', to), col:'academicYears', docId: to, label:`${it.name} 지우기 전`, data: JSON.stringify(g.data()) }); kept = true; break; }
+    if(!kept && ALL_YEARS.some(y=>ids.includes(y.id))) throw new Error('보관하지 못했어요');
+  }catch(e){ toast('지우기 전 모습을 보관하지 못해 지우지 않았어요 — 잠시 뒤 다시 해 주세요','err'); return; }
   YEAR_INFO[key].splice(idx,1);
   await saveYear();
   renderYearBar(); render();
@@ -4653,7 +4671,7 @@ window.delEvent = async function(id, sure){
       const a = await askRepeatDelete(e, occ);
       if(a === 'one'){ skipOccurrence(id, occ); return; }
       if(a !== 'all') return;
-    } else if(!confirm(`"${e.title}"을(를) 지울까요?\n되돌릴 수 없습니다.`)) return;
+    } else if(!confirm(`"${e.title}"을(를) 지울까요?\n(오른쪽 «⏱ 타임머신 › 지운 것»에서 되살릴 수 있어요)`)) return;
   }
   /* ⚡ 바로 적용 — 화면에서 먼저 지우고, 서버 정리는 뒤에서 */
   const snapDocs = ALL_EVENTS.map(x=>({ ...x }));
@@ -4662,7 +4680,7 @@ window.delEvent = async function(id, sure){
   LIVE_GONE.add(id);   // 지우는 동안 실시간 갱신이 되살리지 않게
   applyEventScope();   // 🩹 v-83: 화면이 보는 목록도 새로 — 빠져 있어서 지운 일정이 그대로 보였음
   closeEventDlg(); render();
-  toast('지웠습니다 ✓','ok');
+  toast('지웠습니다 ✓ — 오른쪽 «⏱ 타임머신 › 지운 것»에서 되살릴 수 있어요','ok');
   (async () => {
     try {
       if(window.TM){
@@ -4673,6 +4691,10 @@ window.delEvent = async function(id, sure){
           if((e.wpIds||[]).length) await window.TM.snapBundle('workPeriods', {}, `연동 해제 전: ${e.title}`);
         }
       }
+      /* 🗑 v226 «지운 것»에 보관 (딸린 쉬는 날 · 방학 기간도 같이) — 보관이 안 되면 지우지 않음 */
+      const w = [...(e.holidayIds||[]).map(x=>({col:'holidays', id:x})), ...(e.wpIds||[]).map(x=>({col:'workPeriods', id:x}))];
+      const kept = window.TM && typeof window.TM.trashDoc === 'function' ? await window.TM.trashDoc('academicEvents', id, { label:'행사 삭제', with:w }) : false;
+      if(!kept) throw new Error('«지운 것»에 보관하지 못했어요');
       await clearEventLinks(e);   // 🔗 연결된 쉬는 날·방학기간도 함께 정리
       await deleteDoc(doc(db,'academicEvents', id));
       LIVE_GONE.delete(id);
@@ -6207,10 +6229,14 @@ window.runDupClean = async function(){
   if(window.TM){ try{ await window.TM.snapBundle('academicEvents', {}, `겹친 일정 정리 ${ids.length}건`); }catch(_){} }
   let ok=0, fail=0;
   for(const id of ids){
-    try{ await deleteDoc(doc(db,'academicEvents', id)); ok++; }catch(_){ fail++; }
+    try{
+      const kept = window.TM && typeof window.TM.trashDoc === 'function' ? await window.TM.trashDoc('academicEvents', id, { label:'겹친 사본 정리' }) : false;   // 🗑 v226 하나씩 «지운 것»에
+      if(!kept){ fail++; continue; }
+      await deleteDoc(doc(db,'academicEvents', id)); ok++;
+    }catch(_){ fail++; }
   }
   ov.remove();
-  toast(fail?`${ok}건 정리 · ${fail}건 실패`:`✅ 겹친 사본 ${ok}건을 정리했습니다`, fail?'err':'ok');
+  toast(fail?`${ok}건 정리 · ${fail}건은 «지운 것»에 보관하지 못했거나 지우지 못해 그대로 뒀어요`:`✅ 겹친 사본 ${ok}건을 정리했습니다`, fail?'err':'ok');
   try{ await loadEvents(curYear, curMonth, true); render(); }catch(_){ location.reload(); }
   if(ok) gcalNudge();       // 🔄 지운 사본을 구글에서도 정리
 };
@@ -6923,7 +6949,7 @@ window.acPrintCtx = {
 <script src="loading.js"></script>
 <script src="org-core.js"></script>
 <script src="menu.js"></script>
-<script src="timemachine.js?v=224"></script>
+<script src="timemachine.js?v=226"></script>
 <script src="holidays-kr.js"></script>
 <script src="academic-print.js"></script>
 <script src="filename.js"></script>
@@ -6947,5 +6973,9 @@ window.acPrintCtx = {
   }catch(e){}
 })();
 </script>
+<!-- 📡 v226 현우의 관제탑 연결 — 하루 한 번 «열림»(기기마다 · 앱 단위)과 화면 오류만 보냄 (입력한 내용 · 로그인 정보는 보내지 않음)
+     같은 날 두 번째 화면부터는 화면별 «열림»을 보내지 않음: 화면이 40여 개라 관제탑의 최근 기록 칸(7일 1천 건 · 30일 5천 건)을 다른 앱 몫까지 채우지 않게 -->
+<script>(function(){try{var a='gyosa-seongyosa',k=function(){return 'hc_seenp_'+a+'_'+(location.pathname+location.hash).slice(0,120)},m=function(){var d=new Date().toISOString().slice(0,10);if(localStorage.getItem('hc_seen_'+a)===d)localStorage.setItem(k(),d)};m();addEventListener('hashchange',m)}catch(e){}})();</script>
+<script src="https://artist4rhythm-hub.github.io/hyunwoo-control/connect.js" data-app="gyosa-seongyosa" defer></script>
 </body>
 </html>

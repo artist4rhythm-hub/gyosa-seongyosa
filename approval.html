@@ -75,6 +75,8 @@ th{background:var(--iv);font-weight:700;font-size:12px;}
 .st-pill{display:inline-block;font-size:11px;font-weight:700;padding:2px 9px;border-radius:100px;}
 .st-prog{background:var(--warn-bg);color:var(--warn);} .st-ok{background:var(--ok-bg);color:var(--ok);}
 .st-no{background:var(--danger-bg);color:var(--danger);}
+.st-cx{background:#EEF0EE;color:#44524C;}
+.apv-cx{margin-top:14px;border-top:1px dashed var(--ivd);padding-top:12px}.apv-cx h4{margin:0 0 4px;font-size:13px;color:var(--tl)}.apv-cx .doc-item{opacity:.85}
 
 .line-step{display:flex;align-items:center;gap:8px;padding:10px;border-radius:8px;margin-bottom:6px;background:var(--iv);}
 .line-step.done{background:var(--ok-bg);} .line-step.rejected{background:var(--danger-bg);} .line-step.current{background:var(--warn-bg);border:1.5px solid var(--gold);}
@@ -557,6 +559,7 @@ window.submitDoc = submitDoc;
 function statusPill(d){
   if(d.status==='approved') return '<span class="st-pill st-ok">승인 완료</span>';
   if(d.status==='rejected') return '<span class="st-pill st-no">반려</span>';
+  if(d.status==='canceled') return '<span class="st-pill st-cx">상신 취소함</span>';
   const step = d.line?.[d.currentStep];
   return `<span class="st-pill st-prog">진행 중 · ${esc(step?.position||'')} 차례</span>`;
 }
@@ -581,7 +584,8 @@ function renderTodo(){
 window.renderTodo = renderTodo;
 
 function renderMine(){
-  const list = DOCS.filter(d=>d.drafterUid===CU.uid);
+  const all = DOCS.filter(d=>d.drafterUid===CU.uid);
+  const list = all.filter(d=>d.status!=='canceled'), cx = all.filter(d=>d.status==='canceled');   // 🗑 v226 취소한 문서는 아래에 따로
   $I('c-mine').innerHTML = `
     <div class="acard">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
@@ -590,13 +594,14 @@ function renderMine(){
       </div>
       <p class="adesc">내가 상신한 결재 문서와 진행 상황입니다.</p>
       ${list.map(d=>docRow(d,false)).join('') || '<div class="empty gx-ea" data-ea="tray">올린 문서가 없습니다. "새 기안"으로 시작하세요.</div>'}
+      ${cx.length ? `<div class="apv-cx"><h4>🗑 상신을 취소한 문서 ${cx.length}</h4><p class="adesc" style="margin:0 0 6px">눌러서 «다시 올리기»(멈췄던 결재 차례부터) 또는 «완전히 지우기».</p>${cx.map(d=>docRow(d,false)).join('')}</div>` : ''}
     </div>`;
 }
 window.renderMine = renderMine;
 
 function renderDone(){
   // 완료(승인/반려)된 문서 중 내가 관련된 것 (기안자 또는 결재선에 포함)
-  const list = DOCS.filter(d=>d.status!=='progress' && (d.drafterUid===CU.uid || (d.line||[]).some(st=>st.uid===CU.uid)));
+  const list = DOCS.filter(d=>d.status!=='progress' && d.status!=='canceled' && (d.drafterUid===CU.uid || (d.line||[]).some(st=>st.uid===CU.uid)));
   $I('c-done').innerHTML = `
     <div class="acard">
       <h3 class="actitle">📚 완료 문서</h3>
@@ -638,6 +643,7 @@ function openDoc(id){
           <button class="bs" style="background:var(--warn-bg);color:var(--warn);border-color:#fcd34d" onclick="actFinal(${jsq(d.id)})">전결</button>
           <button class="bok" onclick="actApprove(${jsq(d.id)})">승인</button>`:''}
         ${(d.drafterUid===CU.uid && d.status==='progress')?`<button class="bs" style="color:var(--danger)" onclick="cancelDoc(${jsq(d.id)})">상신 취소</button>`:''}
+        ${(d.drafterUid===CU.uid && d.status==='canceled')?`<button class="bs" style="color:var(--danger)" onclick="purgeDoc(${jsq(d.id)})">완전히 지우기</button><button class="bok" onclick="resumeDoc(${jsq(d.id)})">다시 올리기</button>`:''}
         <button class="bs" onclick="closeMod()">닫기</button>
       </div>
       ${myTurn && !CU.signature ? '<p style="font-size:12px;color:var(--danger);text-align:right;margin-top:8px">⚠️ 등록된 서명이 없습니다. "내 서명"에서 먼저 등록하면 결재란에 서명이 들어갑니다.</p>':''}
@@ -645,8 +651,22 @@ function openDoc(id){
 }
 window.openDoc = openDoc;
 
+/* 🛡 v226 처리 직전에 서버에서 다시 확인 — 그 사이 상신 취소 · 다른 처리가 있었으면 멈춤 (예전 화면이 취소를 되돌리지 않게) */
+async function sameNow(d, want){
+  try{
+    const g = await getDoc(doc(db,'approvals',d.id));
+    if(!g.exists()){ toast('이미 지워진 문서예요.','err'); await loadDocs(); return false; }
+    const n = g.data();
+    if(n.status !== want || (n.currentStep||0) !== (d.currentStep||0)){
+      toast(n.status==='canceled' ? '기안자가 상신을 취소한 문서예요 — 화면을 새로 고쳤어요.' : '그 사이 처리된 문서예요 — 화면을 새로 고쳤어요.','err');
+      closeMod(); await loadDocs(); try{ renderTodo(); renderMine(); }catch(e){} return false;
+    }
+    return true;
+  }catch(e){ toast('문서를 확인하지 못했어요: '+e.message,'err'); return false; }
+}
 async function actApprove(id){
   const d = DOCS.find(x=>x.id===id); if(!d || !isMyTurn(d)) return;
+  if(!(await sameNow(d, 'progress'))) return;
   const line = [...d.line];
   line[d.currentStep] = {...line[d.currentStep], state:'approved', actAt:Timestamp.now(), sign:CU.signature||''};
   const nextStep = d.currentStep+1;
@@ -672,6 +692,7 @@ window.actApprove = actApprove;
 // 전결: 이 단계에서 결재를 종료(최종 승인). 위 단계로 안 올라감
 async function actFinal(id){
   const d = DOCS.find(x=>x.id===id); if(!d || !isMyTurn(d)) return;
+  if(!(await sameNow(d, 'progress'))) return;
   if(!confirm('전결 처리할까요? 위 결재자에게 올리지 않고 여기서 최종 승인됩니다.')) return;
   const line = [...d.line];
   line[d.currentStep] = {...line[d.currentStep], state:'final', actAt:Timestamp.now(), sign:CU.signature||''};
@@ -691,6 +712,7 @@ window.actFinal = actFinal;
 
 async function actReject(id){
   const d = DOCS.find(x=>x.id===id); if(!d || !isMyTurn(d)) return;
+  if(!(await sameNow(d, 'progress'))) return;
   const reason = prompt('반려 사유를 입력하세요:');
   if(reason===null) return;
   const line = [...d.line];
@@ -707,17 +729,43 @@ async function actReject(id){
 }
 window.actReject = actReject;
 
+/* 🗑 v226 상신 취소 = 지우지 않고 «취소함»으로 — 결재 차례에서 빠지고, 내가 올린 문서 아래에서 다시 올리거나 완전히 지움 */
 async function cancelDoc(id){
-  if(!confirm('이 결재 문서를 취소(삭제)할까요?')) return;
+  const d0 = DOCS.find(x=>x.id===id); if(!d0 || d0.drafterUid!==CU.uid) return;
+  if(!(await sameNow(d0, 'progress'))) return;
+  if(!confirm('이 결재 문서의 상신을 취소할까요?\n결재할 분의 목록에서 빠지고, «내가 올린 문서» 아래 «상신을 취소한 문서»에서 다시 올리거나 완전히 지울 수 있어요.')) return;
   try {
-    await deleteDoc(doc(db,'approvals',id));
-    toast('취소되었습니다.');
+    await updateDoc(doc(db,'approvals',id), { status:'canceled', turnUid:'', canceledAt: Timestamp.now(), canceledByName: CU.name||'' });
+    toast('상신을 취소했어요 — «내가 올린 문서» 아래에 있어요.');
     closeMod();
     await loadDocs();
     showTab('mine');
   } catch(e){ toast('취소 실패: '+e.message,'err'); }
 }
 window.cancelDoc = cancelDoc;
+async function resumeDoc(id){
+  const d = DOCS.find(x=>x.id===id); if(!d || d.drafterUid!==CU.uid || d.status!=='canceled') return;
+  if(window.__apvBusy) return;
+  const step = (d.line||[])[d.currentStep||0];
+  if(!step || !step.uid || step.state){ toast('결재선이 맞지 않아 다시 올릴 수 없어요 — 새 기안으로 올려 주세요.','err'); return; }
+  if(!(await sameNow(d, 'canceled'))) return;
+  if(!confirm(`다시 올릴까요?\n멈췄던 차례(${step.position||''} ${step.name||''})부터 이어서 결재가 진행돼요.`)) return;
+  window.__apvBusy = true;
+  try {
+    await updateDoc(doc(db,'approvals',id), { status:'progress', turnUid: step.uid, canceledAt: null, canceledByName: '', resumedAt: Timestamp.now() });
+    notifyStaff(auth, db, { uids:[step.uid], kind:'approval', title:'📋 결재 요청이 도착했어요', body:`${CU.name} · ${d.title||''} (다시 올림)`, link: APV_LINK });
+    toast('다시 올렸어요.','ok'); closeMod(); await loadDocs(); showTab('mine');
+  } catch(e){ toast('다시 올리지 못했어요: '+e.message,'err'); }
+  finally { window.__apvBusy = false; }
+}
+window.resumeDoc = resumeDoc;
+async function purgeDoc(id){
+  const d = DOCS.find(x=>x.id===id); if(!d || d.drafterUid!==CU.uid || d.status!=='canceled') return;
+  if(!confirm(`«${d.title||''}»을(를) 완전히 지울까요?\n지우면 되살릴 수 없어요.`)) return;
+  try { await deleteDoc(doc(db,'approvals',id)); toast('완전히 지웠어요.'); closeMod(); await loadDocs(); showTab('mine'); }
+  catch(e){ toast('지우지 못했어요: '+e.message,'err'); }
+}
+window.purgeDoc = purgeDoc;
 
 // ── 직책 관리 (super/org_admin) ──
 function renderPos(){
@@ -1042,5 +1090,9 @@ async function setPosOrg(uid, org, on){
 }
 window.setPosOrg = setPosOrg;
 </script>
+<!-- 📡 v226 현우의 관제탑 연결 — 하루 한 번 «열림»(기기마다 · 앱 단위)과 화면 오류만 보냄 (입력한 내용 · 로그인 정보는 보내지 않음)
+     같은 날 두 번째 화면부터는 화면별 «열림»을 보내지 않음: 화면이 40여 개라 관제탑의 최근 기록 칸(7일 1천 건 · 30일 5천 건)을 다른 앱 몫까지 채우지 않게 -->
+<script>(function(){try{var a='gyosa-seongyosa',k=function(){return 'hc_seenp_'+a+'_'+(location.pathname+location.hash).slice(0,120)},m=function(){var d=new Date().toISOString().slice(0,10);if(localStorage.getItem('hc_seen_'+a)===d)localStorage.setItem(k(),d)};m();addEventListener('hashchange',m)}catch(e){}})();</script>
+<script src="https://artist4rhythm-hub.github.io/hyunwoo-control/connect.js" data-app="gyosa-seongyosa" defer></script>
 </body>
 </html>
