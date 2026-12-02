@@ -1834,6 +1834,13 @@ async function loadTeachers(){  const snap = await cachedCol(db, 'staff', { uid:
         {col:'timetableConfig', docId:'inputOpen',  label:'가능 시간 입력 개방'},
         {col:'teacherAvailability', scope:{}, label:'교사 가능 시간 (전체 묶음)'},
       ],
+      /* 🗑 v227 지운 시간표 묶음 · 버전 — 되살릴 때까지 «지운 것»에 (묶음을 지워도 버전 기록은 그대로 둠) */
+      trash:[
+        {col:'timetableSets', label:'시간표 묶음', name:d=>d.name||'(이름 없음)', sub:d=>[d.createdByName ? d.createdByName+' 선생님' : '', d.lastVer ? 'v'+d.lastVer : '', d.counts && d.counts.lessons!=null ? `수업 ${d.counts.lessons} · 배치 ${d.counts.placed||0}` : ''].filter(Boolean).join(' · '),
+          warn:ds=>{ const n=(ds||[]).filter(d=>SETS.some(x=>x.id!==d.id && x.name===d.name)); return n.length ? `같은 이름의 묶음(${n.map(d=>d.name).join(', ')})이 지금 있어요 — 되살리면 둘이 함께 보여요.` : ''; }},
+        {col:'timetableSetVersions', label:'시간표 버전', name:d=>`${(SETS.find(x=>x.id===d.setId)||{}).name || d.name || '시간표'} v${d.ver||''}`, sub:d=>d.createdByName ? d.createdByName+' 선생님이 저장' : ''},
+      ],
+      onRestoredDocs: async (col)=>{ if(col==='timetableSets' || col==='timetableSetVersions' || col==='timetableSetIndex'){ try{ await loadSets(); renderSets(); renderSetBar(); }catch(e){} } },
       onRestored: async ()=>{
         try { await loadRooms(); } catch(e){}
         try { await loadGradeDept(); } catch(e){}
@@ -3060,10 +3067,12 @@ function scheduleSetSync(){
   if(!s || !canEditSet(s)) return;      // 남의 세트는 건드리지 않는다
   setSaveState('pending');
   clearTimeout(_setTimer);
+  const sid = curSetId;
   _setTimer = setTimeout(async ()=>{
+    if(!sid || curSetId !== sid) return;   // 🛡 v227 그사이 묶음을 지웠거나 바꿨으면 저장하지 않음 (새 묶음이 생기지 않게)
     setSaveState('saving');
     try {
-      await writeSet(curSetId, s.name, s.note||'', true);
+      await writeSet(sid, s.name, s.note||'', true);
       setSaveState('saved');
     } catch(e){ setSaveState('error', e.message); }
   }, 2500);
@@ -3517,6 +3526,11 @@ async function writeSet(setId, name, note, silent){
     toast('불러오기가 끝나지 않아 저장하지 않았습니다. 새로고침해 주세요.','err');
     return;
   }
+  /* 🛡 v227 자동 반영은 묶음이 아직 있을 때만 — 다른 탭 · 다른 분이 지운 묶음을 반쪽으로 되살리지 않게 (지운 것에서 되살릴 수 있게) */
+  if(silent && setId){
+    let alive = true; try{ alive = (await getDoc(doc(db,'timetableSets', setId))).exists(); }catch(e){}
+    if(!alive){ if(curSetId === setId){ curSetId = null; curSetName = ''; try{ renderSetBar(); }catch(e){} } toast('이 시간표 묶음은 지워졌어요 — 자동 반영을 멈췄어요 (⏱ 타임머신 › 지운 것에서 되살릴 수 있어요)','err'); return; }
+  }
   if(!silent) window.showLoading && window.showLoading('시간표 배정을 저장하는 중…');
   try {
     const snapshot = collectSetSnapshot();
@@ -3877,10 +3891,13 @@ window.restoreVersion = async function(setId, verId, verNo){
 };
 
 window.deleteVersion = async function(setId, verId, verNo){
+  if(!needEdit()) return;
   const s = SETS.find(x=>x.id===setId);
   if(!s || !canEditSet(s)){ toast('만든 사람만 버전을 지울 수 있어요.','err'); return; }
-  if(!confirm(`v${verNo} 버전을 지울까요? 되돌릴 수 없습니다.`)) return;
+  if(!confirm(`v${verNo} 버전을 지울까요?\n(오른쪽 «⏱ 타임머신 › 지운 것»에서 되살릴 수 있어요)`)) return;
   try {
+    const kept = window.TM && typeof window.TM.trashDoc === 'function' ? await window.TM.trashDoc('timetableSetVersions', verId, { label:'버전 삭제' }) : false;   // 🗑 v227
+    if(!kept && !confirm('이 버전은 너무 커서(또는 연결 문제로) «지운 것»에 보관하지 못했어요.\n되살릴 수 없게 지울까요?')) return;
     await deleteDoc(doc(db,'timetableSetVersions', verId));
     document.getElementById('ver-mod')?.remove();
     openVersions(setId);
@@ -3890,19 +3907,26 @@ window.deleteVersion = async function(setId, verId, verNo){
 
 window.deleteSet = async function(id){
   const s = SETS.find(x=>x.id===id); if(!s) return;
+  if(!needEdit()) return;
+  if(curSetId === id) clearTimeout(_setTimer);   // 🛡 v227 기다리던 자동 반영이 지우는 사이에 묶음을 새로 만들지 않게
   if(!canEditSet(s)){ toast(`"${s.createdByName}" 선생님이 저장한 세트입니다. 지울 수 없어요.`,'err'); return; }
-  if(!confirm(`"${s.name}"을(를) 지울까요?\n\n되돌릴 수 없습니다.`)) return;
+  if(!confirm(`"${s.name}"을(를) 지울까요?\n\n오른쪽 «⏱ 타임머신 › 지운 것»에서 되살릴 수 있어요 (버전 기록도 그대로 남아요).`)) return;
   try {
+    /* 🗑 v227 묶음 + 목록 색인을 «지운 것»에 → 버전 기록은 지우지 않고 둠 (되살리면 그대로 이어짐) */
+    const kept = window.TM && typeof window.TM.trashDoc === 'function' ? await window.TM.trashDoc('timetableSets', id, { label:'시간표 묶음 삭제', with:[{col:'timetableSetIndex', id}] }) : false;
+    if(kept === 'gone'){ await loadSets(); renderSets(); renderSetBar(); toast('이미 지워진 묶음이에요.'); return; }
+    if(!kept && !confirm('이 묶음은 너무 커서(또는 연결 문제로) «지운 것»에 보관하지 못했어요.\n되살릴 수 없게 지울까요? (버전 기록도 함께 지워져요)')) return;
     await deleteDoc(doc(db,'timetableSets',id));
     try { await deleteDoc(doc(db,'timetableSetIndex',id)); } catch(e){}
-    // 딸린 버전들도 정리 (실패해도 무시)
-    try {
-      const vs = await getDocs(query(collection(db,'timetableSetVersions'), where('setId','==',id)));
-      for(const v of vs.docs){ try { await deleteDoc(v.ref); } catch(e){} }
-    } catch(e){}
+    if(!kept){   // 예전처럼 — 딸린 버전들도 정리 (실패해도 무시)
+      try {
+        const vs = await getDocs(query(collection(db,'timetableSetVersions'), where('setId','==',id)));
+        for(const v of vs.docs){ try { await deleteDoc(v.ref); } catch(e){} }
+      } catch(e){}
+    }
     if(curSetId===id){ curSetId = null; curSetName = ''; }
     await loadSets(); renderSets(); renderSetBar();
-    toast('지웠습니다.','ok');
+    toast(kept === true ? '지웠습니다 — ⏱ 타임머신 › 지운 것에서 되살릴 수 있어요' : '지웠습니다.','ok');
   } catch(e){ toast('삭제 실패: '+(e.message||''),'err'); }
 };
 
