@@ -125,8 +125,8 @@ const MENU = [
         href:'https://artist4rhythm-hub.github.io/daniel-parents/index.html?stay=1', acc:false,
         desc:'학부모에게 보이는 그 화면 — 교사 모드로 열람·참여' },
       { key:'pubsite', label:'공개 홈페이지', icon:'public',
-        href:'https://artist4rhythm-hub.github.io/public-web/index.html', acc:false,
-        desc:'대외 안내용 홈페이지 — 다니엘 대문 (그루터기는 안에서 이동)' },
+        href:'https://danielamatz-school.pages.dev/', acc:false,   // v229 외부 공개 홈페이지 새 주소 (예전 public-web 대신)
+        desc:'대외 안내용 홈페이지 — 다니엘아마츠학교 «세상 속으로» (danielamatz-school.pages.dev)' },
     ]
   },
   {
