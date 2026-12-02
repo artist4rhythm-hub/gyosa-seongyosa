@@ -19,6 +19,7 @@ import * as CLUBS from './nhp-clubs.js?v=207';
 
 let A = null, C = null, esc = null, FS = null;
 let SUB = null, ENT = null, TAB = 'in', EL = null, CAN = null, SEC = null, SIDS = [];
+let JP = null, JP_OPEN = false;   // 👥 v230 합반 평균 — 함께 평균 낼 칸들의 점수 · 칸 고르기 펼침
 let VIEWMODE = '', CUR = 0, unEnt = null, MARKS = null;
 /* 저장 대기 — 칸마다 따로 (칸을 옮겨 다녀도 고친 것이 다른 칸에 섞이지 않게) · META 는 그 칸 문서를 처음 만들 때 쓰는 값 */
 const PENDS = {}, META = {}; let PT = null, INFLIGHT = null, LAST_OK = 0, SAVE_ERR = '';
@@ -40,6 +41,8 @@ export async function render(a, el, id, tab){
   SIDS = A.subStudents(SUB);
   ENT = await A.getEntry(id, true);
   if(!ENT.rows) ENT.rows = {};
+  JP = null; JP_OPEN = false;
+  { const jids = A.jointIds(SUB); if(jids.length){ await Promise.all(jids.map(j => A.getEntry(j, true))); JP = A.jointParts(SUB); } }
   LOADING = false;
   if(!SPEND[id]){ SRV[id] = SJ(SUB.setup || {}); delete THEIRS[id]; HOLD[id] = false; }
   CHG_N = 300; CHG_SID = ''; CHG_CACHE[id] = null; CHGOFF[id] = false; chgResume(id);
@@ -386,7 +389,7 @@ function tmBlockHTML(setup, type, rows, sid){
   const th = A.design().inner;
   const sub = Object.assign({}, SUB, setup ? { setup, type: type || SUB.type || 'E' } : {});
   let b = null;
-  try{ b = C.blockFor(sub, { stu: { id: sid, name: A.stuName(sid) }, sec: SEC, entry: Object.assign({}, ENT, { rows: rows || {} }), lists: A.LISTS, staffName: A.staffName, term: A.TERM, actGroup: A.actGroupOf }); }catch(e){ console.warn('타임머신 미리보기', e); }
+  try{ b = C.blockFor(sub, { stu: { id: sid, name: A.stuName(sid) }, sec: SEC, entry: Object.assign({}, ENT, { rows: rows || {} }), lists: A.LISTS, staffName: A.staffName, term: A.TERM, actGroup: A.actGroupOf, jointFor: () => JP }); }catch(e){ console.warn('타임머신 미리보기', e); }
   if(!b) return '<div class="nh-desc" style="padding:16px">이 학생은 이 칸이 출력되지 않아요 (비었거나 «출력에서 빼기»).</div>';
   try{ const p = C.blockParts(b, 'ko', 1, false, th);
     return `<div class="nr${C.themeClass(th, A.design().shade)}" style="width:680px"><section class="nb nsub">${p.head}${p.tables.map(t => C.tableHTML(t, false, th)).join('')}${p.notes.join('')}</section></div>`;
@@ -1112,7 +1115,8 @@ function scoreGridHTML(){
   if(!sc || !C.scoreCols(sc, ENT.rows, SIDS).length) return '';
   const tot = sc.tot && sc.tot.on, weighted = C.scoreCols(sc).every(c => Number(c.w) > 0);
   const cols = C.scoreCols(sc, ENT.rows, SIDS);   // v198 이름도 비율도 점수도 없는 빈 항목은 숨김
-  const avgRow = sc.avgOn !== false ? `<tr class="grp"><td class="fc">${esc(sc.r2 || '반 평균')} <small style="font-weight:400;color:var(--ink-3)">자동</small></td>${cols.map(c => `<td class="c" data-avg="${esc(c.id)}">${esc(C.scoreAvg(sc, ENT.rows, SIDS, c.id))}</td>`).join('')}${tot ? `<td class="c" data-avg="__tot">${esc(C.scoreAvg(sc, ENT.rows, SIDS, '__tot'))}</td>` : ''}</tr>` : '';
+  const ji = C.jointOthers(SUB).length && JP && JP.length ? C.jointInfo(SIDS, JP) : null;
+  const avgRow = sc.avgOn !== false ? `<tr class="grp"><td class="fc">${esc(C.avgLabel(sc, !!ji))} <small style="font-weight:400;color:var(--ink-3)">${ji ? `합반 ${ji.secs}개 반 · ${ji.n}명` : '자동'}</small></td>${cols.map(c => `<td class="c" data-avg="${esc(c.id)}">${esc(C.scoreAvgJ(sc, ENT.rows, SIDS, c.id, JP))}</td>`).join('')}${tot ? `<td class="c" data-avg="__tot">${esc(C.scoreAvgJ(sc, ENT.rows, SIDS, '__tot', JP))}</td>` : ''}</tr>` : '';
   return `<div class="st-card"><div class="frow" style="align-items:center;margin-bottom:8px"><b style="font-size:14px">${esc(sc.title || '성적')}${sc.sub ? ' · ' + esc(sc.sub) : ''}</b><span class="nh-desc" style="margin:0">${tot ? (weighted ? '총 점수는 비율대로 저절로 계산돼요.' : '비율이 없는 항목이 있어 총 점수를 직접 넣어요.') : ''} 학생 점수를 넣으면 <b>반 평균</b>은 맨 아래 줄에 저절로 계산돼요.</span></div>
     <div class="nh-tw"><table class="nh-t" data-grid="s"><thead><tr><th class="fc">학생</th>${cols.map(c => `<th class="c">${esc(c.t)}${Number(c.w) > 0 ? ` <small>(${esc(c.w)}%)</small>` : ''}</th>`).join('')}${tot ? `<th class="c">${esc(sc.tot.t || '총 점수')}</th>` : ''}</tr></thead>
     <tbody>${SIDS.map(sid => { const v = row(sid).s || {}; return `<tr><td class="fc"><b>${esc(A.stuName(sid))}</b></td>${cols.map(c => `<td class="c"><input class="nh-in num" inputmode="decimal" data-sc="${esc(sid)}" data-col="${esc(c.id)}" value="${esc(v[c.id] ?? '')}"${ro()}></td>`).join('')}${tot ? `<td class="c">${weighted ? `<b data-tot="${esc(sid)}">${esc(C.scoreTotal(sc, v))}</b>` : `<input class="nh-in num" data-sc="${esc(sid)}" data-col="__tot" value="${esc(v.__tot ?? '')}"${ro()}>`}</td>` : ''}</tr>`; }).join('')}${avgRow}</tbody></table></div></div>`;
@@ -1475,7 +1479,7 @@ function shareStripHTML(){
   const mem = C.shareMembers(key, A.SUBS).filter(x => x.id !== SUB.id);
   if(!mem.length) return '';
   const me = A.CU.uid;
-  const same = x => SJ(x.setup || {}) === SJ(SUB.setup || {}) && (x.type || 'E') === (SUB.type || 'E');
+  const same = x => SJF(x.setup || {}) === SJF(SUB.setup || {}) && (x.type || 'E') === (SUB.type || 'E');
   const why = x => x.state !== 'draft' ? C.stateOf(x).ko : (!A.isMgr && !(x.teacherUids || []).includes(me)) ? '다른 선생님 칸' : '';
   const diff = mem.filter(x => !same(x));
   return `<div class="nh-info sh-strip">🔗 <b>함께 쓰기</b> — 이 평가 틀을 ${mem.length}칸이 함께 써요. 여기서 고치면 함께 바뀌어요 (학생 입력 · 점수는 칸마다).
@@ -1532,7 +1536,7 @@ function pvPageHTML(theme){
   return `<div class="np pv2-np${th === 'old' ? '' : ' np-th'}">${head}<div class="pv2-in" style="${pad}">${pvBlockHTML(theme)}</div>${foot}</div>`;
 }
 function pvBlockHTML(theme){
-  const b = C.blockFor(SUB, { stu: { id: PV_SID, name: A.stuName(PV_SID) }, sec: SEC, entry: ENT, lists: A.LISTS, staffName: A.staffName, term: A.TERM, actGroup: A.actGroupOf });
+  const b = C.blockFor(SUB, { stu: { id: PV_SID, name: A.stuName(PV_SID) }, sec: SEC, entry: ENT, lists: A.LISTS, staffName: A.staffName, term: A.TERM, actGroup: A.actGroupOf, jointFor: () => JP });
   if(!b) return `<div class="nh-desc" style="padding:20px">이 학생은 이 칸이 출력되지 않아요 (비었거나 «출력에서 빼기»).</div>`;
   const peers = A.SUBS.filter(s => !s.removed && (SUB.grp ? s.secId === (((A.TERM.sections || []).find(x => (x.students || []).includes(PV_SID)) || {}).id) || (s.grp && (s.studentIds || []).includes(PV_SID)) : (s.secId === SUB.secId || (s.grp && (s.studentIds || []).includes(PV_SID)))));
   const ord = peers.sort((x, y) => (x.order || 0) - (y.order || 0));
@@ -1576,8 +1580,74 @@ function scoreEditorHTML(st, dis){
       ${CAN.setup ? `<button class="nh-btn xs r" data-scdel="${i}">✕</button>` : ''}</div>`).join('')}
     <div class="frow" style="align-items:center;margin-top:8px"><label class="ck"><input type="checkbox" data-ss="tot.on"${tot.on ? ' checked' : ''}${dis}>총 점수 칸</label><input class="nh-in" style="max-width:150px" data-ss="tot.t" value="${esc(tot.t || '총 점수')}"${dis}>
       <label class="ck"><input type="checkbox" data-ss="avgOn"${sc.avgOn !== false ? ' checked' : ''}${dis}>평균 줄 보이기</label>
-      ${!avgManual && CAN.setup ? '<button class="nh-btn xs ghost" data-ej="avgopen" title="다른 반과 합친 평균처럼, 저절로 계산한 값 대신 정한 값을 내보낼 때만">반 평균을 직접 넣기…</button>' : ''}</div>
+      ${!avgManual && CAN.setup ? '<button class="nh-btn xs ghost" data-ej="avgopen" title="저절로 계산한 값 대신 정한 값을 내보낼 때만">반 평균을 직접 넣기…</button>' : ''}</div>
+    ${sc.avgOn !== false ? jointHTML(sc, dis) : ''}
     <div class="nh-desc">모든 항목에 비율(%)이 있으면 총 점수가 비율대로 계산돼요 (예: 기말 60 · 어휘력 30 · 태도 10).${avgManual ? ' «반 평균 직접» 칸을 채운 항목은 저절로 계산한 평균 대신 그 값이 나가요 — 비우면 다시 자동이에요.' : ''}</div></div>`;
+}
+/* 👥 v230 평균 내는 범위 — «이 반 학생만» / «합반 전체»(함께 수업하는 칸 고르기)
+   · 고른 칸들은 서로 같은 묶음이 됨 (그 칸들의 평가 틀에도 함께 적음 → 어느 칸 성적표든 같은 합반 평균)
+   · 고를 수 있는 칸: 같은 학기 · 시험 성적이 있는 교과 칸 — 이름이 같은 칸을 먼저 */
+function jointCands(){
+  const me = SUB, nm = String(A.subLabel(me) || '').trim(), mine = new Set(me.teacherUids || []);
+  return A.SUBS.filter(s => s.id !== me.id && !s.removed && s.kind === 'subj' && ['S', 'M'].includes(s.type || 'E') && (s.setup || {}).score)
+    .map(s => ({ s, same: String(A.subLabel(s) || '').trim() === nm, tch: (s.teacherUids || []).some(u => mine.has(u)) }))
+    .sort((a, b) => (b.same - a.same) || (b.tch - a.tch) || String(A.whereOf(a.s)).localeCompare(String(A.whereOf(b.s))));
+}
+function jointHTML(sc, dis){
+  const others = C.jointOthers(SUB), on = others.length > 0, sel = new Set(others);
+  const ji = on && JP && JP.length ? C.jointInfo(SIDS, JP) : null;
+  if(J_BUSY) dis = ' disabled';
+  const seg = (v, l, d) => `<label class="ck" style="padding:6px 10px;border:1.5px solid ${((v === 'j') === (on || JP_OPEN)) ? 'var(--g,#00704A)' : 'var(--line,#DDE3DF)'};border-radius:9px;background:${((v === 'j') === (on || JP_OPEN)) ? 'var(--gl,#E8F3EF)' : 'transparent'}"><input type="radio" name="jmode" data-jmode="${v}"${((v === 'j') === (on || JP_OPEN)) ? ' checked' : ''}${dis}><span><b>${l}</b><br><small style="color:var(--ink-3)">${d}</small></span></label>`;
+  let list = '';
+  if(on || JP_OPEN){
+    const cs = jointCands();
+    const top = cs.filter(x => x.same || sel.has(x.s.id)), rest = cs.filter(x => !(x.same || sel.has(x.s.id)));
+    const row = x => `<label class="ck" style="display:flex;gap:7px;align-items:center;padding:5px 0"><input type="checkbox" data-jw="${esc(x.s.id)}"${sel.has(x.s.id) ? ' checked' : ''}${dis}><span><b>${esc(A.whereOf(x.s))}</b> · ${esc(A.subLabel(x.s))} <small style="color:var(--ink-3)">학생 ${A.subStudents(x.s).length}명${x.tch ? ' · 함께 맡은 칸' : ''}${x.s.state && x.s.state !== 'draft' ? ' · ' + esc(({ review: '검토 중', final: '최종 검토', done: '승인됨' })[x.s.state] || '') : ''}</small></span></label>`;
+    list = `<div style="margin-top:8px;padding:10px 12px;border:1px solid var(--line,#DDE3DF);border-radius:10px">
+      <div style="font-size:12.5px;font-weight:700;margin-bottom:4px">함께 평균 낼 칸 <small style="font-weight:400;color:var(--ink-3)">— 같은 이름의 칸을 먼저 보여 드려요</small></div>
+      ${top.map(row).join('') || '<div class="nh-desc" style="margin:4px 0">같은 이름의 칸이 없어요 — 아래 «다른 칸»에서 골라 주세요.</div>'}
+      ${rest.length ? `<details style="margin-top:4px"><summary style="cursor:pointer;font-size:12.5px;color:var(--ink-3)">다른 칸 ${rest.length}개</summary>${rest.map(row).join('')}</details>` : ''}
+      <div class="nh-desc" style="margin-top:6px">${ji ? `지금 <b>${ji.secs}개 반 · ${ji.n}명</b>의 점수로 평균을 내요. ` : ''}시험 항목은 이름이 같은 것끼리 맞춰요(이름이 다르면 같은 순서). 고른 칸들의 평가 틀에도 함께 적혀, 어느 반 성적표든 같은 평균이 나가요. 평균 줄 이름은 «합반 평균»으로 바뀌어요 (직접 정한 이름은 그대로).</div></div>`;
+  }
+  return `<div style="margin-top:12px"><div style="font-size:12.5px;font-weight:700;margin-bottom:6px">평균 내는 범위</div>
+    <div class="frow" style="gap:8px;flex-wrap:wrap">${seg('c', '반별 평균', '이 칸 학생들만')}${seg('j', '합반 평균', '함께 수업하는 반 전체')}</div>${list}</div>`;
+}
+/* 묶음 저장 — 이 칸 + 고른 칸들이 모두 똑같은 묶음(자기 포함 전체 명단)을 갖게. 뺀 칸은 그 칸 묶음에서 이 칸을 뺌
+   · 한 번에 하나씩 (저장하는 동안 고르기 막음) · 이 칸 저장이 된 뒤에 다른 칸에 적음 · 다른 칸은 지금 서버 값을 읽고 고침 */
+let J_BUSY = false;
+async function jointSave(ids){
+  if(J_BUSY) return; J_BUSY = true; drawBody();
+  try{
+    const me = SUB.id, before = C.jointOthers(SUB);
+    const grp = ids.length ? [me].concat(ids.filter(x => x !== me)).sort() : [];
+    const score = Object.assign({}, SUB.setup.score, { joint: grp.length ? { on: true, with: grp.slice() } : { on: false, with: [] } });
+    if(grp.length && (!score.r2 || score.r2 === '반 평균')) score.r2 = '합반 평균';
+    if(!grp.length && score.r2 === '합반 평균') score.r2 = '반 평균';
+    SUB.setup = Object.assign({}, SUB.setup, { score }); await saveSetup(true);
+    let saved = null; try{ saved = ((JSON.parse(SENT[me] || '{}').score) || {}).joint; }catch(e){}
+    if(SJ(saved || null) !== SJ(score.joint)){ A.toast('이 칸 평가 틀을 저장하지 못해서 다른 칸에는 적지 않았어요 — 연결을 확인하고 다시 골라 주세요.', 'err'); return; }
+    const fail = [];
+    for(const pid of [...new Set(before.concat(ids))]){
+      const p = A.subOf(pid); if(!p || p.removed) continue;
+      try{
+        const ref = FS.doc(A.db, 'nhpSubjects', pid), d = await FS.getDoc(ref);
+        if(!d.exists()) continue;
+        const cur = d.data(), ps = Object.assign({}, (cur.setup || {}).score || {});
+        if((cur.state || 'draft') !== 'draft'){ fail.push(A.whereOf(p) + '(검토 중)'); continue; }
+        const old = C.jointOn(ps) ? ps.joint.with : [];
+        let w = grp.includes(pid) ? grp.slice() : old.filter(x => x !== me && !grp.includes(x));
+        if(!grp.includes(pid) && !w.includes(pid)) w = [];
+        if(w.length < 2) w = [];
+        if(JSON.stringify(old) === JSON.stringify(w) && (w.length > 0) === C.jointOn(ps)) continue;
+        const j = w.length ? { on: true, with: w } : { on: false, with: [] };
+        const r2 = w.length && (!ps.r2 || ps.r2 === '반 평균') ? '합반 평균' : (!w.length && ps.r2 === '합반 평균' ? '반 평균' : (ps.r2 || '반 평균'));
+        await FS.updateDoc(ref, { 'setup.score.joint': j, 'setup.score.r2': r2, updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid });
+        p.setup = Object.assign({}, p.setup, { score: Object.assign({}, ps, { joint: j, r2 }) });
+      }catch(e){ fail.push(A.whereOf(p)); }
+    }
+    if(fail.length) A.toast(`${fail.join(', ')} 칸에는 함께 적지 못했어요 (검토 중이거나 다른 선생님 칸) — 그 칸 평가 틀에서도 «합반 평균»을 같게 골라 주세요. 이 칸은 고른 대로 나가요.`, 'err');
+    if(SUB && SUB.id === me){ const jp = ids.length ? (await Promise.all(ids.map(j => A.getEntry(j, true))), A.jointParts(SUB)) : null; if(SUB && SUB.id === me) JP = jp; }
+  } finally { J_BUSY = false; if(SUB) drawBody(); }
 }
 /* ⏱ v222 뺀 서술 항목 — 틀에 보관해 둔 것(narrGone) + 예전에 빼서 학생 글만 남은 것 */
 function narrWritten(id){ const R = (ENT && ENT.rows) || {}; return SIDS.filter(sid => String(((R[sid] || {}).n || {})[id] || '').trim()).length; }
@@ -1617,6 +1687,10 @@ const SPEND = {};
 const SRV = {}, SENT = {}, THEIRS = {}, FLY = {}, HOLD = {}; let STALE = false;
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 /* 키 순서와 상관없는 견줌 (서버에서 온 것은 키가 정렬돼 올 수 있음) */
+/* 👥 v230 합반 묶음(score.joint)은 칸마다 따로 — 함께 쓰기 비교 · 맞추기에서 뺌 (평균 줄 이름도 자동 이름이면) */
+const AUTO_R2 = ['반 평균', '합반 평균'];
+const noJoint = st => { if(!st || !st.score) return st || {}; const sc = Object.assign({}, st.score); delete sc.joint; if(AUTO_R2.includes(sc.r2 || '반 평균')) delete sc.r2; return Object.assign({}, st, { score: sc }); };
+const SJF = st => SJ(noJoint(st));
 const SJ = v => JSON.stringify(v === undefined ? null : v, (k, x) => isObj(x) ? Object.keys(x).sort().reduce((o, kk) => { o[kk] = x[kk]; return o; }, {}) : x);
 function mergeList(base, mine, theirs){
   const J = SJ, B = {}, T = {}, M = {};
@@ -1715,7 +1789,7 @@ async function propagate(id, setup){
   const uid = A.CU.uid; let n = 0;
   for(const x of C.shareMembers(key, A.SUBS)){
     if(x.id === id || x.state !== 'draft' || !(A.isMgr || (x.teacherUids || []).includes(uid))) continue;
-    if(SJ(x.setup || {}) === SJ(setup || {}) && (x.type || 'E') === (me.type || 'E')) continue;
+    if(SJF(x.setup || {}) === SJF(setup || {}) && (x.type || 'E') === (me.type || 'E')) continue;
     try{ await applySetupTo(x, setup, me.type || 'E'); n++; }catch(e){ console.warn('함께 쓰기 맞추기', x.id, e); }
   }
   return n;
@@ -1727,6 +1801,9 @@ async function applySetupTo(x, setup, type){
   const snap = await FS.getDoc(ref);   // 실패하면 그대로 던짐
   const rows = (snap.exists() && snap.data().rows) || {};
   const nu = JSON.parse(JSON.stringify(setup || {}));
+  if(nu.score){ const own = (x.setup || {}).score || {};                     // 👥 v230 그 칸의 합반 묶음 · 자동 평균 줄 이름은 그 칸 것 그대로
+    if(own.joint) nu.score.joint = JSON.parse(JSON.stringify(own.joint)); else delete nu.score.joint;
+    if(AUTO_R2.includes(nu.score.r2 || '반 평균') && AUTO_R2.includes(own.r2 || '반 평균')) nu.score.r2 = own.r2 || '반 평균'; }
   const up = C.remapPatch(rows, x.setup || {}, nu);
   try{ tmFrame(x.id, x.setup || {}, nu, 'frsync', x.type || 'E', Object.keys(up).length ? cloneV(rows) : {}); }catch(e){}      // ⏱ v210 맞춰지기 직전 그 칸의 틀 · 입력
   if(Object.keys(up).length) await FS.updateDoc(ref, Object.assign(up, { updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid }));
@@ -1739,7 +1816,7 @@ async function pullShared(){
   if(!mem.length) return;
   const owner = mem.find(x => 'sh_' + x.id === key);
   let src = owner;
-  if(!src){ const cnt = {}; mem.forEach(x => { const k = SJ([x.type || 'E', x.setup || {}]); cnt[k] = (cnt[k] || 0) + 1; }); const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0]; src = mem.find(x => SJ([x.type || 'E', x.setup || {}]) === top); }
+  if(!src){ const cnt = {}; mem.forEach(x => { const k = SJ([x.type || 'E', noJoint(x.setup || {})]); cnt[k] = (cnt[k] || 0) + 1; }); const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0]; src = mem.find(x => SJ([x.type || 'E', noJoint(x.setup || {})]) === top); }
   if(!src) return;
   if(!(await A.confirm('함께 쓰는 틀로 바꾸기', `이 칸의 평가 틀을 <b>${esc(A.whereOf(src))}</b> 칸의 틀로 바꿔요. 이미 넣은 5단계 · 글 · 점수는 <b>같은 글의 항목끼리</b> 이어지고, 맞는 짝이 없는 값은 지우지 않고 남겨 둬요.`, '바꾸기'))) return;
   await flush(); await flushSetup();
@@ -1849,7 +1926,7 @@ function previewHTML(){
   if(!SIDS.length) return '<div class="nh-empty">학생이 없어요.</div>';
   PV_I = Math.min(PV_I, SIDS.length - 1);
   const sid = SIDS[PV_I];
-  const b = C.blockFor(SUB, { stu: { id: sid, name: A.stuName(sid) }, sec: SEC, entry: ENT, lists: A.LISTS, staffName: A.staffName, term: A.TERM, actGroup: A.actGroupOf });
+  const b = C.blockFor(SUB, { stu: { id: sid, name: A.stuName(sid) }, sec: SEC, entry: ENT, lists: A.LISTS, staffName: A.staffName, term: A.TERM, actGroup: A.actGroupOf, jointFor: () => JP });
   const nos = {}; if(b && b.k === 'subj') nos[b.id] = A.SUBS.filter(s => s.secId === SUB.secId && s.kind === 'subj' && !s.removed && (s.order || 0) <= (SUB.order || 0)).length || 1;
   const doc = { lang: 'ko', blocks: b ? [b] : [] };
   return `<div class="st-nav"><button class="nh-btn sm" data-pvi="-1" ${PV_I ? '' : 'disabled'}>◀</button><b>${esc(A.stuName(sid))}</b><span class="nh-desc" style="margin:0">${PV_I + 1} / ${SIDS.length}</span><button class="nh-btn sm" data-pvi="1" ${PV_I < SIDS.length - 1 ? '' : 'disabled'}>▶</button>
@@ -2062,6 +2139,8 @@ function setAct(sid, a, on){
 }
 function onChange(e){
   const x = e.target; const d = x.dataset;
+  if(d.jmode){ if(!CAN.setup) return; if(J_BUSY) return; if(d.jmode === 'c'){ JP_OPEN = false; if(C.jointOthers(SUB).length) jointSave([]); else drawBody(); } else { JP_OPEN = true; drawBody(); } return; }
+  if(d.jw){ if(!CAN.setup || J_BUSY) return; const ids = [...EL.querySelectorAll('[data-jw]:checked')].map(y => y.dataset.jw); jointSave(ids); return; }
   if(d.off){ put(`rows.${d.off}.off`, x.checked ? true : null); if(VIEWMODE === 'grid') drawBody(); return; }
   if(d.act){ const a = C.actsFor(A.LISTS, SUB.secId).find(y => y.id === d.a); if(a){ setAct(d.act, a, x.checked); if(ACTS.hasDates(a)){ const w = EL.querySelector('.nh-tw'); const sl = w ? w.scrollLeft : 0; drawBody(); const w2 = EL.querySelector('.nh-tw'); if(w2) w2.scrollLeft = sl; const f = EL.querySelector(`[data-act="${CSS.escape(d.act)}"][data-a="${CSS.escape(d.a)}"]`); if(f) f.focus(); } } return; }
   if(d.bk){ put(`rows.${d.bk}.no.${d.b}`, x.checked ? null : true); return; }
@@ -2089,7 +2168,7 @@ function onInput(e){
   const x = e.target; const d = x.dataset;
   if(d.nr){ put(`rows.${d.nr}.n.${d.ni}`, x.value); const c = EL.querySelector(`[data-cnt="${CSS.escape(d.nr + ':' + d.ni)}"]`); if(c) c.innerHTML = cntHTML(d.nr, d.ni, x.value); return; }
   if(d.sc){ put(`rows.${d.sc}.s.${d.col}`, x.value.trim()); const tt = EL.querySelector(`[data-tot="${CSS.escape(d.sc)}"]`); if(tt) tt.textContent = C.scoreTotal(SUB.setup.score, row(d.sc).s || {}) || '—';
-    EL.querySelectorAll('[data-avg]').forEach(c => { c.textContent = C.scoreAvg(SUB.setup.score, ENT.rows, SIDS, c.dataset.avg); });   // v198 반 평균 바로
+    EL.querySelectorAll('[data-avg]').forEach(c => { c.textContent = C.scoreAvgJ(SUB.setup.score, ENT.rows, SIDS, c.dataset.avg, JP); });   // v198 반 평균 바로 (v230 합반이면 함께)
     return; }
   if(d.pe){ put(`rows.${d.pe}.p.${d.p}.${d.w}`, x.value.trim()); return; }
   if(d.mksc){ MARKS.sc[d.mksc] = MARKS.sc[d.mksc] || {}; MARKS.sc[d.mksc][MK_SES] = MARKS.sc[d.mksc][MK_SES] || {}; MARKS.sc[d.mksc][MK_SES][d.col] = x.value.trim(); clearTimeout(x._t); { const ses = MK_SES, sid = d.mksc, col = d.col; x._t = setTimeout(() => saveMarkAt(`sc.${sid}.${ses}.${col}`, (((MARKS.sc[sid] || {})[ses] || {})[col]) || undefined), 600); } return; }

@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=223';
+import * as TH from './nhp-theme.js?v=230';
 export { TH };
 
 export const ORG = 'daniel';
@@ -463,6 +463,46 @@ export function scoreAvg(score, rows, sids, colId){
   });
   return vs.length ? fmt1(vs.reduce((a, b) => a + b, 0) / vs.length) : '';
 }
+/* 👥 v230 합반 평균 — 함께 수업하는 칸들(partners: [{ score, rows, sids }])의 학생까지 모아서 한 평균
+   · 켜는 곳: 평가 틀 › 성적 › «평균 내는 범위» (setup.score.joint = { on, with:[묶음 전체 칸 id — 자기 포함] })
+   · 묶음의 모든 칸이 똑같은 with 를 가짐 → 함께 쓰기 맞추기 · 틀 가져오기로 복사돼도 어긋나지 않음
+     (with 에 자기가 없으면 — 다른 칸에서 복사된 틀 — 꺼진 것으로)
+   · 항목은 이름이 같은 것끼리 맞춤 (이름이 없거나 다르면 같은 순서) · 총 점수는 학생마다 그 칸의 비율로
+   · «반 평균 직접» 값이 있으면 그것이 먼저 (예전과 같음) */
+export function jointOn(score){ return !!(score && score.joint && score.joint.on && Array.isArray(score.joint.with) && score.joint.with.length); }
+/* 이 칸이 실제로 든 합반 묶음의 다른 칸들 (자기가 with 에 있을 때만) */
+export function jointOthers(sub){ const sc = ((sub && sub.setup) || {}).score; return jointOn(sc) && sub && sc.joint.with.includes(sub.id) ? sc.joint.with.filter(id => id !== sub.id) : []; }
+/* 평균 줄 이름 — 합반으로 내지 않을 때 «합반 평균»이라 적히지 않게 */
+export function avgLabel(sc, joined){ const r = (sc && sc.r2) || '반 평균'; return (!joined && r === '합반 평균') ? '반 평균' : r; }
+function jointCol(pScore, myScore, colId){
+  if(colId === '__tot') return '__tot';
+  const mine = (myScore && myScore.cols) || [], pc = (pScore && pScore.cols) || [];
+  const i = mine.findIndex(c => c.id === colId); if(i < 0) return null;
+  const t = String(mine[i].t || '').trim();
+  const byT = t ? pc.find(c => String(c.t || '').trim() === t) : null;
+  return ((byT || pc[i]) || {}).id || null;
+}
+export function scoreAvgJ(score, rows, sids, colId, partners){
+  if(score && score.avg && score.avg[colId] != null && String(score.avg[colId]).trim() !== '') return String(score.avg[colId]);
+  if(!jointOn(score) || !Array.isArray(partners) || !partners.length) return scoreAvg(score, rows, sids, colId);
+  const vs = [], seen = new Set();
+  const take = (sc, rs, ids, cid) => {
+    if(!cid) return;
+    (ids || []).forEach(sid => {
+      if(seen.has(sid)) return; const r = (rs || {})[sid]; if(!r) return;
+      const v = cid === '__tot' ? scoreTotal(sc, r.s || {}) : (r.s || {})[cid];
+      if(isNum(v)){ vs.push(toNum(v)); seen.add(sid); }
+    });
+  };
+  take(score, rows, sids, colId);
+  partners.forEach(p => take(p.score || {}, p.rows, p.sids, jointCol(p.score, score, colId)));
+  return vs.length ? fmt1(vs.reduce((a, b) => a + b, 0) / vs.length) : '';
+}
+/* 합반 평균에 든 반 · 학생 수 (화면 안내용) */
+export function jointInfo(sids, partners){
+  const all = new Set(sids || []); (partners || []).forEach(p => (p.sids || []).forEach(x => all.add(x)));
+  return { secs: 1 + (partners || []).length, n: all.size };
+}
 /* 학기 중 기록 → 5단계 제안 (평균을 반올림) */
 export function suggestLevel(vals){
   const v = (vals || []).map(Number).filter(n => n >= 1 && n <= 5);
@@ -626,7 +666,7 @@ function evalTable(bid, sub, row){
   const w = evalCols(st, groups, subOn);
   return { id: `${bid}:E`, cls: 'eval', cols: w.cols, g: w.g, rows };
 }
-function scoreTable(bid, sub, row, entry, sids0){
+function scoreTable(bid, sub, row, entry, sids0, partners){
   const sc = (sub.setup || {}).score;
   const sids = sids0 || sub.studentIds || [];
   const rs = (entry && entry.rows) || {};
@@ -643,9 +683,9 @@ function scoreTable(bid, sub, row, entry, sids0){
   if(tot) me.push(C(`${bid}:sr:__tot`, scoreTotal(sc, vals), { al: 'c', b: 1, kd: 'num' }));
   const rows = [{ id: `${bid}:sh`, hd: 1, cells: head }, { id: `${bid}:sr`, cells: me }];
   if(sc.avgOn !== false){
-    const av = [C(`${bid}:sa:l`, sc.r2 || '반 평균', { b: 1, al: 'c', kd: 'lab' }),
-      ...cols.map(c => C(`${bid}:sa:${c.id}`, scoreAvg(sc, rs, sids, c.id), { al: 'c', kd: 'num' }))];
-    if(tot) av.push(C(`${bid}:sa:__tot`, scoreAvg(sc, rs, sids, '__tot'), { al: 'c', kd: 'num' }));
+    const av = [C(`${bid}:sa:l`, avgLabel(sc, !!(jointOn(sc) && partners && partners.length)), { b: 1, al: 'c', kd: 'lab' }),
+      ...cols.map(c => C(`${bid}:sa:${c.id}`, scoreAvgJ(sc, rs, sids, c.id, partners), { al: 'c', kd: 'num' }))];
+    if(tot) av.push(C(`${bid}:sa:__tot`, scoreAvgJ(sc, rs, sids, '__tot', partners), { al: 'c', kd: 'num' }));
     rows.push({ id: `${bid}:sa`, cells: av });
   }
   const w = Math.max(8, Math.floor(70 / nCol));
@@ -699,7 +739,7 @@ export function blockFor(sub, ctx){
     const t = sub.type || 'E';
     const tables = [];
     if(t === 'E' || t === 'M'){ const x = evalTable(bid, sub, row); if(x) tables.push(x); }
-    if(t === 'S' || t === 'M'){ const x = scoreTable(bid, sub, row, entry, subStudents(sub, ctx.sec)); if(x) tables.push(x); }
+    if(t === 'S' || t === 'M'){ const x = scoreTable(bid, sub, row, entry, subStudents(sub, ctx.sec), ctx.jointFor ? ctx.jointFor(sub) : null); if(x) tables.push(x); }
     if(t === 'R'){
       const r = st.r || {}; const n = Math.max(1, Math.min(3, Number(r.n) || 1));
       const cs = [1, 2, 3].slice(0, n).map(i => (row.n || {})['c' + i] || '').filter(x => String(x).trim());
@@ -829,7 +869,7 @@ export function buildReport(o){
   const blocks = [];
   let subjHead = false;
   mine.forEach(s => {
-    const b = blockFor(s, { stu, sec, entry: (entries || {})[s.id], lists, staffName, term, actGroup: o.actGroupOf || null });
+    const b = blockFor(s, { stu, sec, entry: (entries || {})[s.id], lists, staffName, term, actGroup: o.actGroupOf || null, jointFor: o.jointFor || null });
     if(!b) return;
     if(b.k === 'subj' && !subjHead){ blocks.push({ id: 'h_subj', k: 'sec', h: { t: 'fixed', key: 'subjects', tid: 'h_subj:h' }, tables: [] }); subjHead = true; }
     blocks.push(b);

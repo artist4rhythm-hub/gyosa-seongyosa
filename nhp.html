@@ -903,9 +903,9 @@ import { getFirestore, initializeFirestore, doc, getDoc, getDocs, setDoc, addDoc
   onSnapshot, serverTimestamp, Timestamp, writeBatch, runTransaction, orderBy, limit }
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { cachedCol } from './listcache.js?v=137';
-import * as C from './nhp-core.js?v=223';
-import * as P from './nhp-print.js?v=223';
-import * as ENTRY from './nhp-entry.js?v=223';
+import * as C from './nhp-core.js?v=230';
+import * as P from './nhp-print.js?v=230';
+import * as ENTRY from './nhp-entry.js?v=230';
 import * as ACTS from './nhp-acts.js?v=212';
 import * as SETUP from './nhp-setup.js?v=222';
 import * as EDIT from './nhp-edition.js?v=212';
@@ -1265,9 +1265,18 @@ A.loadGroupSets = async function(){
     q.forEach(d => { const x = Object.assign({ id: d.id }, d.data()); if(Number(x.term) === Number(A.TERM.term)) A.GSETS.push(x); }); }catch(e){}
 };
 /* 반 한 곳의 입력을 한꺼번에 (출력 · 미리보기) — 그 반 학생이 든 조별 칸도 */
+/* 👥 v230 합반 평균 — 이 칸과 함께 평균 낼 칸들의 지금 점수 (출력 · 미리보기 · 입력 화면이 함께 씀) */
+A.jointIds = sub => C.jointOthers(sub);
+A.jointParts = sub => {
+  const ids = A.jointIds(sub); if(!ids.length) return null;
+  return ids.map(id => { const p = A.subOf(id), e = A.ENT[id]; if(!p || p.removed || !e) return null;
+    if(!['S', 'M'].includes(p.type || 'E') || p.termId !== sub.termId) return null;      // 점수가 없는 방식으로 바뀌었거나 다른 학기 칸
+    return { id, score: ((p.setup || {}).score) || {}, rows: e.rows || {}, sids: A.subStudents(p) }; }).filter(Boolean);
+};
 A.loadSectionEntries = async function(secId){
   const subs = A.docSubs(secId);
-  await Promise.all(subs.map(s => A.getEntry(s.id, true)));
+  const jids = [...new Set(subs.flatMap(s => A.jointIds(s)))].filter(id => !subs.some(s => s.id === id));
+  await Promise.all(subs.map(s => A.getEntry(s.id, true)).concat(jids.map(id => A.getEntry(id, true))));
   const out = {}; subs.forEach(s => { out[s.id] = A.ENT[s.id]; });
   return out;
 };
@@ -1666,7 +1675,7 @@ A.liveDoc = async function(secId, sid){
   const sec = A.secOf(secId);
   const entries = await A.loadSectionEntries(secId);
   const stu = A.STU[sid] || { id: sid, name: '' };
-  return C.buildReport({ term: A.TERM, sec, stu: { id: sid, name: stu.name, studentNo: stu.studentNo }, subs: A.docSubs(secId), entries, lists: A.LISTS, staffName: A.staffName, actGroupOf: A.actGroupOf });
+  return C.buildReport({ term: A.TERM, sec, stu: { id: sid, name: stu.name, studentNo: stu.studentNo }, subs: A.docSubs(secId), entries, lists: A.LISTS, staffName: A.staffName, actGroupOf: A.actGroupOf, jointFor: A.jointParts });
 };
 A.repDocLang = function(d){ return d; };
 A.footFor = (doc) => ({ footL: `${C.ORG_NAME} · 나의 학교생활 · ${doc.cover && doc.cover.term || ''}`, footR: doc.cover && doc.cover.name || '' });
@@ -1806,7 +1815,7 @@ async function sectionPages(secId, cb){
   for(let i = 0; i < ids.length; i++){
     const sid = ids[i]; const st = A.STU[sid] || { name: '' };
     cb && cb(i + 1, ids.length, st.name);
-    const doc = C.buildReport({ term: A.TERM, sec, stu: { id: sid, name: st.name, studentNo: st.studentNo }, subs: ss, entries, lists: A.LISTS, staffName: A.staffName, actGroupOf: A.actGroupOf });
+    const doc = C.buildReport({ term: A.TERM, sec, stu: { id: sid, name: st.name, studentNo: st.studentNo }, subs: ss, entries, lists: A.LISTS, staffName: A.staffName, actGroupOf: A.actGroupOf, jointFor: A.jointParts });
     sets.push(await A.pagesOf(doc, { footR: (st.name || '') + (draft ? ' · 승인 전 미리보기' : ''), draft }));
   }
   return { sets, draft, sec };
@@ -1839,7 +1848,7 @@ async function issueOriginals(secId){
       const bt = writeBatch(db);
       ids.slice(i, i + 20).forEach(sid => {
         const st = A.STU[sid] || { name: '' };
-        const doc0 = C.buildReport({ term: A.TERM, sec, stu: { id: sid, name: st.name, studentNo: st.studentNo }, subs: ss, entries, lists: A.LISTS, staffName: A.staffName, actGroupOf: A.actGroupOf });
+        const doc0 = C.buildReport({ term: A.TERM, sec, stu: { id: sid, name: st.name, studentNo: st.studentNo }, subs: ss, entries, lists: A.LISTS, staffName: A.staffName, actGroupOf: A.actGroupOf, jointFor: A.jointParts });
         const prev = old.filter(o => o.sid === sid);
         const ver = prev.reduce((m, o) => Math.max(m, o.ver || 1), 0) + 1;
         prev.filter(o => !o.superseded).forEach(o => bt.update(doc(db, 'nhpReports', o.id), { superseded: true, supersededAt: serverTimestamp(), supersededBy: A.CU.uid }));
