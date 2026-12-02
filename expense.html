@@ -2768,7 +2768,14 @@ function exPipe(arr){
     : (dt(y).localeCompare(dt(x))||made(y)-made(x)) );
   return a;
 }
-window.exSet = (k,v,fid)=>{ EXF[k]=v; if(k==='sort'){ try{localStorage.setItem('ex_flt_sort',v)}catch(e){} } renderList(); if(fid){ const el=document.getElementById(fid); if(el){ el.focus(); if(el.setSelectionRange){ const L=el.value.length; try{el.setSelectionRange(L,L);}catch(_){}} } } };
+/* 🛠 v228 검색 · 금액 칸에 칠 때마다 목록을 다시 그려도 «칸»은 그대로 둔다 — 칸을 새로 만들면 안드로이드에서 한글 자모가 따로 찍히고(조합 끊김),
+   숫자 칸(type=number)은 커서를 되살릴 수 없어 숫자가 거꾸로 쌓였음. 목록만 바꾸고, 새로 그린 막대 자리에 쓰던 막대를 다시 끼운다 */
+window.exSet = (k,v,fid)=>{ EXF[k]=v; if(k==='sort'){ try{localStorage.setItem('ex_flt_sort',v)}catch(e){} }
+  /* 목록(#xl-body)만 바꾼다 — 검색 칸은 손대지 않으니 한글 조합 · 숫자 순서가 끊기지 않고, 글자마다 서버에서 다시 읽지도 않음 */
+  const xb = document.getElementById('xl-body');
+  if(xb && Array.isArray(window.__EXL_SRC) && curTab === 'list'){ xb.innerHTML = xlBody(window.__EXL = exPipe(window.__EXL_SRC), expTrash); return; }
+  renderList();
+};
 function exBar(){
   const so = v => EXF.sort===v?' selected':'';
   const oo = v => EXF.op===v?' selected':'';
@@ -3014,6 +3021,7 @@ async function renderList(){
   if(listSem && !semSet.includes(listSem)) listSem = '';   // 없는 학기면 전체로
   const bySem = listSem ? inOrg.filter(e=>e.semester===listSem) : inOrg;
   const shown = bySem.filter(e=> expTrash ? e.deleted : !e.deleted);
+  window.__EXL_SRC = shown;   // 검색 · 금액 · 정렬을 바꿀 때 목록만 다시 그리려고
   const trashCnt = inOrg.filter(e=>e.deleted).length;
   const orgTabs = orgs2.length>1 ? `
     <div style="display:flex;gap:8px;margin-bottom:14px">

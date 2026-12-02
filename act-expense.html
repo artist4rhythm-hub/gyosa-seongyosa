@@ -112,6 +112,7 @@
 .toast.err{background:var(--red)}
 
 @media (max-width:640px){
+  .ef-pay-g{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important} .ef-pay-g #ef-acct{grid-column:1/-1}
   body #mn{padding-left:6px;padding-right:6px}
   .panel{padding:11px 9px}
   .btn{font-size:11.5px;padding:8px 11px}
@@ -989,7 +990,34 @@ function acPipe(arr){
     : made(x)-made(y) );
   return a;
 }
-window.acSet = (k,v,fid)=>{ ACF[k]=v; if(k==='sort'){ try{localStorage.setItem('act_flt_sort',v)}catch(e){} } renderExpenses(); if(fid){ const el=document.getElementById(fid); if(el){ el.focus(); if(el.setSelectionRange){ const L=el.value.length; try{el.setSelectionRange(L,L);}catch(_){}} } } };
+/* 목록을 화면 밖에서 그린 뒤, 검색 막대(.flt)만 남기고 나머지를 바꿔 끼운다 — 막대는 한 번도 떼어 내지 않음
+   (떼었다 붙이기만 해도 칸이 포커스를 잃고 한글 조합이 끊김) */
+function keepBar(render){
+  const real = $I('tab-body'), bar = real && real.querySelector('.flt');
+  if(!bar){ render(); return; }
+  const path = []; for(let n = bar; n !== real; n = n.parentNode) path.unshift([...n.parentNode.childNodes].indexOf(n));
+  const tmp = document.createElement('div'); tmp.style.display = 'none';
+  real.id = 'tab-body__live'; tmp.id = 'tab-body'; document.body.appendChild(tmp);
+  try{ render(); } finally { tmp.remove(); tmp.removeAttribute('id'); real.id = 'tab-body'; }
+  // 같은 틀로 그렸으니 같은 자리를 따라가면 새 막대가 나와야 함 — 아니면(모양이 달라졌으면) 통째로 바꿈
+  let nb = tmp; for(const i of path) nb = nb && nb.childNodes[i];
+  if(!nb || nb.nodeType !== 1 || !nb.classList.contains('flt')){ real.replaceChildren(...tmp.childNodes); return; }
+  (function sync(lp, np, d){
+    const keep = lp.childNodes[path[d]], add = [...np.childNodes];
+    [...lp.childNodes].forEach(n => { if(n !== keep) n.remove(); });
+    add.forEach((n, i) => { if(i === path[d]) return; if(i < path[d]) lp.insertBefore(n, keep); else lp.appendChild(n); });
+    if(d + 1 < path.length){
+      [...keep.attributes].forEach(a => { if(!add[path[d]].hasAttribute(a.name)) keep.removeAttribute(a.name); });
+      [...add[path[d]].attributes].forEach(a => keep.setAttribute(a.name, a.value));
+      sync(keep, add[path[d]], d + 1);
+    }
+  })(real, tmp, 0);
+}
+/* 🛠 v228 검색 · 금액 칸에 칠 때마다 목록을 다시 그려도 «칸»은 그대로 둔다 — 칸을 새로 만들면 안드로이드에서 한글 자모가 따로 찍히고(조합 끊김),
+   숫자 칸(type=number)은 커서를 되살릴 수 없어 숫자가 거꾸로 쌓였음. 목록만 바꾸고, 새로 그린 막대 자리에 쓰던 막대를 다시 끼운다 */
+window.acSet = (k,v,fid)=>{ ACF[k]=v; if(k==='sort'){ try{localStorage.setItem('act_flt_sort',v)}catch(e){} }
+  keepBar(renderExpenses);
+};
 function acBar(){
   const so = v => ACF.sort===v?' selected':'';
   const oo = v => ACF.op===v?' selected':'';
@@ -1024,7 +1052,11 @@ function aiPipe(arr){
     : made(x)-made(y));
   return a;
 }
-window.aiSet=(k,v,fid)=>{ AIF[k]=v; if(k==='sort'){try{localStorage.setItem('act_inc_sort',v)}catch(e){}} renderIncomes(); if(fid){const el=document.getElementById(fid); if(el){el.focus(); if(el.setSelectionRange){const L=el.value.length; try{el.setSelectionRange(L,L)}catch(_){}}}} };
+/* 🛠 v228 검색 · 금액 칸에 칠 때마다 목록을 다시 그려도 «칸»은 그대로 둔다 — 칸을 새로 만들면 안드로이드에서 한글 자모가 따로 찍히고(조합 끊김),
+   숫자 칸(type=number)은 커서를 되살릴 수 없어 숫자가 거꾸로 쌓였음. 목록만 바꾸고, 새로 그린 막대 자리에 쓰던 막대를 다시 끼운다 */
+window.aiSet = (k,v,fid)=>{ AIF[k]=v; if(k==='sort'){ try{localStorage.setItem('act_inc_sort',v)}catch(e){} }
+  keepBar(renderIncomes);
+};
 function aiBar(){
   const so=v=>AIF.sort===v?' selected':''; const oo=v=>AIF.op===v?' selected':'';
   return `<div class="flt no-print">
@@ -1240,7 +1272,7 @@ function renderExpenses(){
     return `<tr>
       <td class="c">${isConf ? i+1 : '—'}</td>
       <td>${esc(e.cat||'')}</td>
-      <td><b>${esc(e.item||'')}</b>${e.detail?`<div style="font-size:11px;color:var(--ts)">${esc(e.detail)}</div>`:''}${lines}</td>
+      <td><b>${esc(e.item||'')}</b>${e.detail?`<div style="font-size:11px;color:var(--ts)">${esc(e.detail)}</div>`:''}${lines}${(mgr || mine) ? payToLine(e) : ''}</td>
       <td class="r"><b>${fmt(e.subtotal)}</b></td>
       <td class="c">${(()=>{ const c=chargeOf(e), P=MEMBERS.filter(m=>m.paid);
           const n=chargeTargets(e,P).length;
@@ -1329,6 +1361,7 @@ window.openExpForm = function(id, mode){
       <input class="fin" id="ef-sub" readonly style="background:var(--iv);font-weight:900"></div>
     <div class="frow"><label class="flab">비고</label>
       <input class="fin" id="ef-note" placeholder="예: 선금 · 무선마이크" value="${e?esc(e.note||''):''}"></div>
+    ${(m==='req' || (e && (e.status==='req' || e.payTo))) ? payToHTML(e) : ''}
     <div class="frow"><label class="flab">📷 영수증 사진 (선택 · 글자가 읽히게 자동으로 맞춰 줄여요)</label>
       ${e && e.receiptImg ? `
         <div style="display:flex;gap:9px;align-items:center;margin-bottom:6px">
@@ -1344,7 +1377,66 @@ window.openExpForm = function(id, mode){
     </div>`);
   initExpRows(e);
   EF_PHOTO = null; EF_FILE = null;                    // 새 입력 창마다 비움
+  EF_EDIT = e || null;
+  if($I('ef-pay') && !(e && e.payTo) && (!e || e.requesterUid === CU.uid)) fillMyPayTo();   // 💳 내 신청일 때만 내가 지난번에 쓴 계좌 불러오기
+  if(e && e.payTo && e.payTo.none) payNoneTgl(true);
 };
+
+/* 💳 v228 받을 계좌 — 지출 신청에 «돈을 받을 계좌». 한 번 쓰면 내 계정(나만 읽는 userMemos)에 기억해 다음에 저절로 채움.
+   예전 경비 지급 요청서에 넣어 둔 계좌(staff.payBank · bankName …)가 있으면 처음 한 번 그것으로 채움 */
+function payToHTML(e){
+  const p = (e && e.payTo) || {};
+  const none = !!(e && e.payTo && e.payTo.none);
+  return `<div class="frow" id="ef-pay"><label class="flab">💳 받을 계좌 <span style="font-weight:600;color:var(--ts)">— 담당자가 이 계좌로 입금해요 · 한 번 쓰면 다음부터 저절로 채워져요</span></label>
+      <div class="ef-pay-g" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.6fr);gap:6px">
+        <input class="fin" id="ef-bank" placeholder="은행 (예: 농협)" value="${esc(p.bank||'')}" autocomplete="off">
+        <input class="fin" id="ef-holder" placeholder="예금주" value="${esc(p.holder||'')}" autocomplete="off">
+        <input class="fin" id="ef-acct" placeholder="계좌번호" inputmode="numeric" value="${esc(p.account||'')}" autocomplete="off">
+      </div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;font-size:12px;color:var(--ts)">
+        ${(!e || e.requesterUid === CU.uid) ? `<label style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="ef-paykeep" checked> 다음에도 이 계좌 쓰기</label>` : `<span>${esc(e.requesterName||'')} 선생님의 계좌${e.payTo ? '' : ' — 모르면 비워 두세요'}</span>`}
+        <label style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="ef-paynone" ${none?'checked':''} onchange="payNoneTgl(this.checked)"> 받을 돈 없음 (법인카드 · 현금으로 이미 정산)</label>
+      </div></div>`;
+}
+window.payNoneTgl = on => { ['ef-bank','ef-holder','ef-acct'].forEach(id=>{ const el=$I(id); if(el) el.disabled = !!on; }); };
+let MY_PAY = null;   // 이 화면에서 한 번 읽은 내 계좌
+let EF_EDIT = null;  // 지금 고치는 신청 (새 신청이면 null)
+async function myPayTo(){
+  if(MY_PAY) return MY_PAY;
+  let p = null;
+  try{ const g = await getDoc(doc(db,'userMemos',CU.uid)); const v = g.exists() ? g.data().payBank : null; if(v && (v.bank || v.account)) p = v; }catch(e){}
+  if(!p){ const pb = CU.payBank || null; if(pb && (pb.bank || pb.account)) p = pb; else if(CU.bankAccount || CU.bankName) p = { bank: CU.bankName||'', holder: CU.bankHolder||'', account: CU.bankAccount||'' }; }
+  MY_PAY = p || { bank:'', holder: CU.name||'', account:'' };
+  return MY_PAY;
+}
+async function fillMyPayTo(){
+  const p = await myPayTo();
+  const set = (id, v) => { const el = $I(id); if(el && !el.value && v) el.value = v; };   // 이미 쓴 칸은 건드리지 않음
+  set('ef-bank', p.bank); set('ef-holder', p.holder || CU.name || ''); set('ef-acct', p.account);
+}
+function readPayTo(){
+  if(!$I('ef-pay')) return { ok:true, payTo: undefined };
+  if($I('ef-paynone') && $I('ef-paynone').checked) return { ok:true, payTo: { none:true } };
+  const bank = ($I('ef-bank').value||'').trim(), holder = ($I('ef-holder').value||'').trim(), account = ($I('ef-acct').value||'').trim();
+  const ed = EF_EDIT, other = ed && ed.requesterUid !== CU.uid;
+  if(!bank && !account && !holder && other && !ed.payTo) return { ok:true, payTo: undefined };   // 담당자가 남의 예전 신청을 고칠 때 — 계좌 칸은 비워 둔 채 그대로
+  if(!bank || !account) return { ok:false, msg:'받을 계좌(은행 · 계좌번호)를 적어 주세요 — 받을 돈이 없으면 «받을 돈 없음»을 체크하세요' };
+  return { ok:true, payTo: { bank, holder: holder || (other ? ed.requesterName : CU.name) || '', account }, keep: !other && !!($I('ef-paykeep') && $I('ef-paykeep').checked) };
+}
+async function keepMyPayTo(p){
+  if(!p || p.none) return;
+  const cur = MY_PAY || {};
+  if(cur.bank === p.bank && cur.holder === p.holder && cur.account === p.account) return;
+  try{ await setDoc(doc(db,'userMemos',CU.uid), { payBank: { bank:p.bank, holder:p.holder, account:p.account } }, { merge:true }); MY_PAY = { ...p }; }
+  catch(e){ toast('신청은 됐지만 계좌를 기억하지 못했어요 — 다음에 한 번 더 적어 주세요','err'); }
+}
+const payToLine = e => {
+  const p = e && e.payTo; if(!p) return '';
+  if(p.none) return `<div class="no-print" style="font-size:11px;color:var(--ts);margin-top:2px">💳 받을 돈 없음</div>`;
+  return `<div class="no-print" style="font-size:11px;color:var(--tl);margin-top:2px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">💳 ${esc(p.bank||'')} <b style="font-variant-numeric:tabular-nums">${esc(p.account||'')}</b> ${esc(p.holder||'')}
+    <button type="button" class="btn gray sm no-print" style="padding:2px 7px;min-height:24px;font-size:11px" onclick="copyAcct(this, ${esc(JSON.stringify(String(p.account||'')))})">복사</button></div>`;
+};
+window.copyAcct = async (b, v) => { try{ await navigator.clipboard.writeText(String(v).replace(/[^0-9]/g,'') || v); b.textContent = '복사됨'; setTimeout(()=>{ b.textContent = '복사'; }, 1500); }catch(e){ toast('복사하지 못했어요 — 길게 눌러 복사해 주세요','err'); } };
 
 /* ── 지출 줄 편집기 ── */
 function expRowHTML(r){
@@ -1420,6 +1512,8 @@ async function saveExpenseInner(id, mode){
   // 표·쪽지에 쓸 대표 이름: 품목칸 입력 > 첫 줄 이름 (+외 n)
   const item = headItem || (items.length>1 ? `${items[0].name} 외 ${items.length-1}건` : items[0].name);
   const amount = items[0].price, qty = items[0].qty, unit = '식';
+  const PT = readPayTo();                              // 💳 v228 받을 계좌
+  if(!PT.ok){ toast(PT.msg,'err'); $I('ef-acct')?.focus(); return; }
 
   // 📷 영수증 사진: 새로 골랐으면 압축, 「떼기」면 비우기, 아니면 그대로
   let receiptImg;   // undefined = 손대지 않음
@@ -1438,6 +1532,7 @@ async function saveExpenseInner(id, mode){
     await snapshotExp(e, 'edit');
     const upd = { cat, item, detail, amount, qty, unit, note, subtotal, items };
     if(receiptImg !== undefined) upd.receiptImg = receiptImg;
+    if(PT.payTo !== undefined) upd.payTo = PT.payTo;
     await updateDoc(doc(db,'actExpenses',id), upd);
     Object.assign(e, upd);
     logAct('지출 고침', `${item} ${fmt(subtotal)}원`);
@@ -1447,6 +1542,7 @@ async function saveExpenseInner(id, mode){
     const data = {
       ledgerId:CUR.id, cat, item, detail, amount, qty, unit, note, subtotal, items,
       receiptImg: receiptImg || '',
+      ...(PT.payTo !== undefined ? { payTo: PT.payTo } : {}),
       requesterUid:CU.uid, requesterName:CU.name||'', status,
       createdAt:Timestamp.now(),
       paidAt: status==='direct' ? Timestamp.now() : null,
@@ -1457,6 +1553,7 @@ async function saveExpenseInner(id, mode){
     logAct(status==='direct' ? '지출 직접 기록' : '지출 신청', `${item} ${fmt(subtotal)}원`);
     toast(status==='direct' ? '기록했습니다' : '신청했습니다 — 담당자 입금 후 쪽지로 알려드려요');
   }
+  if(PT.keep && PT.payTo && (!id || (EXPENSES.find(x=>x.id===id)||{}).requesterUid === CU.uid)) await keepMyPayTo(PT.payTo);   // 내 신청일 때만 내 계좌로 기억
   sortExpenses(); closeModal(); await pushSums(); renderDetail();
 }
 // v125 두 번 눌러 두 건이 생기지 않게 (사진 다듬기에 1~2초 걸려서)
@@ -1486,6 +1583,7 @@ window.dupExpense = async function(id){
     subtotal: e.subtotal ?? 0,
     items: Array.isArray(e.items) ? e.items.map(r=>({ ...r })) : [],
     receiptImg: e.receiptImg || '',
+    ...(e.payTo ? { payTo: { ...e.payTo } } : {}),
     chargeMode: e.chargeMode || 'all', chargeIds: Array.isArray(e.chargeIds) ? e.chargeIds.slice() : [],
     requesterUid: e.requesterUid || CU.uid, requesterName: e.requesterName || CU.name || '',
     status,
@@ -1508,7 +1606,8 @@ window.payExpense = async function(id){
   if(isLocked()) return lockedToast();
   const e = EXPENSES.find(x=>x.id===id);
   if(!e || !canMgr(CUR) || e.status!=='req') return;
-  if(!confirm(`${e.requesterName}의 「${e.item}」 ${fmt(e.subtotal)}원 — 입금 완료로 표시할까요?\n(신청한 선생님께 쪽지가 갑니다)`)) return;
+  const pt = e.payTo && !e.payTo.none ? `\n받을 계좌: ${e.payTo.bank||''} ${e.payTo.account||''} (${e.payTo.holder||''})` : (e.payTo && e.payTo.none ? '\n(받을 돈 없음으로 신청됨)' : '\n(받을 계좌가 적혀 있지 않아요 — 신청한 선생님께 확인하세요)');
+  if(!confirm(`${e.requesterName}의 「${e.item}」 ${fmt(e.subtotal)}원 — 입금 완료로 표시할까요?${pt}\n(신청한 선생님께 쪽지가 갑니다)`)) return;
   const now = Timestamp.now();
   await updateDoc(doc(db,'actExpenses',id), {
     status:'paid', paidAt:now, paidByUid:CU.uid, paidByName:CU.name||''
