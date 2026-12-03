@@ -994,9 +994,24 @@ window.guardPage = guardPage;
       // 우선 closeMod() 시도, 없으면 오버레이 제거
       if(typeof window.closeMod === 'function'){ window.closeMod(); return; }
       const ov = mbox.closest('.mov, .modal, .overlay');
-      if(ov) ov.remove(); else mbox.remove();
+      if(ov){ ov.remove(); return; }
+      // v239 뒤 배경이 .mbk 인 화면(경비 · 지급 요청 등) — 상자만 지우면 어두운 배경이 남으므로 화면의 닫기를 부르거나 배경째 지움
+      const bk = mbox.closest('.mbk');
+      if(bk){ if(typeof window.closeModal === 'function') window.closeModal(); else bk.remove(); return; }
+      mbox.remove();
     };
     mbox.appendChild(btn);
+    // v239 ui.css 를 싣지 않는 화면에서는 ✕ 가 모양 없이 창 맨 아래 왼쪽에 놓였음 → 모양을 여기서 넣어 줌 (오른쪽 위 구석)
+    try{
+      if(btn.isConnected && (document.getElementById('ui-close-x-css') || getComputedStyle(btn).position !== 'absolute')){      // 한 번 넣은 뒤에 뜨는 창도 자리(relative)를 잡아 줌
+        if(!document.getElementById('ui-close-x-css')){
+          const st = document.createElement('style'); st.id = 'ui-close-x-css';
+          st.textContent = '.ui-close-x{position:absolute;top:12px;right:12px;width:30px;height:30px;min-width:30px;max-width:30px;min-height:30px;max-height:30px;flex:0 0 auto;padding:0;box-sizing:border-box;border:none;border-radius:50%;background:rgba(0,0,0,.06);color:#555;font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:5}.ui-close-x:hover{background:rgba(0,0,0,.12)}.mbox>.mtitle:first-child{padding-right:36px}html[data-theme="dark"] .ui-close-x{background:rgba(255,255,255,.12);color:#ddd}';
+          document.head.appendChild(st);
+        }
+        if(getComputedStyle(mbox).position === 'static') mbox.style.position = 'relative';
+      }
+    }catch(e){}
   }
   /* ── ✋ 팝업 옮기기 ──
      팝업의 빈 곳(글자·버튼이 아닌 자리)을 끌면 창을 옮길 수 있다.

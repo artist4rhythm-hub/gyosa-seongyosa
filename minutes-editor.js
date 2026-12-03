@@ -206,6 +206,7 @@ html[data-theme="dark"] .dl{background:#123326}html[data-theme="dark"] .kr{backg
 .addb{font-family:inherit;font-size:12.5px;font-weight:800;border:1px dashed var(--line);background:transparent;color:var(--sb-green);border-radius:10px;padding:6px 12px;cursor:pointer;margin-top:8px}
 .ed-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 16px;font-size:12.5px;color:var(--ink-2)}
 .ed-foot b{color:var(--ink)}
+@media(max-width:640px){.ed-foot #ed-note{flex:1 1 100% !important}.ed-foot .mt-btn{flex:1 1 0;justify-content:center}}      /* 폰 — 안내 글은 위 한 줄, 단추는 아래 나란히 (글이 단추 옆에 좁게 끼던 것) */
 .ed-top .tt span.ok{color:var(--sb-green)}.ed-top .tt span.warn{color:#B45309}
 .ed-lv{display:flex;flex-direction:column;gap:8px}.ed-lv button{display:block;width:100%;text-align:left;height:auto;padding:10px 14px;font-size:13.5px;line-height:1.45}
 .ed-lv button small{display:block;font-size:11.5px;font-weight:600;color:var(--ink-3);margin-top:2px}
