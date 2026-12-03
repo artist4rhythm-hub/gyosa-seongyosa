@@ -5,6 +5,21 @@
      window.setLoadStep('문구', 퍼센트)
      window.hideLoading()
    ═══════════════════════════════════════════════ */
+/* ⚡ v241 미리 연결 · 미리 받기 — 이 파일은 화면마다 가장 먼저 도는 스크립트라, 여기서 시작해 두면
+   · 뒤따르는 스크립트들을 받는 동안 Firebase 도구(app · auth · firestore)를 함께 받기 시작하고 (예전: 앞 스크립트가 다 끝난 뒤에 시작)
+   · 로그인 확인이 끝나자마자 자료를 읽을 수 있게 Firestore 서버와 미리 연결해 둠
+   화면 동작은 그대로 — 받는 순서만 앞당김. 실패해도 예전처럼 돌아감 */
+(function(){
+  try{
+    var h = document.head || document.documentElement, V = 'https://www.gstatic.com/firebasejs/10.12.0/firebase-';
+    var add = function(rel, href, co){ var l = document.createElement('link'); l.rel = rel; l.href = href; if(co != null) l.crossOrigin = co; h.appendChild(l); };
+    add('preconnect', 'https://firestore.googleapis.com', 'anonymous');
+    add('preconnect', 'https://www.gstatic.com', 'anonymous');
+    if(!/(^|\/)(about|install-guide|verify|share|share-family|share-timetable|act-report-share|parent-expense)\.html/.test(location.pathname)){
+      ['app', 'auth', 'firestore'].forEach(function(n){ add('modulepreload', V + n + '.js'); });
+    }
+  }catch(e){}
+})();
 (function(){
   const CSS = `
   #loadOverlay{

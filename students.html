@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="학생관리">
 <link rel="icon" type="image/png" href="icon-192.png">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="xlsx-lazy.js?v=241"></script>   <!-- 📦 v241 엑셀 도구는 «엑셀» 단추를 누를 때만 받음 (예전: 화면을 열 때마다 약 880KB) -->
 <link rel="stylesheet" href="theme.css">
 <style>
 :root {
@@ -803,7 +803,8 @@ function rosterLeaveList(){
 }
 
 // 재학생 명단 엑셀 다운로드
-function downloadRosterExcel(){
+async function downloadRosterExcel(){
+  if(!(await needXLSX())) return;      // 📦 v241 엑셀 도구를 그때 받음
   const targetOrgs = Object.keys(GRADE_ORDER).filter(myOrgsHas);
   const aoa = [['이름','성별','기관','부서','학년','상태']];
   STUDENTS.filter(s=>targetOrgs.includes(s.org) && inRoster(s))
@@ -1515,8 +1516,9 @@ async function exPDF(){
 }
 window.exPDF = exPDF;
 
-function exExcel(){
+async function exExcel(){
   const list=exGetFiltered(); if(!list.length){ toast('추출된 명단이 없습니다.','err'); return; }
+  if(!(await needXLSX())) return;      // 📦 v241 엑셀 도구를 그때 받음
   try{
     const groups={};
     list.forEach(s=>{ const {k,label}=exGroupKeyLabel(s); if(!groups[k]) groups[k]={label,students:[]}; groups[k].students.push(s); });
@@ -1576,7 +1578,8 @@ function exPreview(){
 }
 window.exPreview = exPreview;
 
-function downloadContactExcel(){
+async function downloadContactExcel(){
+  if(!(await needXLSX())) return;      // 📦 v241 엑셀 도구를 그때 받음
   let list = STUDENTS.filter(s=>curSt(s)==='active');
   if(contactOrg) list = list.filter(s=>s.org===contactOrg);
   if(contactGrade) list = list.filter(s=>studentGrade(s.id)===contactGrade);
@@ -2351,7 +2354,8 @@ const XLSX_COLS = [
 ];
 
 // 양식 다운로드
-function downloadTemplate(){
+async function downloadTemplate(){
+  if(!(await needXLSX())) return;      // 📦 v241 엑셀 도구를 그때 받음
   const headers = XLSX_COLS.map(c=>c.h);
   // 예시 행 2개
   const example = [
@@ -2370,9 +2374,10 @@ function downloadTemplate(){
 window.downloadTemplate = downloadTemplate;
 
 // 엑셀 업로드 처리
-function handleXlsxUpload(ev){
-  const file = ev.target.files[0];
+async function handleXlsxUpload(ev){
+  const inp = ev.target, file = inp.files[0];
   if(!file) return;
+  if(!(await needXLSX())){ inp.value = ''; return; }      // 📦 v241 엑셀 도구를 그때 받음 — 못 받으면 칸을 비워 같은 파일을 다시 고를 수 있게
   const reader = new FileReader();
   reader.onload = (e) => {
     try {

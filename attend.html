@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="출석부">
 <link rel="icon" type="image/png" href="icon-192.png">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="xlsx-lazy.js?v=241"></script>   <!-- 📦 v241 엑셀 도구는 «엑셀» 단추를 누를 때만 받음 (예전: 화면을 열 때마다 약 880KB) -->
 <link rel="stylesheet" href="theme.css">
 <style>
 :root {
@@ -2966,8 +2966,9 @@ function renderStatAll(byStud, totalDays, minDate, maxDate){
 }
 
 // 엑셀 다운로드 (현재 보기 기준)
-function downloadStatExcel(){
+async function downloadStatExcel(){
   if(!_statCache){ toast('먼저 통계를 조회하세요.','err'); return; }
+  if(!(await needXLSX())) return;      // 📦 v241 엑셀 도구를 그때 받음
   const {byStud, totalDays, terms} = _statCache;
   const cols = TYPES.map(t=>t.name);
   const header = ['이름','학번','반','부서', ...cols, '수업일','출석률(%)'];
@@ -3362,6 +3363,7 @@ async function srClick(e){
     const s = STUDENTS[st.sid] || {};
     const aoa = [['날짜','요일','항목','사유','메모','쉬는 날','입력한 사람','입력 때','반']];
     st.recs.forEach(x=>{ const r = x.r; aoa.push([r.date, WDK[new Date(r.date+'T00:00:00').getDay()], recTypes(r).map(id=>TYPES.find(t=>t.id===id)?.name||'').join('·'), r.reason||'', r.memo||'', srIsOff(x)?offWhy(r.date, r.org):'', r.by||'', tsText(r.updatedAt||r.createdAt), classOfStu(r.studentId, r.org, r.classId)?.name||'' ]); });
+    if(!(await needXLSX())) return;      // 📦 v241
     const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [12,6,14,12,30,10,10,12,12].map(w=>({wch:w}));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '출결기록');
     XLSX.writeFile(wb, `출결기록_${s.name||''}_${st.label.replace(/\s+/g,'_')}.xlsx`);
