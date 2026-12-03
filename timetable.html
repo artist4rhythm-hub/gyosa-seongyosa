@@ -6,24 +6,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>시간표 · 교사 선교사</title>
 <script src="xlsx-lazy.js?v=241"></script>   <!-- 📦 v241 엑셀 도구는 «엑셀» 단추를 누를 때만 받음 (예전: 화면을 열 때마다 약 880KB) -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script>
-// html2canvas 로드 보강: 실패 시 대체 CDN 자동 시도 (이미지 저장 안정화)
-(function(){
-  function loadFallback(){
-    if(window.html2canvas) return;
-    var s=document.createElement('script');
-    s.src='https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js';
-    s.onerror=function(){
-      var s2=document.createElement('script');
-      s2.src='https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
-      document.head.appendChild(s2);
-    };
-    document.head.appendChild(s);
-  }
-  // 첫 스크립트가 이미 실패했거나, 잠시 후에도 없으면 대체 로드
-  if(!window.html2canvas){ setTimeout(loadFallback, 500); }
-  window.addEventListener('load', function(){ if(!window.html2canvas) loadFallback(); });
+// 🖼 v242 html2canvas(약 200KB)는 «이미지로 저장»을 누를 때만 받음 (예전: 화면을 열 때마다 맨 먼저) — 못 받으면 대체 CDN 을 차례로
+window.needH2C = (function(){
+  var P = null, SRC = ['https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', 'https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js', 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js'];
+  return function(){
+    if(window.html2canvas) return Promise.resolve(true);
+    if(P) return P;
+    P = new Promise(function(res){
+      var i = 0;
+      (function next(){
+        if(window.html2canvas) return res(true);
+        if(i >= SRC.length) return res(false);
+        var s = document.createElement('script'); s.src = SRC[i++]; s.async = true;
+        var t = setTimeout(function(){ s.onload = s.onerror = null; try{ s.remove(); }catch(e){} next(); }, 12000);
+        s.onload = function(){ clearTimeout(t); window.html2canvas ? res(true) : next(); };
+        s.onerror = function(){ clearTimeout(t); try{ s.remove(); }catch(e){} next(); };
+        document.head.appendChild(s);
+      })();
+    }).then(function(ok){ if(!ok) P = null; return ok; });
+    return P;
+  };
 })();
 </script>
 <link rel="stylesheet" href="ui.css">
@@ -2426,7 +2429,7 @@ async function exportImage(){
   // html2canvas 로드 대기 (혹시 늦게 로드되는 경우)
   if(!window.html2canvas){
     flash('이미지 모듈 준비 중…');
-    await new Promise((res,rej)=>{ let n=0; const t=setInterval(()=>{ if(window.html2canvas){clearInterval(t);res();} else if(++n>40){clearInterval(t);rej();} },100); }).catch(()=>{});
+    try{ await window.needH2C(); }catch(e){}      // 🖼 v242 그때 받음
     if(!window.html2canvas){ flash('이미지 모듈 로드 실패 (인터넷 확인)'); return; }
   }
   flash('이미지 생성 중…');
