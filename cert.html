@@ -625,9 +625,10 @@ onAuthStateChanged(auth, async (user) => {
   if(window.guardPage && !guardPage(CU, 'cert')) return;
   renderShell('cert', CU);
   // 🏛 v138 — 관리자 › 접근 권한 › 기능별 담당자 «증명서 발급»(config/certIssuers.uids)
-  try { const g = await getDoc(doc(db,'config','certIssuers')); CERT_ISSUERS = (g.exists() && Array.isArray(g.data().uids)) ? g.data().uids : []; } catch(e){ CERT_ISSUERS = []; }
-
-  await loadData();
+  await Promise.all([      // ⚡ v233 발급 담당 확인과 자료 읽기를 함께
+    getDoc(doc(db,'config','certIssuers')).then(g=>{ CERT_ISSUERS = (g.exists() && Array.isArray(g.data().uids)) ? g.data().uids : []; }).catch(()=>{ CERT_ISSUERS = []; }),
+    loadData(),
+  ]);
   // 기관 선택 바 (모든 탭 공통)
   if(window.OrgBar){
     const _o = OrgBar.init({
@@ -642,17 +643,20 @@ onAuthStateChanged(auth, async (user) => {
 async function loadData(){
   window.showLoading('학생 정보를 불러오는 중…');
   try {
-    window.setLoadStep('학생 명단 불러오는 중…', 25);
-    const ss = await getDocs(collection(db,'students'));
-    STUDENTS = []; ss.forEach(d=>STUDENTS.push({id:d.id, ...d.data()}));
-    window.setLoadStep('반 편성 정보 불러오는 중…', 55);
-    const cs = await getDocs(collection(db,'classes'));
-    CLASSES = []; cs.forEach(d=>CLASSES.push({id:d.id, ...d.data()}));
-    window.setLoadStep('교직원 정보 불러오는 중…', 80);
-    const st = await getDocs(collection(db,'staff')).then(s=>(window.hideTest?hideTest(s):s));   // 재직증명서에 주소 · 연락처가 들어가서 늘 새로 받음
-    STAFF_ALL = []; st.forEach(d=>STAFF_ALL.push({uid:d.id, ...d.data()}));
+    /* ⚡ v233 학생 · 반 · 교직원 · 직인을 함께 읽음 (예전: 하나씩 차례로 7번 왕복) */
+    window.setLoadStep('학생 · 반 · 교직원 정보를 함께 불러오는 중…', 40);
+    const sealP = loadSeals();      // 직인은 스스로 오류를 삼킴 (못 읽으면 예전 파일로)
+    let ldErr = null; const soft = p => p.catch(e=>{ ldErr = ldErr || e; return null; });      // 하나가 막혀도 받은 것은 쓰고(예전처럼), 끝에 알림
+    const [ss, cs, st] = await Promise.all([
+      soft(getDocs(collection(db,'students'))), soft(getDocs(collection(db,'classes'))),
+      soft(getDocs(collection(db,'staff')).then(s=>(window.hideTest?hideTest(s):s))),   // 재직증명서에 주소 · 연락처가 들어가서 늘 새로 받음
+    ]);
+    if(ss){ STUDENTS = []; ss.forEach(d=>STUDENTS.push({id:d.id, ...d.data()})); }
+    if(cs){ CLASSES = []; cs.forEach(d=>CLASSES.push({id:d.id, ...d.data()})); }
+    if(st){ STAFF_ALL = []; st.forEach(d=>STAFF_ALL.push({uid:d.id, ...d.data()})); }
+    if(ldErr) throw ldErr;
     window.setLoadStep('직인 불러오는 중…', 90);
-    await loadSeals();
+    await sealP;
     window.setLoadStep('거의 다 됐어요…', 94);
   } catch(e){ toast('데이터 로드 실패: '+e.message,'err'); }
   finally { window.hideLoading(); }
@@ -668,14 +672,14 @@ const SEAL_FILE = { daniel: 'stamp-daniel.png', jihyebit: 'stamp-jihyebit.png' }
 const SEAL_SRC = {};      // org → 'db' | 'file'
 async function loadSeals(){
   try{ const r = await getDoc(doc(db, 'config', 'certOrg')); if(r.exists()){ const d = r.data() || {}; Object.keys(ORG_CONFIG).forEach(o => { if(d[o] && typeof d[o] === 'object') REG_OVR[o] = { ...d[o] }; }); } }catch(e){}   // 🏫 v172 등록 정보
-  for(const org of Object.keys(ORG_CONFIG)){
+  await Promise.all(Object.keys(ORG_CONFIG).map(async org => {      // ⚡ v233 기관마다 함께
     try{
       const s = await getDoc(doc(db, 'config', 'seal_' + org));
       const u = s.exists() ? String(s.data().dataUrl || '') : '';
-      if(u.startsWith('data:image/')){ ORG_CONFIG[org].stamp = u; SEAL_SRC[org] = 'db'; continue; }
+      if(u.startsWith('data:image/')){ ORG_CONFIG[org].stamp = u; SEAL_SRC[org] = 'db'; return; }
     }catch(e){}
     ORG_CONFIG[org].stamp = SEAL_FILE[org] || ORG_CONFIG[org].stamp; SEAL_SRC[org] = 'file';
-  }
+  }));
 }
 function renderSealBar(){
   const el = $I('seal-bar'); if(!el) return;

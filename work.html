@@ -184,14 +184,14 @@ onAuthStateChanged(auth, async (user) => {
   if(window.guardPage && !guardPage(CU, 'work')) return;
   renderShell('work', CU);
     window.showLoading && window.showLoading('불러오는 중…');
-    try { const g = await getDoc(doc(db,'workConfig','editors')); WORK_EDITORS = (g.exists() && Array.isArray(g.data().uids)) ? g.data().uids : []; } catch(e){ WORK_EDITORS = []; }
+    /* ⚡ v233 함께 읽을 수 있는 것은 한꺼번에 (예전: 6가지를 하나씩 차례로) — 명단 · 예외는 «근무시간 담당»을 안 뒤에 */
+    await Promise.all([
+      getDoc(doc(db,'workConfig','editors')).then(g=>{ WORK_EDITORS = (g.exists() && Array.isArray(g.data().uids)) ? g.data().uids : []; }).catch(()=>{ WORK_EDITORS = []; }),
+      loadSettings(), loadHolidays(), loadConfig(),
+    ]);
     if(canManage()) $I('tb-set').style.display='';
     if(canManage()) $I('tb-exc').style.display='';
-    await loadStaff();
-    await loadSettings();
-    await loadExc();
-    await loadHolidays();
-    await loadConfig();
+    await Promise.all([loadStaff(), loadExc()]);
     window.hideLoading && window.hideLoading();
     showTab('stat');
   } catch(e){ $I('gate-msg').textContent='오류: '+e.message; $I('gate-btn').style.display='inline-block'; }

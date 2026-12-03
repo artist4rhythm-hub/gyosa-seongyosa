@@ -809,18 +809,12 @@ let ATTEND_EDITORS = [];
    지정된 선생님은 그 학년 학생이 있는 반의 출결을 기록할 수 있다 */
 let GRADE_ASSIGN = {};
 async function loadAttendConfig(){
-  try {
-    const e = await getDoc(doc(db,'attendConfig','editors'));
-    ATTEND_EDITORS = (e.exists() && Array.isArray(e.data().uids)) ? e.data().uids : [];
-  } catch(err){ ATTEND_EDITORS = []; }
-  try {
-    const g = await getDoc(doc(db,'attendConfig','gradeAssign'));
-    GRADE_ASSIGN = (g.exists() && g.data().v) ? g.data().v : {};
-  } catch(err){ GRADE_ASSIGN = {}; }
-  try {   // ✈️ v174 체험학습 1년 한도 (기관마다 · 비우면 한도 없음) — 수퍼관리자가 설정 탭에서
-    const t = await getDoc(doc(db,'attendConfig','tripLimit'));
-    TRIP_LIMIT = (t.exists() && t.data().v) ? t.data().v : {};
-  } catch(err){ TRIP_LIMIT = {}; }
+  /* ⚡ v233 세 문서를 함께 읽음 (예전: 하나씩 차례로 3번 왕복) — 못 읽은 것은 예전처럼 빈 값 */
+  const rd = id => getDoc(doc(db,'attendConfig',id)).catch(()=>null);
+  const [e, g, t] = await Promise.all([rd('editors'), rd('gradeAssign'), rd('tripLimit')]);
+  ATTEND_EDITORS = (e && e.exists() && Array.isArray(e.data().uids)) ? e.data().uids : [];
+  GRADE_ASSIGN = (g && g.exists() && g.data().v) ? g.data().v : {};
+  TRIP_LIMIT = (t && t.exists() && t.data().v) ? t.data().v : {};      // ✈️ v174 체험학습 1년 한도 (기관마다 · 비우면 한도 없음)
 }
 let TRIP_LIMIT = {};
 const isAttendEditor = () => CU && ATTEND_EDITORS.includes(CU.uid);
@@ -865,7 +859,8 @@ onAuthStateChanged(auth, async (user) => {
     let n = 0, ldDone = false; const tick = p => p.then(v=>{ n++; if(!ldDone && window.setLoadStep) window.setLoadStep(null, 30 + n*12); return v; });
     try {
       await Promise.all([
-        tick(loadAttendConfig().then(loadTypes)),
+        tick((() => { const ty = getDocs(collection(db,'attendTypes')); ty.catch(()=>{});      // ⚡ v233 출결 항목도 설정과 함께 읽기 시작 (예전: 설정 3번 왕복이 끝난 뒤에)
+          return loadAttendConfig().then(() => loadTypes(ty)); })()),
         tick(loadTerms()), tick(loadHolidays()), tick(loadClasses()), tick(loadStudents()),
         loadAttendPrefs(),   // 🧺 v174 내 기본 보기 · 형제 함께 (못 읽어도 기본값으로)
       ]).finally(()=>{ ldDone = true; });     // 하나가 막혀 먼저 끝나도, 늦게 도착한 것이 로딩 덮개를 다시 켜지 않게
@@ -917,8 +912,8 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ── 출결 항목 로드 (없으면 기본값 자동 생성) ──
-async function loadTypes(){
-  const snap = await getDocs(collection(db,'attendTypes'));
+async function loadTypes(pre){
+  const snap = (pre && await pre) || await getDocs(collection(db,'attendTypes'));      // ⚡ v233 pre = 미리 시작해 둔 읽기 (설정과 함께)
   TYPES = [];
   snap.forEach(d=>TYPES.push({id:d.id, ...d.data()}));
   // 최초 실행: 항목이 하나도 없으면 기본값 생성 (설정 권한자만)
@@ -1444,9 +1439,17 @@ async function loadMonthBody(keep){
   try{ localStorage.setItem('attend_mscope', monthClassId); }catch(e){}
   keep = !!keep && monthKey===monthClassId+'|'+monthYM;   // 🔁 학생·반만 바뀐 실시간 갱신 → 받은 출결 그대로 다시 그리기
   if(!keep){ body.style.pointerEvents = 'none'; body.style.opacity = '.55'; }   // 🧺 v174 새 달 · 범위를 받는 동안 옛 표를 누르지 못하게
-  if(!keep) await loadMonthLock(c);   // 🔒 이 달 잠금 여부
   const [y,m] = monthYM.split('-').map(Number);
   const daysInMonth = new Date(y, m, 0).getDate();
+  /* ⚡ v233 그 달 기록을 잠금 확인과 함께 읽기 시작 */
+  const mRecP = keep ? null : (sc.multi ? eqInDays(db,'studentAttendance','org', sc.org, `${y}-${pad(m)}-01`, `${y}-${pad(m)}-${pad(daysInMonth)}`)
+                                        : eqInDays(db,'studentAttendance','classId', monthClassId, `${y}-${pad(m)}-01`, `${y}-${pad(m)}-${pad(daysInMonth)}`));
+  if(mRecP) mRecP.catch(()=>{});
+  const mWant0 = monthClassId+'|'+monthYM;
+  if(!keep) await loadMonthLock(c);   // 🔒 이 달 잠금 여부
+  if(mWant0 !== monthClassId+'|'+monthYM){      // 잠금을 읽는 사이 달 · 범위가 바뀌었으면 — 새로 시작한 쪽에 맡김
+    if(!scopeOf(monthClassId)){ body.style.pointerEvents = ''; body.style.opacity = ''; }      // 범위가 비워진 경우에는 새로 시작하는 쪽이 없을 수 있어 흐림을 풂
+    return; }
   const mRows = scopeRows(sc);
   MONTH_SC = sc; MONTH_CLS = {}; mRows.forEach(r=>{ MONTH_CLS[r.s.id] = r.c; });
   const studs = mRows.map(r=>r.s);
@@ -1455,8 +1458,7 @@ async function loadMonthBody(keep){
   if(!keep){
     const want = monthClassId+'|'+monthYM;
     // 📉 v120 — 이 반 · 이 달만 (예전: 모든 학생의 모든 기록) · 🧺 v174 전체면 이 기관 · 이 달
-    const snap = sc.multi ? await eqInDays(db,'studentAttendance','org', sc.org, `${prefix}-01`, `${prefix}-${pad(daysInMonth)}`)
-                          : await eqInDays(db,'studentAttendance','classId', monthClassId, `${prefix}-01`, `${prefix}-${pad(daysInMonth)}`);
+    const snap = await mRecP;
     const md = {};   // 다 받은 뒤에 한 번에 바꾼다 (받는 동안 누른 칸이 옛 기록을 잃지 않게)
     snap.forEach(d=>{
       const r=d.data();
@@ -1880,6 +1882,10 @@ async function loadCheckBody(keep){
   try{ localStorage.setItem('attend_scope', checkClassId); }catch(e){}
   const want = checkClassId+'|'+checkDate;
   if(checkKey !== want) CK_OPEN.clear();      // 다른 반 · 다른 날 — 펼쳐 둔 줄은 접음
+  /* ⚡ v233 그 날 기록을 잠금 확인과 함께 읽기 시작 (예전: 잠금 → 기록 차례로 2번 왕복) */
+  const recP = keep ? null : (sc.multi ? eqInDays(db,'studentAttendance','org', sc.org, checkDate, checkDate)
+                                       : eqInDays(db,'studentAttendance','classId', sc.one.id, checkDate, checkDate));
+  if(recP) recP.catch(()=>{});      // 아래에서 기다리기 전에 돌아가도 «처리 안 한 오류»가 뜨지 않게
   if(!keep || DAY_LOCK_KEY !== `${sc.org}_${String(checkDate||'').slice(0,7)}`) await loadDayLock(sc.classes[0], checkDate);   // 🔒 이 날짜의 달이 잠겼나
   if(want !== checkClassId+'|'+checkDate) return;
   const allRows = scopeRows(sc);
@@ -1895,8 +1901,7 @@ async function loadCheckBody(keep){
     body.innerHTML = '<div class="acard"><p class="empty">불러오는 중...</p></div>';
     // 기존 기록 — 반 하나면 «이 반 · 이 날짜», 전체면 «이 기관 · 이 날짜»만 서버에 묻는다
     const inScope = new Map(allRows.map(r=>[r.s.id, r]));
-    const snap = sc.multi ? await eqInDays(db,'studentAttendance','org', sc.org, checkDate, checkDate)
-                          : await eqInDays(db,'studentAttendance','classId', sc.one.id, checkDate, checkDate);
+    const snap = await recP;
     if(want !== checkClassId+'|'+checkDate) return;   // 받는 사이 반·날짜를 바꿨으면 버린다
     const got = {};
     snap.forEach(d=>{

@@ -418,8 +418,11 @@ onAuthStateChanged(auth, async (user) => {
     
     
     window.showLoading && window.showLoading('학생 정보를 불러오는 중…');
-    await loadStudentEditors();
-    window.setLoadStep && window.setLoadStep('학생 명단 불러오는 중…', 35);
+    /* ⚡ v233 담당 · 학생 · 반 · 함께 보기 설정을 함께 읽기 시작 (예전: 하나씩 차례로 5번 왕복) */
+    window.setLoadStep && window.setLoadStep('학생 명단 · 반 편성을 함께 불러오는 중…', 35);
+    const clsP = loadClasses(); clsP.catch(()=>{});
+    const ovP = getDoc(doc(db,'systemConfig','orgView')).catch(()=>null);
+    await loadStudentEditors();      // 담당 명단이 먼저 — 학생 명단이 오면 바로 그리는 머리 단추(새 학생 …)가 담당 여부를 봄
     await loadStudents();
     // ⏱ 타임머신 — 학생 명부 전체를 묶음으로 보관·복원
     if(window.TM) window.TM.init({
@@ -440,12 +443,12 @@ onAuthStateChanged(auth, async (user) => {
       onRestored: async ()=>{ await loadStudents(); renderList(); }
     });
     window.setLoadStep && window.setLoadStep('반 편성 불러오는 중…', 75);
-    await loadClasses();
-    window.hideLoading && window.hideLoading();
+    await clsP;
     // 👥 함께 보기 설정을 미리 당겨온다 — «전체 기관» 노출 게이트
-    try{ const ov = await getDoc(doc(db,'systemConfig','orgView'));
-      if(ov.exists() && Array.isArray(ov.data().combined)) orgCore.applyLocalOrgView(ov.data().combined);
+    try{ const ov = await ovP;
+      if(ov && ov.exists() && Array.isArray(ov.data().combined)) orgCore.applyLocalOrgView(ov.data().combined);
     }catch(e){}
+    window.hideLoading && window.hideLoading();
     // 기관 선택 바 (전체 포함) — 모든 탭이 이 선택을 따름
     if(window.OrgBar){
       OrgBar.init({
@@ -474,12 +477,10 @@ let STAFF = [];     // 교직원 (담임 이름 조회용)
 let studentTab = 'all';
 
 async function loadClasses(){
-  try { await liveCol('classes', docs=>{ CLASSES = docs; }); }
-  catch(e){ CLASSES = []; }
-  try {
-    const st = await cachedCol(db, 'staff', { uid: CU && CU.uid, ms: 10 * 60000 }).then(s=>(window.hideTest?hideTest(s):s));
-    STAFF = []; st.forEach(d=>STAFF.push({uid:d.id, ...d.data()}));
-  } catch(e){ STAFF = []; }
+  await Promise.all([      // ⚡ v233 반 · 교직원을 함께
+    liveCol('classes', docs=>{ CLASSES = docs; }).catch(()=>{ CLASSES = []; }),
+    cachedCol(db, 'staff', { uid: CU && CU.uid, ms: 10 * 60000 }).then(s=>(window.hideTest?hideTest(s):s)).then(st=>{ STAFF = []; st.forEach(d=>STAFF.push({uid:d.id, ...d.data()})); }).catch(()=>{ STAFF = []; }),
+  ]);
 }
 // 학생이 속한 반 객체
 function studentClass(sid){ return CLASSES.find(c=>(c.students||[]).includes(sid)) || null; }

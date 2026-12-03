@@ -204,9 +204,7 @@ onAuthStateChanged(auth, async (user)=>{
     
     
     buildBoardTabs();
-    await loadCategories();
-    await loadStaff();
-    await loadPosts();
+    await Promise.all([loadCategories(), loadStaff(), loadPosts()]);      // ⚡ v233 서로 기다릴 필요가 없는 것은 함께 (예전: 차례로)
     await loadMyNotifs();   // 💬 (v-97) 나에게 온 새 댓글 알림 — 글 목록에 표시 · 지워진 글의 알림은 정리
     window.hideLoading && window.hideLoading();
     showBoard('all');
@@ -227,11 +225,9 @@ onAuthStateChanged(auth, async (user)=>{
 });
 
 async function loadCategories(){
-  try { const g = await getDoc(doc(db,'boardConfig','managers')); BOARD_MGRS = (g.exists() && Array.isArray(g.data().uids)) ? g.data().uids : []; } catch(e){ BOARD_MGRS = []; }
-  try {
-    const d = await getDoc(doc(db,'boardConfig','categories'));
-    CATEGORIES = d.exists() && Array.isArray(d.data().list) ? d.data().list : [];
-  } catch(e){ CATEGORIES = []; }
+  const [g, d] = await Promise.all([getDoc(doc(db,'boardConfig','managers')).catch(()=>null), getDoc(doc(db,'boardConfig','categories')).catch(()=>null)]);      // ⚡ v233 두 문서를 함께
+  BOARD_MGRS = (g && g.exists() && Array.isArray(g.data().uids)) ? g.data().uids : [];
+  CATEGORIES = d && d.exists() && Array.isArray(d.data().list) ? d.data().list : [];
 }
 
 let STAFF = [];  // 멘션용 교직원 목록

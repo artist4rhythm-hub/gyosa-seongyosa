@@ -260,7 +260,7 @@ async function loadAttendWidget(){
   /* 📉 v120 — 홈을 다시 그릴 때(같은 날 · 같은 기관) 이미 듣고 있으면 다시 구독하지 않고 받은 것으로 다시 칠한다
      (예전: 홈이 그려질 때마다 학생 명단 · 반 · 오늘 출결을 처음부터 다시 받음) */
   const attKey = orgs.join(',') + '|' + today;
-  if(_attUnsubs.length && window.__attKeyNow === attKey){   // 받는 대로 paintAttOrg 가 지금 화면의 칸(att-row-…)에 칠한다
+  if(_attUnsubs.length && window.__attKeyNow === attKey && !window.__attP){      // ⚡ v233 여는 중(__attP)에는 아래에서 기다림 — 반 구독을 먼저 열어 두므로   // 받는 대로 paintAttOrg 가 지금 화면의 칸(att-row-…)에 칠한다
     box.innerHTML = orgs.map(o=>`<div id="att-row-${o}"></div>`).join('');
     orgs.forEach(o=>{ try{ paintAttOrg(o); }catch(e){} });
     return;
@@ -281,6 +281,14 @@ async function loadAttendWidget(){
   if(!_attTick) _attTick = setInterval(()=>{ if($I('w-attend') && hwToday() !== _attDay) loadAttendWidget(); }, 60000);
   // 📅 오늘이 수업일인지 + 오늘 학사일정 (못 받아 오면 예전처럼 출결만 보여 준다)
   _attDayInfo = {}; _attEv = {}; _attMerge = null;
+  /* ⚡ v233 출결 항목 · 반 구독을 수업일 · 학사일정 확인과 함께 시작 (예전: 하나씩 차례로 — 3번 더 왕복) */
+  const tyP = _attTypes ? null : getDocs(collection(db,'attendTypes')); if(tyP) tyP.catch(()=>{});
+  let clsReady; const clsP = new Promise(r=>clsReady=r);
+  _attUnsubs.push(onSnapshot(collection(db,'classes'), s=>{
+    _attCls = s.docs.map(d=>({id:d.id, ...d.data()}));
+    orgs.forEach(o=>{ if(_attStuRaw[o]){ attBuildStu(o); attBuildFlags(o); paintAttOrg(o); } });
+    clsReady();
+  }, ()=>{ _attCls = _attCls || []; clsReady(); }));
   try {
     const SD = await loadSchoolDayData();
     orgs.forEach(o=>{
@@ -299,18 +307,13 @@ async function loadAttendWidget(){
   } catch(e){ _attEv = {}; }
   try {
     if(!_attTypes){
-      const ts = await getDocs(collection(db,'attendTypes'));
+      const ts = await (tyP || getDocs(collection(db,'attendTypes')));
       _attTypes = ts.docs.map(d=>({id:d.id, ...d.data()}));
     }
-  } catch(e){ box.innerHTML = `<div class="hw-dim">출결 정보를 불러오지 못했어요.</div>`; return; }
+  } catch(e){ _attUnsubs.forEach(u=>{ try{u();}catch(e2){} }); _attUnsubs = [];      // 미리 연 반 구독을 닫아, 다음에 홈을 열 때 처음부터 다시 받게
+    box.innerHTML = `<div class="hw-dim">출결 정보를 불러오지 못했어요.</div>`; return; }
   box.innerHTML = orgs.map(o=>`<div id="att-row-${o}"></div>`).join('');
   /* 🔁 반편성 · 학생(휴학) · 출결 모두 실시간 — 학생관리에서 휴학을 걸거나 담임이 체험학습을 표시하면 홈이 바로 바뀐다 */
-  let clsReady; const clsP = new Promise(r=>clsReady=r);
-  _attUnsubs.push(onSnapshot(collection(db,'classes'), s=>{
-    _attCls = s.docs.map(d=>({id:d.id, ...d.data()}));
-    orgs.forEach(o=>{ if(_attStuRaw[o]){ attBuildStu(o); attBuildFlags(o); paintAttOrg(o); } });
-    clsReady();
-  }, ()=>{ _attCls = _attCls || []; clsReady(); }));
   await clsP;
   orgs.forEach(o=>{
     /* 📉 v137 — 학생 명단(재적 · 휴학)은 같은 탭에서 10분 기억 (예전: 홈에 올 때마다 그 기관 학생 전체를 실시간으로 새로 받음)

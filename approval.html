@@ -219,13 +219,14 @@ onAuthStateChanged(auth, async (user) => {
     window.showLoading && window.showLoading('불러오는 중…');
     
     
-    try { const g = await getDoc(doc(db,'approvalConfig','managers')); APV_MGRS = (g.exists() && Array.isArray(g.data().uids)) ? g.data().uids : []; } catch(e){ APV_MGRS = []; }
+    /* ⚡ v233 서로 기다릴 필요가 없는 것은 한꺼번에 (예전: 담당 → 서명 → 명단 → 설정 4번 → 문서, 차례로 8번 왕복) */
+    await Promise.all([
+      getDoc(doc(db,'approvalConfig','managers')).then(g=>{ APV_MGRS = (g.exists() && Array.isArray(g.data().uids)) ? g.data().uids : []; }).catch(()=>{ APV_MGRS = []; }),
+      // ✍️ v137 — 내 서명은 «본인만 읽는 곳»(staffSign)에서 · 예전 칸에 있으면 그리로 옮김
+      loadMySign(db, CU.uid, snap.data()).then(ms=>{ CU.signature = ms.sig || ''; }).catch(()=>{}),
+      loadStaff(), loadConfig(), loadDocs(),
+    ]);
     if(canManagePos()) $I('tb-pos').style.display='';
-    // ✍️ v137 — 내 서명은 «본인만 읽는 곳»(staffSign)에서 · 예전 칸에 있으면 그리로 옮김
-    try { const ms = await loadMySign(db, CU.uid, snap.data()); CU.signature = ms.sig || ''; } catch(e){}
-    await loadStaff();
-    await loadConfig();
-    await loadDocs();
     window.hideLoading && window.hideLoading();
     showTab('todo');
   } catch(e){ $I('gate-msg').textContent='오류: '+e.message; $I('gate-btn').style.display='inline-block'; }
@@ -239,27 +240,14 @@ async function loadStaff(){
 }
 
 async function loadConfig(){
-  // 직책 목록
-  try {
-    const ps = await getDoc(doc(db,'approvalConfig','positions'));
-    POSITIONS = ps.exists() && ps.data().list ? ps.data().list : [...DEFAULT_POSITIONS];
-  } catch(e){ POSITIONS = [...DEFAULT_POSITIONS]; }
-  // 결재선
-  try {
-    const ls = await getDoc(doc(db,'approvalConfig','lines'));
-    APPROVAL_LINES = ls.exists() && ls.data().lines ? ls.data().lines : {...DEFAULT_LINES};
-  } catch(e){ APPROVAL_LINES = {...DEFAULT_LINES}; }
-  // 문서 종류 (기존: 이름만, 자유서식)
-  try {
-    const dt = await getDoc(doc(db,'approvalConfig','docTypes'));
-    DOC_TYPES = dt.exists() && dt.data().list ? dt.data().list : [...DEFAULT_DOC_TYPES];
-  } catch(e){ DOC_TYPES = [...DEFAULT_DOC_TYPES]; }
+  /* ⚡ v233 네 문서를 함께 읽음 (예전: 하나씩 차례로) — 못 읽은 것은 예전처럼 기본값 */
+  const rd = id => getDoc(doc(db,'approvalConfig',id)).catch(()=>null);
+  const [ps, ls, dt, ct] = await Promise.all([rd('positions'), rd('lines'), rd('docTypes'), rd('customTypes')]);
+  POSITIONS = ps && ps.exists() && ps.data().list ? ps.data().list : [...DEFAULT_POSITIONS];                     // 직책 목록
+  APPROVAL_LINES = ls && ls.exists() && ls.data().lines ? ls.data().lines : {...DEFAULT_LINES};                  // 결재선
+  DOC_TYPES = dt && dt.exists() && dt.data().list ? dt.data().list : [...DEFAULT_DOC_TYPES];                     // 문서 종류 (기존: 이름만, 자유서식)
   if(!DOC_TYPES.length) DOC_TYPES = [...DEFAULT_DOC_TYPES]; // 빈 배열이면 기본값 복구
-  // 커스텀 문서 종류 (새로 만든 것, 입력칸 필드 포함)
-  try {
-    const ct = await getDoc(doc(db,'approvalConfig','customTypes'));
-    CUSTOM_TYPES = ct.exists() && Array.isArray(ct.data().list) ? ct.data().list : [];
-  } catch(e){ CUSTOM_TYPES = []; }
+  CUSTOM_TYPES = ct && ct.exists() && Array.isArray(ct.data().list) ? ct.data().list : [];                       // 커스텀 문서 종류
 }
 
 // 🔒 v120 (보안 규칙 v28) — 결재 문서는 «기안자 + 결재선에 든 사람»만 읽는다.

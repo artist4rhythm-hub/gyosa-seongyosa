@@ -282,8 +282,8 @@ onAuthStateChanged(auth, async (user) => {
   renderShell('class', CU);
     window.showLoading && window.showLoading('불러오는 중…');
 
-    await loadClassEditors();
-    await loadDeptsCfg();
+    /* ⚡ v233 담당 · 부서 · 학생 · 교직원을 함께 읽기 시작 (예전: 하나씩 차례로) — 아래에서 한꺼번에 기다림 */
+    const bootP = Promise.all([loadClassEditors(), loadDeptsCfg(), loadStudents(), loadStaff()]); bootP.catch(()=>{});
     // ⏱ 타임머신 — 이번 학년도(내 기관) 반 편성 전체를 묶음으로 보관·복원
     if(window.TM) TM.init({
       page:'class', pageLabel:'반편성', db,
@@ -306,8 +306,7 @@ onAuthStateChanged(auth, async (user) => {
       onRestoredDocs: async (col, ids, prev)=>{ if(col==='classes'){ try{ const st = new Set(); (prev||[]).forEach(d=>(d.students||[]).forEach(x=>st.add(x))); const C2 = (await getDocs(collection(db,'classes'))); C2.forEach(x=>{ if(ids.includes(x.id)) (x.data().students||[]).forEach(y=>st.add(y)); }); if(st.size) gateRecalc([...st]); }catch(e){} } },
       onRestored: async ()=>{ await loadClasses(); renderClasses(); }
     });
-    await loadStudents();
-    await loadStaff();
+    await bootP;
     window.hideLoading && window.hideLoading();
     renderMain();
   } catch(e){ $I('gate-msg').textContent='오류: '+e.message; $I('gate-btn').style.display='inline-block'; }
