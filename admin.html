@@ -286,6 +286,27 @@ html .adm-toc .toc-s input, html[data-theme="dark"] .adm-toc .toc-s input{ backg
 .adm-head p{ margin:4px 0 0; font-size:13px; color:var(--ink-2,var(--ts)); }
 #slist .sitem[data-dw-row]{ flex-wrap:nowrap !important; align-items:center; background:var(--surface,var(--wh)); border:1px solid var(--line,var(--ivd)); border-radius:12px; }
 #slist .sitem[data-dw-row] > div:first-child{ min-width:0 !important; }
+/* v231 교직원 목록 — 칸 맞춤 (이름 · 아이디 · 기관·부서 · 권한 · 상태 · 최근 로그인) */
+#slist .s-main{ overflow:hidden; }
+#slist .s-main,#slist .s-head{ display:grid; grid-template-columns:104px 124px minmax(0,1fr) 96px 46px 112px; align-items:center; column-gap:12px; flex:1; min-width:0; }
+#slist .s-main > *{ min-width:0; }
+#slist .s-main .sname{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#slist .s-main .sid{ flex:none; font-size:12px; color:var(--tl); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#slist .s-main .s-org{ display:flex; align-items:center; gap:6px; font-size:12px; color:var(--ts); white-space:nowrap; }
+#slist .s-main .s-orgt{ min-width:0; overflow:hidden; text-overflow:ellipsis; }
+#slist .s-main .s-org .iconbtn{ flex:none; }
+#slist .s-main .rbadge{ justify-self:start; white-space:nowrap; }
+#slist .s-main .s-st{ display:flex; }
+#slist .s-main .s-ll{ font-size:11px; color:var(--tl); text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+#slist .s-head{ flex:none; box-sizing:border-box; font-size:11px; font-weight:700; color:var(--tl); }
+#slist .s-head span:last-child{ text-align:right; }
+#slist .s-grp{ display:flex; align-items:center; gap:8px; margin:10px 2px 0; font-size:12.5px; font-weight:800; color:var(--gd); }
+#slist .s-grp small{ font-weight:600; color:var(--tl); }
+  #slist.narrow .s-head{ display:none; }
+  #slist.narrow .s-main{ grid-template-columns:auto minmax(0,1fr) auto; grid-template-areas:"name id role" "org org st" "ll ll ll"; row-gap:3px; column-gap:8px; }
+  #slist.narrow .s-main .sname{ grid-area:name; } #slist.narrow .s-main .sid{ grid-area:id; } #slist.narrow .s-main .rbadge{ grid-area:role; justify-self:end; }
+  #slist.narrow .s-main .s-ll::before{ content:'최근 로그인 '; }
+  #slist.narrow .s-main .s-org{ grid-area:org; } #slist.narrow .s-main .s-st{ grid-area:st; justify-content:flex-end; } #slist.narrow .s-main .s-ll{ grid-area:ll; text-align:left; }
 #slist .sitem.dw-row-on{ border-color:#BFDCCF; border-radius:12px 12px 0 0; background:var(--sb-mint-2,var(--gp)); }
 html[data-theme="dark"] #slist .sitem.dw-row-on{ border-color:#2E5A48; }
 /* ═══ 🪪 v159 접근 권한 «사람 카드» · 옆 시트 ═══ */
@@ -1135,21 +1156,44 @@ async function loadStaff() {
     list.push(s);
   });
   STAFF_LIST = list;
-  el.innerHTML = list.length ? list.map(s => {
+  /* v231 정렬 — 기관별(기본) · 풀타임/협력별 · 가나다 · 최근 로그인. 퇴직은 늘 맨 아래 */
+  const sortBy = $I('sf-sort')?.value || 'org';
+  try{ localStorage.setItem('adm_staff_sort', sortBy); }catch(e){}
+  const MYO = CU.primaryOrg || CU.org || Object.keys(ORGS)[0]; const ORGK = [MYO].concat(Object.keys(ORGS).filter(o => o !== MYO)), RR = { super:0, org_admin:1, tab_admin:2, teacher:3, partner:4 };
+  const orgI = s => { const i = s.org ? ORGK.indexOf(s.org) : -1; return i < 0 ? 99 : i; };
+  const kindOf = s => s.role === 'partner' ? 2 : (RR[s.role] != null && RR[s.role] < 3) ? 0 : 1;
+  const KIND = ['관리자 · 부서장', '풀타임 교사', '협력교사'];
+  const nm = (a, b) => String(a.name||'').localeCompare(String(b.name||''), 'ko');
+  const quit = s => (s.acStatus || 'active') === 'quit' ? 1 : 0;
+  const rr = s => RR[s.role] == null ? 9 : RR[s.role];
+  const CMP = {
+    org:  (a, b) => orgI(a) - orgI(b) || String(a.org||'').localeCompare(String(b.org||'')) || rr(a) - rr(b) || nm(a, b),
+    kind: (a, b) => kindOf(a) - kindOf(b) || rr(a) - rr(b) || orgI(a) - orgI(b) || nm(a, b),
+    name: nm,
+    login:(a, b) => ((b.lastLogin?.seconds)||0) - ((a.lastLogin?.seconds)||0) || nm(a, b),
+  };
+  list.sort((a, b) => quit(a) - quit(b) || (CMP[sortBy] || CMP.org)(a, b));
+  const grpOf = s => quit(s) ? '퇴직' : sortBy === 'org' ? (ORGS[s.org] || s.org || '기관 없음') : sortBy === 'kind' ? KIND[kindOf(s)] : '';
+  const grpN = {}; list.forEach(s => { const g = grpOf(s); grpN[g] = (grpN[g] || 0) + 1; });
+  const cntEl = $I('sf-cnt'); if(cntEl) cntEl.textContent = list.length + '명';
+  let lastG = null;
+  const HEAD = '<div class="s-head"><span>이름</span><span>아이디</span><span>기관 · 부서</span><span>권한</span><span>상태</span><span>최근 로그인</span></div>';
+  el.innerHTML = list.length ? HEAD + list.map(s => {
+    const g = grpOf(s); const gh = (g && g !== lastG) ? `<div class="s-grp">${esc(g)} <small>${grpN[g]}명</small></div>` : ''; lastG = g;
     const ac = s.acStatus || 'active';
     const acBadge = ac==='leave' ? '<span class="rbadge" style="background:var(--warn-bg);color:var(--warn)">휴직</span>'
       : ac==='quit' ? '<span class="rbadge" style="background:var(--danger-bg);color:var(--danger)">퇴직</span>' : '';
     const ll = s.lastLogin?.seconds ? new Date(s.lastLogin.seconds*1000) : null;
     const llStr = ll ? `최근 로그인 ${ll.getFullYear()}.${pad(ll.getMonth()+1)}.${pad(ll.getDate())}` : '로그인 기록 없음';
-    return `
+    return gh + `
     <div class="sitem" style="flex-wrap:wrap;gap:8px;${ac!=='active'?'opacity:.6':''}">
-      <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:200px;flex-wrap:wrap">
-        <span class="sname">${s.name}</span>
-        <span class="sid" style="color:var(--tl);font-size:12px">${s.id}</span>
-        <span style="font-size:12px;color:var(--ts)">${s.role==='org_admin' ? (s.orgs&&s.orgs.length?s.orgs.map(o=>ORGS[o]||o).join(', '):ORGS[s.org]||s.org) : (ORGS[s.org]||s.org)+(s.dept!=='전체'?' · '+s.dept:'')}${(s.role!=='org_admin'&&s.role!=='super'&&s.orgs&&s.orgs.length>1)?` <span style="font-size:10.5px;font-weight:800;color:#1E4B74;background:#E5EDFC;border-radius:7px;padding:1px 7px">🔁 양기관</span>`:''}${(CU&&CU.role==='super'&&s.role!=='super'&&s.role!=='org_admin')?` <button class="iconbtn" style="font-size:11px;padding:1px 6px" title="접근 기관 — 겸직 선생님에게 두 기관 열람을 열어줘요" onclick="event.stopPropagation();editOrgsMini('${s.uid}')">🔁</button>`:''}</span>
+      <div class="s-main">
+        <span class="sname" title="${escA(s.name||'')}">${s.name}</span>
+        <span class="sid" title="${escA(s.id||'')}">${s.id || ''}</span>
+        <span class="s-org"><span class="s-orgt" title="${escA((ORGS[s.org]||s.org||'')+(s.dept&&s.dept!=='전체'?' · '+s.dept:''))}">${s.role==='org_admin' ? (s.orgs&&s.orgs.length?s.orgs.map(o=>ORGS[o]||o).join(', '):ORGS[s.org]||s.org) : (ORGS[s.org]||s.org)+(s.dept!=='전체'?' · '+s.dept:'')}</span>${(s.role!=='org_admin'&&s.role!=='super'&&s.orgs&&s.orgs.length>1)?` <span style="flex:none;font-size:10.5px;font-weight:800;color:#1E4B74;background:#E5EDFC;border-radius:7px;padding:1px 7px">🔁 양기관</span>`:''}${(CU&&CU.role==='super'&&s.role!=='super'&&s.role!=='org_admin')?` <button class="iconbtn" style="font-size:11px;padding:1px 6px" title="접근 기관 — 겸직 선생님에게 두 기관 열람을 열어줘요" onclick="event.stopPropagation();editOrgsMini('${s.uid}')">🔁</button>`:''}</span>
         <span class="rbadge ${s.role==='super'?'r-super':s.role==='org_admin'?'r-org':s.role==='tab_admin'?'r-tab':s.role==='partner'?'r-partner':'r-teacher'}">${ROLES[s.role]||s.role}</span>
-        ${acBadge}
-        <span style="font-size:11px;color:var(--tl)">${llStr}</span>
+        <span class="s-st">${acBadge}</span>
+        <span class="s-ll">${ll ? llStr.replace('최근 로그인 ','') : '기록 없음'}</span>
       </div>
       <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;max-width:100%">
         ${isOA?`<button class="bm" onclick="openEditStaff('${s.uid}','${s.name}','${s.org}','${s.dept}','${s.role}')">✏️ 수정</button>`:''}
@@ -1162,8 +1206,18 @@ async function loadStaff() {
     `<div style="background:#F7F3FE;border:1.5px solid #D6C2F7;border-radius:10px;padding:9px 12px;margin-bottom:8px;font-size:12.5px;color:#4C1D95">
       🔒 연합이 잠겨 있어 <b>다른 기관 교직원 ${window.__hiddenByUnion}명</b>은 이 목록에 보이지 않습니다 — 지운 게 아니에요. 오른쪽 위 🗝 열쇠로 열면 함께 보입니다.</div>`);
   staffRowDrawers(el);
+  staffHeadFit(el);
 }
 window.loadStaff = loadStaff;
+/* 머리 줄을 첫 줄의 칸 자리에 꼭 맞춤 (줄 끝 «관리» 단추 너비가 달라도 · 창 크기가 바뀌어도) */
+function staffHeadFit(el){
+  const fit = () => { el.classList.toggle('narrow', el.clientWidth < 780);      // 목록 칸 너비로 정함 (창 너비가 아니라 — 옆 메뉴 · 차례가 자리를 차지하므로)
+    const h = el.querySelector('.s-head'), m = el.querySelector('.sitem .s-main'); if(!h || !m) return;
+    const a = el.getBoundingClientRect(), b = m.getBoundingClientRect(); if(!b.width) return;
+    h.style.marginLeft = Math.round(b.left - a.left) + 'px'; h.style.width = Math.round(b.width) + 'px'; };
+  fit(); requestAnimationFrame(fit);
+  if(!el.__headRO && window.ResizeObserver){ el.__headRO = new ResizeObserver(() => fit()); el.__headRO.observe(el); }
+}
 
 /* 🗂 서랍 정리 (v118) — 줄마다 단추 5개 → «관리» 하나. 원래 단추는 숨겨 두고 그대로 눌러 준다 (하는 일 같음) */
 const STAFF_ACT = [
@@ -1177,10 +1231,10 @@ function staffRowDrawers(el){
     label: ['super','org_admin'].includes(CU?.role) ? '관리' : '자세히',
     id: r => (r.querySelector('button[onclick*="openEditStaff"]')?.getAttribute('onclick')||'').split("'")[1] || r.querySelector('.sname')?.textContent,
     info: r => { const box = r.children[0]; const sp = [...box.children];
-      const org = sp.find(x=>!x.classList.contains('sname') && !x.classList.contains('sid') && !x.classList.contains('rbadge') && !/로그인/.test(x.textContent));
+      const org = box.querySelector('.s-orgt') || box.querySelector('.s-org') || sp.find(x=>!x.classList.contains('sname') && !x.classList.contains('sid') && !x.classList.contains('rbadge') && !/로그인/.test(x.textContent));
       const role = box.querySelector('.rbadge:not([style])') || box.querySelector('.rbadge');
       const st = [...box.querySelectorAll('.rbadge[style]')].map(x=>x.textContent.trim()).join(' · ') || '근무 중';
-      const ll = sp.find(x=>/로그인/.test(x.textContent));
+      const ll = box.querySelector('.s-ll') || sp.find(x=>/로그인/.test(x.textContent));
       const id = box.querySelector('.sid');
       const noEmo = t => String(t||'').replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu,'').replace(/\s+/g,' ').trim();
       return [['기관 · 부서', esc(noEmo(org?.textContent))], ['권한', esc((role?.textContent||'').trim())], ['근무 상태', esc(st)],
@@ -4965,7 +5019,7 @@ function openMakeAccount(uid, name){
             <input id="mk-pw" type="text" value="교사선교사1!" style="${IN}"></div>
           <div class="fgrp"><label>권한</label>
             <select id="mk-role" style="${IN}">
-              <option value="partner" selected>협력교사 (출근부·경비·결재·증명서 제외)</option>
+              <option value="partner" selected>협력교사 (출근부 달력·통계 · 근무시간 · 전자결재 · 증명서 제외)</option>
               <option value="teacher">풀타임 교사 (전체 기능)</option>
             </select></div>
         </div>
@@ -5702,7 +5756,7 @@ function renderAdmSys(){
             ${isSU?'<option value="org_admin">기관관리자</option>':''}
             <option value="tab_admin">부서장</option>
             <option value="teacher" selected>풀타임 교사</option>
-            <option value="partner">협력교사 (출근부·경비·결재 제외)</option>
+            <option value="partner">협력교사 (출근부 달력·통계 · 근무시간 · 전자결재 · 증명서 제외)</option>
           </select>
         </div>
         <div class="fgrp" id="org-single"><label>기관</label>
@@ -5732,6 +5786,10 @@ function renderAdmSys(){
         <select id="sf-org" onchange="loadStaff()">
           ${orgOptionsHTML(true)}
         </select>
+        <select id="sf-sort" onchange="loadStaff()" title="목록을 어떤 순서로 볼지">
+          ${[['org','기관별'],['kind','풀타임 · 협력별'],['name','가나다 순'],['login','최근 로그인 순']].map(([v,l])=>`<option value="${v}"${(()=>{try{return localStorage.getItem('adm_staff_sort')===v}catch(e){return false}})()?' selected':''}>${l}</option>`).join('')}
+        </select>
+        <span id="sf-cnt" style="font-size:12px;color:var(--tl);margin-left:auto"></span>
       </div>
       <div id="slist" class="slist"></div>
     </div>
