@@ -1,3 +1,8 @@
+/* v2026.12.03-234 관제탑 접속 통계를 왼쪽 메뉴 맨 아래(글자 크기·내 정보 위)로 옮김(관제탑 주인에게만). 이 파일을 쓰는 화면은 window.HC_MENU=true 로 떠 있는 단추를 숨김(연결 코드 v5) */
+window.HC_MENU = true;
+(function(){ try { var st = document.createElement("style"); st.id = "hc-menu-css";
+  st.textContent = "html:not(.hc-owner) [data-hc-menu]{display:none!important}[data-hc-menu]{white-space:nowrap}@media print{[data-hc-menu]{display:none!important}}";
+  (document.head || document.documentElement).appendChild(st); } catch(_){} })();
 /* ── 🩺 v121 오류 알림판 — 화면을 열자마자 오류를 모아 둔다 (errlog.js 가 로그인한 뒤 수퍼관리자 알림판으로 올림) ── */
 (function(){
   if(window.__ERRQ) return;
@@ -503,6 +508,7 @@ function renderSidebar(){
         </button>
         <div id="sb-ver" class="sb-ver">${window.__APPVER ? '교사 선교사 v' + esc(window.__APPVER) : ''}</div>
       </div>
+      <a class="sb-i hc-sbstat" href="#" data-hc-menu><span class="material-symbols-rounded">bar_chart</span><span class="sb-l">접속 통계</span></a>
       <div class="sb-me">
         <div class="sb-av" style="overflow:hidden;display:flex;align-items:center;justify-content:center;padding:0">${window.staffAvatar ? staffAvatar(SB_USER, 30) : esc((SB_USER?.name||'?').slice(0,1))}</div>
         <div class="sb-mi">
