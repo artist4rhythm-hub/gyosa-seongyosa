@@ -8,7 +8,7 @@
    · 저장되는 새 자리는 nhpEntries 안쪽뿐 — 보안 규칙은 그대로 (v55)
    ═══════════════════════════════════════════════════════════ */
 import * as CLUBS from './nhp-clubs.js?v=207';
-import * as CAL from './nhp-acts-cal.js?v=211';
+import * as CAL from './nhp-acts-cal.js?v=237';
 let A = null, C = null, esc = null, FS = null;
 const bind = a => { A = a; C = a.C; esc = a.esc; FS = a.FS; };
 const pad2 = n => String(n).padStart(2, '0');
@@ -110,20 +110,20 @@ const deptsOf = t => (Array.isArray(t.depts) && t.depts.length ? t.depts : [{ id
 const secsSorted = () => (A.TERM.sections || []).slice().sort((x, y) => (x.gradeNo || 99) - (y.gradeNo || 99) || String(C.secLabel(x)).localeCompare(String(C.secLabel(y)), 'ko'));
 const actCell = secId => A.SUBS.find(s => s.kind === 'act' && s.secId === secId && !s.removed) || null;
 const sortActs = L => L.slice().sort((x, y) => String(x.from || '9999').localeCompare(String(y.from || '9999')) || (x.o || 0) - (y.o || 0));
-let M = null, SEL = '', DRAFT = null, DRAFT0 = null, DIRTY = false, OPENSEC = '', BUSY = false;
+let M = null, SEL = '', DRAFT = null, DRAFT0 = null, DIRTY = false, OPENSEC = '', BUSY = false, DOPEN = true;
 const HLP = { whenText, canLists, secsSorted, deptsOf, syncAct: (x, loud) => syncAct(x, loud) };      // 📅 nhp-acts-cal.js 에 빌려 주는 것
 
 export async function openActs(a, pick){
   bind(a);
   if(document.querySelector('.mm-ov [data-acts-box]')) return;
-  SEL = pick || ''; DRAFT = null; DIRTY = false; OPENSEC = '';
+  SEL = pick || ''; DRAFT = null; DIRTY = false; OPENSEC = ''; DOPEN = !(typeof window !== 'undefined' && window.innerWidth <= 900);      // 좁은 화면에서는 서랍을 접어 둠
   M = A.modal('🎉 특별활동 — ' + esc(C.termLabel(A.TERM)), '<div data-acts-box><div class="nh-desc">여는 중…</div></div>', '', 'wide xl');
   M.onClose = () => { M = null; if(A.afterActs) A.afterActs(); };
   const box = M.body.querySelector('[data-acts-box]');
   box.addEventListener('click', onClick); box.addEventListener('input', onInput); box.addEventListener('change', onInput);
   await A.reloadLists();
   loadAtt(A).then(() => { if(M) draw(); });
-  if(canLists(A)) CAL.loadEvents(A).then(() => { if(M && !DIRTY) draw(); });
+  if(canLists(A)) CAL.loadEvents(A).then(() => { if(!M) return; if(!DIRTY) draw(); else drawDrawer(); });      // 적는 중이면 서랍만 채움 (적던 글 · 커서는 그대로)
   draw();
 }
 const acts = () => sortActs((A.LISTS.activities || []).filter(x => x && x.id));
@@ -139,23 +139,49 @@ function pickDraft(){
 }
 const targetSecs = a => secsSorted().filter(s => !a.secs || !a.secs.length || a.secs.includes(s.id));
 
+/* 🗂 가져오기 서랍 — 학사일정(아직 안 담은 행사) · 지난 학기 · 새로 쓰기 */
+function drawerHTML(){
+  const ed = canLists(A);
+  let drawer = '';
+  if(ed){
+    const es = CAL.eventsState(A); const P = es === 'ok' ? (CAL.pendingEvents(A, HLP) || []) : [];
+    const easy = P.filter(e => !e.unsure && !e.vision);
+    const evH = es === 'err' ? '<div class="nh-warn" style="margin:0">학사일정을 읽지 못했어요 — 창을 다시 열어 보세요.</div>' : es !== 'ok' ? '<div class="nh-desc" style="margin:0">학사일정을 읽는 중…</div>'
+      : !P.length ? '<div class="nh-desc" style="margin:0">학사일정의 학생 행사를 모두 담았어요 👍</div>'
+      : P.map(e => `<div class="ac-ev${e.unsure || e.vision ? ' dim' : ''}"><span class="ac-evt"><b>${esc(e.t)}</b><small>${esc([e.when, e.vision ? '비전트립 칸에서 써요' : e.who].filter(Boolean).join(' · '))}</small></span>${e.unsure ? '<span class="ch warn" title="행사의 대상을 반으로 바꾸지 못했어요 — «＋ 새로 쓰기»로 직접 넣고 대상 반을 골라 주세요">대상 모름</span>' : `<button class="nh-btn xs${e.vision ? '' : ' g'}" data-acev="${esc(e.id)}"${e.vision ? ' title="비전트립은 보통 비전트립 칸에서 써요 — 특별활동 표에도 넣으려면 담으세요"' : ''}>${e.vision ? '그래도 담기' : '담기'}</button>`}</div>`).join('');
+    drawer = `<details class="ac-d"${DOPEN ? ' open' : ''}><summary class="ac-h" data-acdr>🗂 가져오기 서랍${es === 'ok' && P.length ? ` <span class="ac-n">${P.length}</span>` : ''}</summary>
+      <div class="ac-dsec"><div class="ac-dh">📅 학사일정 — 아직 안 담은 행사${es === 'ok' ? ' ' + P.length : ''}</div>
+        <div class="nh-desc" style="margin:0 0 6px">«담기»를 누르면 이름 · 날짜 · 대상 학년이 채워진 새 활동이 가운데 목록에 생겨요. 학사일정은 읽기만 해요.</div>
+        <div class="ac-evs">${evH}</div>
+        ${easy.length > 1 ? `<button class="nh-btn sm" style="width:100%;margin-top:6px" data-acevall>안 담은 ${easy.length}개 모두 담기</button>` : ''}
+        <button class="nh-btn sm ghost" style="width:100%;margin-top:6px" data-accal title="예배 · 기도회 · 시험까지 모두 보고, 이름으로 찾아 여러 개를 한 번에 골라요">📅 전체 보기 · 찾기 (예배 · 시험 포함)</button></div>
+      <div class="ac-dsec"><div class="ac-dh">다른 곳에서</div>
+        <button class="nh-btn sm" style="width:100%" data-acpast title="나학평에서 연 지난 학기의 활동 이름 · 활동 사항을 가져와요 (날짜 · 대상 반은 비움)">🕘 지난 학기에서 가져오기</button>
+        <button class="nh-btn sm g" style="width:100%;margin-top:6px" data-acnew>＋ 새로 쓰기</button>
+        <div class="nh-desc" style="margin:8px 0 0">이미 있는 활동을 베끼려면 가운데 목록의 «복사»를 누르세요.</div></div></details>`;
+  }
+  return drawer;
+}
+function drawDrawer(){ const n = M && M.body.querySelector('.ac-d'); if(n) n.outerHTML = drawerHTML(); }
 function draw(){
   if(!M) return;
   const box = M.body.querySelector('[data-acts-box]'); if(!box) return;
   pickDraft();
   const ed = canLists(A); const L = acts(); const x = DRAFT;
   const dis = ed ? '' : ' disabled';
-  const left = `<div class="ac-l"><div class="ac-h">활동 ${L.length} · 날짜 순</div>
-    ${L.map(a => `<button class="ac-it${a.id === SEL ? ' on' : ''}" data-acsel="${esc(a.id)}"><b>${esc(a.t || '(이름 없음)')}</b><small>${esc(a.d || whenText(a.from, a.to) || '날짜 없음')}${hasDates(a) ? '' : ' · 출석부와 못 맞춤'}${a.def === 'none' ? ' · 고른 학생만' : ''}${a.per ? ' · 학생마다 글' : ''}${a.src ? ' · 📅' : ''}${CAL.driftOf(a) ? ' · 학사일정과 달라짐' : ''}</small></button>`).join('')}
-    ${x && x._new ? `<button class="ac-it on"><b>${esc(x.t || '새 활동')}</b><small>아직 저장 전</small></button>` : ''}
-    ${ed ? `<div class="frow" style="padding:8px"><button class="nh-btn sm g" data-acnew>＋ 활동</button><button class="nh-btn sm" data-acpast>지난 학기에서</button></div>
-      <div class="frow" style="padding:0 8px 8px;gap:6px"><button class="nh-btn sm" style="flex:1" data-accal title="학사일정의 이 학기 학생 행사에서 골라 새 활동으로 더해요 (학사일정은 읽기만)">📅 학사일정에서</button><button class="nh-btn sm" style="flex:1" data-acsheet title="모든 활동의 이름 · 일시 · 활동 사항을 한 표에서 고쳐요">📋 한 표에서</button></div>
-      <div style="padding:0 8px 8px"><button class="nh-btn sm" style="width:100%" data-acclubs title="동아리 확정 명단을 읽어, 고칠 수 있는 모든 반의 특별활동 칸에 동아리 · 조이클래스 줄을 맞춰요 (담임이 고친 글 · 숨긴 줄은 그대로)">🎨 모든 반 동아리 줄 맞추기</button></div>` : ''}</div>`;
-  let mid = '<div class="ac-m"><div class="nh-empty">활동이 아직 없어요.</div></div>', right = '<div class="ac-r"></div>';
+  const band = `<div class="ac-band"><div class="ac-bt"><b>저장되는 곳</b> 이 학기 <b>공통 활동 목록</b>이에요 — 여기서 정리하면 대상 반 학생의 성적표 «특별활동» 표에 그대로 나가요. 날짜가 있으면 그날 수업에 모두 빠진 학생은 출석부를 보고 저절로 빠져요. <small>학생 참여 체크 · 학생마다 다른 글은 각 반의 특별활동 칸에 저장돼요.</small></div>
+    <span class="ch mint">활동 ${L.length}</span>${ed ? `<button class="nh-btn sm" data-acsheet title="모든 활동의 이름 · 일시 · 활동 사항을 한 표에서 고쳐요">📋 한 표에서 고치기</button><button class="nh-btn sm" data-acclubs title="동아리 확정 명단을 읽어, 고칠 수 있는 모든 반의 특별활동 칸에 동아리 · 조이클래스 줄을 맞춰요 (담임이 고친 글 · 숨긴 줄은 그대로)">🎨 모든 반 동아리 줄 맞추기</button>` : ''}</div>`;
+  const drawer = drawerHTML();
+  const meta = a => [a.d || whenText(a.from, a.to) || '날짜 없음', hasDates(a) ? '' : '출석부와 못 맞춤', a.def === 'none' ? '고른 학생만' : '', a.per ? '학생마다 글' : '', a.src ? '📅 학사일정에서' : '직접 넣음', CAL.driftOf(a) ? '학사일정과 달라짐' : ''].filter(Boolean).join(' · ');
+  const left = `<div class="ac-l"><div class="ac-h">이번 학기 활동 ${L.length} · 날짜 순</div>
+    ${L.map(a => `<div class="ac-row${a.id === SEL ? ' on' : ''}"><button class="ac-it" data-acsel="${esc(a.id)}"><b>${esc(a.t || '(이름 없음)')}</b><small>${esc(meta(a))}</small></button>${ed ? `<button class="nh-btn xs ac-cp" data-accopy="${esc(a.id)}" title="이 활동을 그대로 베껴 새 활동을 만들어요 — 학년마다 내용이 다를 때, 글과 대상 반만 고쳐 저장하세요">복사</button>` : ''}</div>`).join('')}
+    ${x && x._new ? `<div class="ac-row on"><button class="ac-it"><b>${esc(x.t || '새 활동')}</b><small>아직 저장 전 — 고쳐서 «저장»을 누르세요</small></button></div>` : ''}
+    ${!L.length && !(x && x._new) ? '<div class="nh-desc" style="padding:10px 12px;margin:0">아직 활동이 없어요 — 왼쪽 서랍에서 담거나 «＋ 새로 쓰기»를 누르세요.</div>' : ''}</div>`;
+  let mid = '<div class="ac-m"><div class="nh-empty">활동이 아직 없어요.</div></div>';
   if(x){
     const secs = secsSorted(); const allOn = !x.secs || !x.secs.length;
     const dOn = d => !allOn && secs.filter(s => Number(s.gradeNo) >= Number(d.from) && Number(s.gradeNo) <= Number(d.to)).every(s => x.secs.includes(s.id)) && secs.some(s => Number(s.gradeNo) >= Number(d.from) && Number(s.gradeNo) <= Number(d.to));
-    mid = `<div class="ac-m"><div class="frow" style="align-items:center"><span class="ch mint">① 한 사람이 한 번만</span><span class="nh-sp"></span><span class="nh-desc" style="margin:0" data-acstate>${DIRTY ? '고친 것이 있어요 — 저장을 누르세요' : (x._new ? '새 활동' : '저장됨')}</span></div>
+    mid = `<div class="ac-m"><div class="ac-eh"><b>✏️ 고치기 — ${esc(x.t || '새 활동')}</b></div>
       <div class="fl"><label>활동 이름</label><input class="nh-in" data-acf="t" value="${esc(x.t || '')}" placeholder="예: 가을 감사 캠프"${dis}></div>
       <div class="frow"><div class="fl"><label>시작 날짜 (출석부와 맞춰 봐요)</label><input type="date" class="nh-in" data-acf="from" value="${esc(x.from || '')}" min="${esc(A.TERM.start || '')}" max="${esc(A.TERM.end || '')}"${dis}></div>
         <div class="fl"><label>끝 날짜 (하루면 비워 두세요)</label><input type="date" class="nh-in" data-acf="to" value="${esc(x.to || '')}"${dis}></div></div>
@@ -165,10 +191,12 @@ function draw(){
       <div class="fl"><label>대상</label><div class="frow" style="gap:6px"><button class="nh-btn sm${allOn ? ' p' : ''}" data-actg="all"${dis}>전체</button>${deptsOf(A.TERM).map(d => `<button class="nh-btn sm${dOn(d) ? ' p' : ''}" data-actg="${esc(d.id)}"${dis}>${esc(d.name)} ${esc(d.from)}~${esc(d.to)}</button>`).join('')}</div>
         <div class="pk" style="margin-top:6px">${secs.map(s => `<label class="ck" style="margin-right:12px"><input type="checkbox" data-acsec="${esc(s.id)}"${!allOn && x.secs.includes(s.id) ? ' checked' : ''}${dis}>${esc(C.secLabel(s))}</label>`).join('')}</div></div>
       <div class="fl"><label>기본 참여</label><div class="frow" style="gap:6px"><button class="nh-btn sm${x.def !== 'none' ? ' p' : ''}" data-acdef="all"${dis}>모두 참여 (빠진 학생만 뺌)</button><button class="nh-btn sm${x.def === 'none' ? ' p' : ''}" data-acdef="none"${dis}>고른 학생만 (예: 강연회 발표자)</button></div></div>
-      ${ed ? `<div class="frow" style="margin-top:4px">${x._new ? '' : '<button class="nh-btn sm r" data-acdel>이 활동 지우기</button><button class="nh-btn sm" data-accopy title="이 활동을 그대로 베껴 새 활동을 만들어요 — 학년마다 내용이 조금씩 다를 때, 글과 대상 반만 고쳐 저장하세요">⧉ 복사해서 새 활동</button>'}<span class="nh-sp"></span><button class="nh-btn p" data-acsave>저장</button></div>` : '<div class="nh-desc">활동은 나학평 담당 · 목록 담당이 고쳐요.</div>'}</div>`;
-    right = `<div class="ac-r">${rightHTML(x)}</div>`;
+      <div class="ac-r">${rightHTML(x)}</div>
+      ${ed ? `<div class="ac-act">${x._new ? '' : '<button class="nh-btn sm r" data-acdel>이 활동 지우기</button><button class="nh-btn sm" data-accopy title="이 활동을 그대로 베껴 새 활동을 만들어요 — 학년마다 내용이 조금씩 다를 때, 글과 대상 반만 고쳐 저장하세요">⧉ 복사해서 새 활동</button>'}<span class="nh-sp"></span><span class="nh-desc" style="margin:0" data-acstate>${DIRTY ? '고친 것이 있어요 — 저장을 누르세요' : (x._new ? '새 활동' : '저장됨')}</span><button class="nh-btn p" data-acsave>저장</button></div>` : '<div class="nh-desc">활동은 나학평 담당 · 목록 담당이 고쳐요.</div>'}</div>`;
   }
-  box.innerHTML = `<div class="ac-wrap">${left}${mid}${right}</div>`;
+  const keepY = (box.querySelector('.ac-l') || {}).scrollTop || 0;
+  box.innerHTML = `${band}<div class="ac-wrap${ed ? ' ac3' : ' ac2'}">${drawer}${left}${mid}</div>`;
+  const nl = box.querySelector('.ac-l'); if(nl){ nl.scrollTop = keepY; const on = nl.querySelector('.ac-row.on'); if(on && on.scrollIntoView) try{ const r = on.getBoundingClientRect(), b = nl.getBoundingClientRect(); if(r.top < b.top || r.bottom > b.bottom) nl.scrollTop += (r.bottom > b.bottom ? r.bottom - b.bottom : r.top - b.top); }catch(e){} }      // 고른 줄이 목록 안에 보이게 (창 전체는 움직이지 않음)
   fillRight();
 }
 function rightHTML(x){
@@ -222,10 +250,12 @@ async function leaveOk(){
   return await A.confirm('저장하지 않은 것이 있어요', '고친 내용을 버리고 넘어갈까요?', '버리고 넘어가기', true);
 }
 async function onClick(e){
-  const t = e.target.closest('[data-acsel],[data-acnew],[data-acpast],[data-accal],[data-acsheet],[data-acclubs],[data-actg],[data-acdef],[data-acsave],[data-acdel],[data-accopy],[data-acsync],[data-acopen],[data-ackid],[data-go]');
+  const t = e.target.closest('[data-acsel],[data-acnew],[data-acpast],[data-accal],[data-acsheet],[data-acclubs],[data-actg],[data-acdef],[data-acsave],[data-acdel],[data-accopy],[data-acev],[data-acevall],[data-acdr],[data-acsync],[data-acopen],[data-ackid],[data-go]');
   if(t && t.dataset.go) e.preventDefault();
-  if(!t || !M || BUSY) return;
+  if(!t || !M) return;
   const d = t.dataset;
+  if('acdr' in d){ DOPEN = !(t.parentNode && t.parentNode.open); return; }      // 서랍 접기 · 펴기 (브라우저가 여닫음 — 다시 그릴 때를 위해 기억만)
+  if(BUSY) return;
   if(d.go){ if(!(await leaveOk())) return; const m = M; A.go(d.go); m.close(); return; }
   if(d.acsel){ if(d.acsel === SEL || !(await leaveOk())) return; SEL = d.acsel; DRAFT = null; OPENSEC = ''; draw(); return; }
   if('acnew' in d){ if(!(await leaveOk())) return; DRAFT = blank(); SEL = DRAFT.id; DIRTY = false; draw(); const i = M.body.querySelector('[data-acf="t"]'); if(i) i.focus(); return; }
@@ -241,7 +271,11 @@ async function onClick(e){
   if(d.acdef){ readForm(); DRAFT.def = d.acdef; DIRTY = true; draw(); return; }
   if('acsave' in d){ save(); return; }
   if('acdel' in d){ del(); return; }
-  if('accopy' in d){ if(!(await leaveOk())) return; copyAct(); return; }
+  if('accopy' in d){ if(!(await leaveOk())) return; copyAct(d.accopy || SEL); return; }
+  if(d.acev || 'acevall' in d){ if(!(await leaveOk())) return;
+    if('acevall' in d){ const P = (CAL.pendingEvents(A, HLP) || []).filter(e => !e.unsure && !e.vision);
+      if(!P.length || !(await A.confirm('안 담은 행사 모두 담기', `학사일정의 행사 <b>${P.length}개</b>를 새 활동으로 담아요. 대상 반 학생의 성적표 «특별활동» 표에 줄이 생겨요.<br><small>${P.slice(0, 8).map(e => esc(e.t)).join(' · ')}${P.length > 8 ? ' …' : ''}</small>`, '모두 담기'))) return; }
+    takeEvents(d.acev ? [d.acev] : null); return; }
   if('acsync' in d){ syncAll(true); return; }
   if(d.acopen){ OPENSEC = OPENSEC === d.acopen ? '' : d.acopen; fillRight(); return; }
   if(d.ackid){ toggleKid(d.sec, d.ackid); return; }
@@ -282,9 +316,23 @@ async function save(){
 }
 /* ⧉ v236 복사해서 새 활동 — 저장된 모습을 베껴 «아직 저장 전» 새 활동으로 (번호는 새로 · 학사일정 연결 · 학생 체크 · 담임 확인은 따라가지 않음)
    같은 행사라도 학년마다 내용이 다를 때: 복사 → 글 · 대상 반만 고쳐 저장 */
-function copyAct(){
+/* 🗂 v237 서랍의 «담기» — 학사일정 행사를 새 활동으로 (한 개 · 또는 안 담은 것 모두) */
+async function takeEvents(ids){
+  if(!canLists(A) || !M) return;
+  if(!ids) ids = (CAL.pendingEvents(A, HLP) || []).filter(e => !e.unsure && !e.vision).map(e => e.id);
+  if(!ids.length) return;
+  BUSY = true;
+  M.body.querySelectorAll('.ac-d,.ac-m').forEach(n => n.classList.add('busy'));      // 담는 동안은 잠금 — 그 사이 적은 글이 말없이 사라지지 않게
+  try{ const got = await CAL.importEvents(A, HLP, ids);
+    if(got == null) A.toast('학사일정을 다시 읽어야 해요 — 창을 닫았다 다시 열어 주세요.', 'err');
+    else { DRAFT = null; DIRTY = false; OPENSEC = ''; if(got.length) SEL = got[0];
+      A.toast(got.length ? `학사일정에서 ${got.length}개 담았어요 ✓ 활동 사항을 다듬어 주세요.` : '이미 들어 있어요.'); } }
+  catch(e){ A.toast('담지 못했어요 — ' + A.errText(e), 'err'); }
+  BUSY = false; if(M) draw();
+}
+function copyAct(id){
   if(!canLists(A)) return;
-  const it = acts().find(y => y.id === SEL); if(!it) return;
+  const it = acts().find(y => y.id === id); if(!it) return;
   const n = blank();
   n.t = String(it.t || '').trim() + ' (복사)'; n.d = (it.d && it.d !== whenText(it.from, it.to)) ? it.d : ''; n.c = it.c || ''; n.from = it.from || ''; n.to = it.to || '';
   n.secs = (it.secs || []).slice(); n.def = it.def === 'none' ? 'none' : 'all'; if(it.per) n.per = true;

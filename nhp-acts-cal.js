@@ -134,6 +134,34 @@ async function writeActs(mut){
 }
 
 /* ═══════════ 📅 학사일정에서 가져오기 ═══════════ */
+/* 고른 행사를 새 활동으로 더함 — 서버의 지금 목록 위에 · 그 사이 다른 분이 넣은 행사는 건너뜀 */
+async function addEvents(T, evIds){
+  await loadPast();
+  const ids = [];
+  await writeActs(arr => {
+    let k = 0; ids.length = 0;      // 트랜잭션이 다시 돌면 버려진 시도의 번호는 지움
+    evIds.map(id => T.by[id]).filter(Boolean).sort((x, y) => String(x.startDate).localeCompare(String(y.startDate))).forEach(e => {
+      if(dupOf(arr, e) || secsOf(e).unsure) return;
+      const [f, t] = rangeOf(e); const p = pastFor(e.title);
+      const it = { id: C.rid('l'), t: one(e.title), d: H.whenText(f, t), c: p ? p.c : '', from: f, to: t, secs: secsOf(e).ids, def: 'all', o: arr.length, src: e.id, srcSig: sigOf(e) };
+      arr.push(it); ids.push(it.id); k++; });
+    return k;
+  });
+  return ids;
+}
+/* 🗂 v237 가져오기 서랍 — 학사일정의 «행사 · 프로그램» 가운데 아직 안 담은 것 (읽기만 · 못 읽었으면 null) */
+const isVision = e => /비전\s*트립/.test(one(e.title));
+export function pendingEvents(a, h){
+  bind(a, h); const T = evInfo(); if(!T || !T.ok) return null;
+  return T.list.filter(e => groupOf(e) === 'main' && !haveOf(e)).map(e => { const s = secsOf(e); const [f, t] = rangeOf(e);
+    return { id: e.id, t: one(e.title), when: H.whenText(f, t) || (repeats(e) ? '되풀이 일정 — 날짜 없이' : ''), who: s.text, unsure: s.unsure, vision: isVision(e) }; });
+}
+export const eventsState = a => { bind(a); const T = evInfo(); return !T ? 'wait' : T.ok ? 'ok' : T.err ? 'err' : 'wait'; };
+export async function importEvents(a, h, evIds){
+  bind(a, h); const T = evInfo(); if(!T || !T.ok || !H.canLists(A)) return null;      // null = 학사일정을 못 읽음
+  const known = evIds.filter(id => T.by[id]); if(!known.length) return null;
+  return addEvents(T, known);
+}
 export async function openPicker(a, h, done){
   bind(a, h);
   if(!H.canLists(A) || document.querySelector('.mm-ov [data-cal-box]')) return;
@@ -159,7 +187,7 @@ export async function openPicker(a, h, done){
         <span class="cal-t"><b>${esc(one(e.title))}</b>${e.subtitle ? `<small>${esc(one(e.subtitle))}</small>` : ''}</span>
         <span class="cal-d">${esc(H.whenText(f, t) || (repeats(e) ? '되풀이 일정 — 날짜 없이' : ''))}</span>
         <span class="cal-g">${esc(s.text)}</span>
-        <span class="cal-s">${have ? '<span class="ch gray">이미 있음</span>' : s.unsure ? '<span class="ch warn" title="행사의 대상을 반으로 바꾸지 못했어요 — «＋ 활동»으로 직접 넣고 대상 반을 골라 주세요">대상을 알 수 없음</span>' : p ? `<span class="ch mint" title="${esc(p.from || '')} «${esc(p.t)}»의 글을 활동 사항에 불러와요">지난 글 있음</span>` : ''}</span></label>`; };
+        <span class="cal-s">${have ? '<span class="ch gray">이미 있음</span>' : s.unsure ? '<span class="ch warn" title="행사의 대상을 반으로 바꾸지 못했어요 — «＋ 새로 쓰기»로 직접 넣고 대상 반을 골라 주세요">대상을 알 수 없음</span>' : p ? `<span class="ch mint" title="${esc(p.from || '')} «${esc(p.t)}»의 글을 활동 사항에 불러와요">지난 글 있음</span>` : ''}</span></label>`; };
     box.innerHTML = `<div class="frow" style="gap:6px;align-items:center;margin-bottom:8px">
         ${GROUPS.map(([g, n]) => `<button class="nh-btn sm${grp === g ? ' p' : ''}" data-grp="${g}">${n} ${cnt(g)}</button>`).join('')}
         <span style="width:1px;height:18px;background:var(--line)"></span>
@@ -178,19 +206,9 @@ export async function openPicker(a, h, done){
   okb.onclick = async () => {
     if(okb.disabled || !pick.size) return; okb.disabled = true;
     try{
-      await loadPast();
-      const ids = [];
-      const n = await writeActs(arr => {
-        let k = 0;
-        [...pick].map(id => T.by[id]).filter(Boolean).sort((x, y) => String(x.startDate).localeCompare(String(y.startDate))).forEach(e => {
-          if(dupOf(arr, e) || secsOf(e).unsure) return;      // 그 사이 다른 분이 넣었으면 건너뜀
-          const [f, t] = rangeOf(e); const p = pastFor(e.title);
-          const it = { id: C.rid('l'), t: one(e.title), d: H.whenText(f, t), c: p ? p.c : '', from: f, to: t, secs: secsOf(e).ids, def: 'all', o: arr.length, src: e.id, srcSig: sigOf(e) };
-          arr.push(it); ids.push(it.id); k++; });
-        return k;
-      });
+      const ids = await addEvents(T, [...pick]); const n = ids.length;
       got = ids; m.close();
-      A.toast(n ? `학사일정에서 ${n}개 가져왔어요 ✓ «📋 한 표에서»로 활동 사항을 다듬어 주세요.` : '이미 모두 들어 있어요.');
+      A.toast(n ? `학사일정에서 ${n}개 가져왔어요 ✓ «📋 한 표에서 고치기»로 활동 사항을 다듬어 주세요.` : '이미 모두 들어 있어요.');
     }catch(e){ okb.disabled = false; A.toast('가져오지 못했어요 — ' + A.errText(e), 'err'); }
   };
 }
@@ -240,7 +258,7 @@ export async function openSheet(a, h, done){
             <td><div class="sh-g">${esc(secText(x))}</div><span class="ch ${x.src ? 'info' : 'gray'}">${x.src ? '학사일정' : '손으로 넣음'}</span>${x.def === 'none' ? ' <span class="ch warn">고른 학생만</span>' : ''}
               ${dr ? `<div class="sh-dr">학사일정이 달라졌어요 — <b>${esc(one(dr.title))}</b> ${esc(H.whenText(...rangeOf(dr)))}<br><button class="nh-btn xs" data-fit="${esc(id)}">학사일정대로 맞추기</button> <button class="nh-btn xs ghost" data-keep="${esc(id)}">그대로 두기</button></div>` : ''}
               <div class="sh-ch" data-shch>${ch.length ? '고침: ' + ch.map(f => FN[f]).join(' · ') : ''}</div></td></tr>`; }).join('')}
-        </tbody></table></div>` : '<div class="nh-empty">활동이 아직 없어요 — «📅 학사일정에서» 또는 «＋ 활동»으로 넣어 주세요.</div>'}
+        </tbody></table></div>` : '<div class="nh-empty">활동이 아직 없어요 — «🗂 가져오기 서랍»에서 담거나 «＋ 새로 쓰기»로 넣어 주세요.</div>'}
       <div class="nh-desc" style="margin-top:8px">출력에서는 «특별활동 | 일시 | 활동 사항» 표의 한 줄이 돼요. 대상 반 · 기본 참여는 활동을 하나씩 열어 고쳐요. 학생 체크(참여 · 빠짐)와 담임 확인은 그대로예요.</div>`;
     foot();
   };

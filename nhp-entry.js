@@ -14,7 +14,7 @@
    · v201 🎉 특별활동: 활동 날짜의 출결(결석 · 지각 · 조퇴 · 체험학습 · 휴학)을 학생 칸에 보여 줌 · 수업일 모두 빠진 학생은 출석부대로 자동으로 뺌 · «한 곳에서» 화면(nhp-acts.js)
    ═══════════════════════════════════════════════════════════ */
 import * as SETUP from './nhp-setup.js?v=234';
-import * as ACTS from './nhp-acts.js?v=236';
+import * as ACTS from './nhp-acts.js?v=237';
 import * as CLUBS from './nhp-clubs.js?v=207';
 
 let A = null, C = null, esc = null, FS = null;
@@ -1294,12 +1294,22 @@ function actHTML(){
   const pers = acts.filter(a => a.per);
   const perHTML = pers.length ? `<div class="st-card act-per"><div class="frow" style="align-items:center"><b style="font-size:14px">✏️ 학생마다 글을 적는 활동</b><span class="nh-desc" style="margin:0">학생별로 내용이 다른 활동이에요 (예: 발표 주제) — 비워 둔 학생은 공통 글이 나가요</span></div>
       ${pers.map(a => { const jn = SIDS.filter(sid => C.joined(a, row(sid))).length, n = amCnt(a); return `<div class="act-td${jn && n < jn ? ' chk' : ''}"><b>${esc(a.t)}</b><span class="act-ta"><small>${esc(a.d || ACTS.whenText(a.from, a.to) || '')}</small></span><span class="ch ${jn && n >= jn ? 'ok' : 'warn'}">입력 ${n} / ${jn}</span><span class="nh-sp"></span><button class="nh-btn xs p" data-acttx="${esc(a.id)}">${CAN.edit ? '학생별 글 적기' : '학생별 글 보기'}</button></div>`; }).join('')}</div>` : '';
-  return top + todoHTML + perHTML + `<div class="nh-desc">기본은 «모두 참여»예요 — <b>빠진 학생만 끄세요.</b> 활동 날짜에 정상 출석이 아닌 학생은 칸에 사유가 보이고, 수업일 모두 빠진 학생은 출석부대로 자동으로 빠져요. «고른 학생만» 활동(예: 강연회 발표)은 한 학생을 켜야 나와요.</div>
+  const amN = amIssues().names;
+  const amNH = amN.length ? `<div class="nh-warn" style="margin-bottom:10px">⚠ <b>다른 학생 이름이 들어간 학생별 글 ${amN.length}곳</b> — 옆 학생 글을 붙여 넣은 것은 아닌지 봐 주세요. (함께 한 친구 이름이면 그대로 두세요)<br>${amN.slice(0, 8).map(o => `${esc(A.stuName(o.sid))} <small>· ${esc(o.a.t)} — «${o.h.map(esc).join('» «')}»</small>`).join('<br>')}${amN.length > 8 ? `<br><small>외 ${amN.length - 8}</small>` : ''}</div>` : '';
+  return top + todoHTML + perHTML + amNH + `<div class="nh-desc">기본은 «모두 참여»예요 — <b>빠진 학생만 끄세요.</b> 활동 날짜에 정상 출석이 아닌 학생은 칸에 사유가 보이고, 수업일 모두 빠진 학생은 출석부대로 자동으로 빠져요. «고른 학생만» 활동(예: 강연회 발표)은 한 학생을 켜야 나와요.</div>
     <div class="nh-tw"><table class="nh-t"><thead><tr><th class="fc">활동</th>${SIDS.map(sid => `<th class="c sv" title="${esc(A.stuLabel(sid))}">${esc(shortName(sid))}</th>`).join('')}</tr></thead>
     <tbody>${body}</tbody></table></div>${noteHTML}${clubHTML()}`;
 }
 /* ✏️ v236 학생마다 다른 활동 사항 — rows.<학생>.am.<활동> · 비우면(또는 공통 글과 같으면) 공통 글 · 참여하지 않는 학생은 줄이 없으므로 칸도 없음
    한 창에서 반 전체를 적고 «저장» — 창을 연 뒤 «내가 바꾼 학생»만 씀 (그 사이 다른 분이 고친 학생을 옛 글로 덮지 않게) */
+/* 학생별 글 점검 — «학생마다 다르게» 활동에서 아직 안 적은 학생 수 · 다른 학생 이름이 들어간 글 (화면에서만) */
+function amIssues(){
+  const short = [], names = [];
+  C.actsFor(A.LISTS, SUB.secId).forEach(a => { const J = SIDS.filter(sid => C.joined(a, row(sid)));
+    if(a.per){ const n = J.filter(sid => C.actOwn(a, row(sid))).length; if(n < J.length) short.push({ a, n, of: J.length }); }
+    J.forEach(sid => { const h = otherNames(sid, C.actOwn(a, row(sid))); if(h.length) names.push({ a, sid, h }); }); });
+  return { short, names };
+}
 const amCnt = a => SIDS.filter(sid => C.joined(a, row(sid)) && C.actOwn(a, row(sid))).length;
 function actTexts(aid){
   const a = C.actsFor(A.LISTS, SUB.secId).find(y => y.id === aid); if(!a) return;
@@ -1999,7 +2009,9 @@ async function doAct(act){
     let actH = '';
     if(SUB.kind === 'act'){ const AL = C.actsFor(A.LISTS, SUB.secId); const ak = (ENT.meta || {}).ack || {}; const un = AL.filter(a2 => ACTS.ackOf(ak[a2.id], a2) !== 'ok');
       let nd = 0; if(ACTS.attReady()) AL.forEach(a2 => SIDS.forEach(sid => { const t2 = ACTS.attOf(a2, sid); const on2 = C.joined(a2, row(sid)); if(t2 && on2 && (t2.all || t2.part) && !(row(sid).mn || {})[a2.id]) nd++; }));
-      if(un.length || nd) actH = `<b style="color:#9A5B00">⚠ ${[nd ? `출결과 맞지 않는 학생 ${nd}건` : '', un.length ? `담임 확인 전인 활동 ${un.length}개 (${un.slice(0, 4).map(a2 => esc(a2.t)).join(', ')}${un.length > 4 ? ' …' : ''})` : ''].filter(Boolean).join(' · ')}</b><br><small style="color:var(--ink-2)">«✏️ 입력» 맨 위 «📋 확인할 학생»과 활동마다 «확인»을 봐 주세요. 그대로 보낼 수도 있어요.</small><br>`; }
+      const ai = amIssues(); const amH = [ai.short.length ? `학생별 글을 덜 적은 활동 ${ai.short.length}개 (${ai.short.slice(0, 3).map(o => `${esc(o.a.t)} ${o.n}/${o.of}`).join(', ')}${ai.short.length > 3 ? ' …' : ''}) — 안 적은 학생은 공통 글이 나가요` : '', ai.names.length ? `다른 학생 이름이 들어간 학생별 글 ${ai.names.length}곳` : ''].filter(Boolean);
+      if(amH.length) actH = `<b style="color:#9A5B00">⚠ ${amH.join(' · ')}</b><br>`;
+      if(un.length || nd) actH += `<b style="color:#9A5B00">⚠ ${[nd ? `출결과 맞지 않는 학생 ${nd}건` : '', un.length ? `담임 확인 전인 활동 ${un.length}개 (${un.slice(0, 4).map(a2 => esc(a2.t)).join(', ')}${un.length > 4 ? ' …' : ''})` : ''].filter(Boolean).join(' · ')}</b><br><small style="color:var(--ink-2)">«✏️ 입력» 맨 위 «📋 확인할 학생»과 활동마다 «확인»을 봐 주세요. 그대로 보낼 수도 있어요.</small><br>`; }
     const tip = (ck.miss.length || ck.names.length) ? '<small style="color:var(--ink-2)">«✏️ 입력 › 🔎 빈 곳 · 이름 점검»에서 바로 고치러 갈 수 있어요.</small><br>' : '';
     const ok = await A.confirm('📨 작성완료 · 검토로 보내기', `${missH}${nameH}${actH}${tip}보내면 <b>${esc(next || '')}</b> 단계로 넘어가고 입력이 잠겨요. (첫 단계 검토가 시작되기 전이면 «되찾기»로 다시 고칠 수 있어요)`, '보내기');
     if(!ok) return;
