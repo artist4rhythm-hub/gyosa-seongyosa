@@ -205,8 +205,12 @@ button.mx-n:hover{background:var(--sb-mint-2)}
 .tp{display:flex;flex-direction:column;gap:10px}
 .tp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tp-l{font-size:12.5px;font-weight:800;color:var(--ink-2);min-width:48px}.tp-m{display:flex;gap:6px;flex-wrap:wrap}.tp-d{font-size:12.5px;color:var(--ink-2)}
 .tp-m .mx-f{min-height:38px;padding:0 15px;font-size:13.5px}
-.tp-list{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto;padding-right:2px}
-.tp-g{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+/* 🧑‍🏫 v234 맡은 선생님 창 — 묶음이 납작하게 눌려 이름이 잘리던 것 고침: 묶음은 제 높이대로(flex:none), 창 본문 하나만 스크롤
+   · 찾기 줄은 위에, 고른 결과 띠는 아래에 붙어 있어 긴 명단을 내려도 늘 보임 */
+.tp-list{display:flex;flex-direction:column;gap:8px}
+.tp-g{border:1px solid var(--line);border-radius:12px;overflow:hidden;flex:none}
+.tp-find{position:sticky;top:-16px;z-index:3;background:var(--surface);padding:8px 0;margin:-8px 0}
+.tp-pre{position:sticky;bottom:-16px;z-index:3;box-shadow:0 -8px 14px -6px rgba(15,25,21,.18)}
 .tp-gh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 12px;background:var(--sb-mint-2,#F4F7F5)}.tp-gh label{display:flex;align-items:center;gap:8px;font-size:13.5px;cursor:pointer}.tp-gh small{font-size:12px;color:var(--ink-2)}
 .tp-gh input,.tp-p input{width:17px;height:17px;accent-color:var(--sb-green,#00704A);flex:none}
 .tp-ps{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:2px 10px;padding:7px 12px}
@@ -214,6 +218,8 @@ button.mx-n:hover{background:var(--sb-mint-2)}
 .tp-p i{font-style:normal;font-size:11px;font-weight:800;color:#5C4A12;background:#FBF3DC;border:1px solid #E6CF8C;border-radius:999px;padding:0 6px;margin-left:auto;white-space:nowrap}
 .tp-p.ed{cursor:default}.tp-p.ed .nh-sel{height:32px;margin-left:auto;max-width:110px}
 .tp-pre{background:#FBF3DC;border:1px solid #E6CF8C;border-radius:10px;padding:9px 12px;font-size:13px;color:#5C4A12;line-height:1.6}.tp-pre .bad{color:var(--danger,#B3261E)}
+@media(max-width:640px){.tp>.nh-desc{display:none}.tp-ps{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}.tp-p{min-height:40px}.tp-gh{padding:8px 10px}.tp-gh .nh-btn{min-height:36px}}
+.tp-p,.tp-gh{scroll-margin:64px 0 64px}      /* 탭으로 옮길 때 위 · 아래 붙은 띠 밑에 숨지 않게 */
 .nh-btn.tr-open{border-color:#C98A6E;color:#9A3412;background:#FFF8F4}.nh-btn.tr-open.on{background:#9A3412;color:#fff;border-color:#9A3412}.nh-btn.tr-open b{margin-left:2px}
 .mx-side.tr{border:2px solid #C98A6E}
 .tr-h{display:flex;align-items:center;gap:8px;font-size:14.5px;color:#9A3412;margin-bottom:8px}.tr-h small{color:var(--ink-2);font-size:12px}
@@ -905,9 +911,9 @@ import { getFirestore, initializeFirestore, doc, getDoc, getDocs, setDoc, addDoc
 import { cachedCol } from './listcache.js?v=137';
 import * as C from './nhp-core.js?v=230';
 import * as P from './nhp-print.js?v=230';
-import * as ENTRY from './nhp-entry.js?v=230';
+import * as ENTRY from './nhp-entry.js?v=234';
 import * as ACTS from './nhp-acts.js?v=212';
-import * as SETUP from './nhp-setup.js?v=222';
+import * as SETUP from './nhp-setup.js?v=234';
 import * as EDIT from './nhp-edition.js?v=212';
 import * as LIVE from './nhp-live.js?v=216';
 import { notifyStaff } from './push-client.js';
@@ -2024,15 +2030,19 @@ function boot(){
       window.hideLoading && hideLoading(); return;
     }
     try{
+      /* ⚡ v234 서로 기다릴 필요가 없는 것은 함께 읽기 시작 (예전: 담당 → 명단 → 학기 → 설정 → 양식, 차례로 5번 왕복) */
+      const termsP = A.loadTerms(); termsP.catch(()=>{});
+      const cfgP = getDoc(doc(db, 'nhpConfig', 'main')).catch(()=>null), formsP = getDoc(doc(db, 'nhpConfig', 'forms')).catch(()=>null);
+      const listsP = Promise.all([loadStaff(), loadStudents()]); listsP.catch(()=>{});
       let mgr = [];
       try{ const m = await getDoc(doc(db, 'config', 'nhpManagers')); mgr = m.exists() ? (m.data().uids || []) : []; }catch(e){}
       // 나학평 담당 — 보안 규칙 nhpMgr 와 같게: 수퍼 · 다니엘 접근 (기관관리자 또는 담당 명단) — 열어 준 다른 기관 선생님은 담당이 아님
       A.isMgr = A.CU.role === 'super' || (orgs.includes('daniel') && (A.CU.role === 'org_admin' || mgr.includes(A.CU.uid)));
-      await Promise.all([loadStaff(), loadStudents()]);
-      try{ await A.loadTerms(); }
+      await listsP;
+      try{ await termsP; }
       catch(e){ if(/permission/.test(e.code || '')) A.ruleMissing = true; else throw e; }
-      try{ const c = await getDoc(doc(db, 'nhpConfig', 'main')); A.CFG = c.exists() ? c.data() : {}; }catch(e){ A.CFG = {}; }
-      try{ const f = await getDoc(doc(db, 'nhpConfig', 'forms')); A.FORMS = f.exists() ? f.data() : { list: [] }; }catch(e){ A.FORMS = { list: [] }; }
+      { const c = await cfgP; A.CFG = c && c.exists() ? c.data() : {}; }
+      { const f = await formsP; A.FORMS = f && f.exists() ? f.data() : { list: [] }; }
       const saved = lsGet('nhp_term', '');
       const pick = A.TERMS.find(t => t.id === saved) || A.TERMS.find(t => t.src !== 'import' && t.status !== 'closed') || A.TERMS[0];
       if(pick) await A.useTerm(pick.id);

@@ -641,10 +641,10 @@ async function mxTeachers(sel){
   const ML = { add: ['＋ 넣기', '지금 맡은 선생님은 그대로 두고, 고른 분을 더해요'], del: ['－ 빼기', '고른 분만 빼요 — 다른 선생님은 그대로'], rep: ['⇄ 바꾸기', '고른 칸 모두 여기서 고른 분들로 통째로 바뀌어요'] };
   const m = A.modal(`${ok.length}칸 — 맡은 선생님`, `<div class="tp">
       <div class="tp-row"><span class="tp-l">무엇을</span><span data-modes class="tp-m"></span><span class="tp-d" data-md></span></div>
-      <div class="tp-row"><span class="tp-l">찾기</span><input class="nh-in" data-q placeholder="이름 찾기" aria-label="이름 찾기" style="flex:1;min-width:120px"><button class="nh-btn sm" data-ed></button></div>
+      <div class="tp-row tp-find"><span class="tp-l">찾기</span><input class="nh-in" data-q placeholder="이름 찾기" aria-label="이름 찾기" style="flex:1;min-width:120px"><button class="nh-btn sm" data-ed></button></div>
       <div class="nh-desc" style="margin:0">나학평을 열 수 있는 선생님만 나와요. 묶음은 그 부서 반의 담임 · 그 부서 칸을 맡은 선생님으로 저절로 나뉘고, «묶음 고치기»에서 옮길 수 있어요.</div>
       <div data-list class="tp-list"></div><div class="tp-pre" data-pre aria-live="polite"></div></div>`,
-    `<span class="nh-desc" data-n style="margin:0 auto 0 0"></span><button class="nh-btn" data-c>취소</button><button class="nh-btn p" data-ok></button>`, 'mid');
+    `<span class="nh-desc" data-n style="margin:0 auto 0 0"></span><button class="nh-btn" data-c>취소</button><button class="nh-btn p" data-ok></button>`, 'wide');
   const $ = k => m.box.querySelector(k);
   const vis = p => !q || p.name.includes(q);
   const pre = () => {

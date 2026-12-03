@@ -3531,6 +3531,9 @@ onAuthStateChanged(auth, async (user)=>{
   if(guard) guard.style.display='none';
   document.querySelector('.wrap')?.style.removeProperty('display');
 
+  /* ⚡ v234 열람 권한 · 저장된 시간표를 교직원 명단과 함께 읽기 시작 (예전: 명단 → 권한 → 시간표, 차례로) — 쓰는 순서는 그대로 */
+  const paP = getDoc(doc(db,'timetables','planAccess')); paP.catch(()=>{});
+  const tsP = getDoc(doc(db,'timetables','main')); tsP.catch(()=>{});
   // 전체 교직원 로드 (학년 편성에서 담당 선생님을 계정 목록에서 고르기 위함)
   try {
     const ssnap = await cachedCol(db, 'staff', { uid: CU && CU.uid, ms: 10 * 60000 }).then(s=>(window.hideTest?hideTest(s):s));
@@ -3543,7 +3546,7 @@ onAuthStateChanged(auth, async (user)=>{
   } catch(e){ window.ALL_STAFF = []; }
   // 학년별 편성 접근 권한 로드 (슈퍼가 지정한 uid 목록)
   try {
-    const pa = await getDoc(doc(db,'timetables','planAccess'));
+    const pa = await paP;
     const allowed = pa.exists() && Array.isArray(pa.data().uids) ? pa.data().uids : [];
     if(window.__setPlanAccess) window.__setPlanAccess(allowed, CU);
   } catch(e){ if(window.__setPlanAccess) window.__setPlanAccess([], CU); }
@@ -3557,7 +3560,7 @@ onAuthStateChanged(auth, async (user)=>{
   }
   // 클라우드에서 저장된 시간표 불러오기
   try {
-    const ts = await getDoc(doc(db,'timetables','main'));
+    const ts = await tsP;
     if(ts.exists() && Array.isArray(ts.data().list)){
       if(window.ttSetSaved) window.ttSetSaved(ts.data().list);
     }

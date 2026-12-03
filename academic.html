@@ -1672,11 +1672,12 @@ async function loadLedgerTerms(){
 
 async function loadYears(){
   ALL_YEARS = [];
+  const tP = loadLedgerTerms();      // ⚡ v234 학기 원장을 학년도 목록과 함께 읽음 (스스로 오류를 삼킴)
   try {
     const snap = await getDocs(collection(db,'academicYears'));
     ALL_YEARS = snap.docs.map(d=>({ id:d.id, ...d.data() }));
   } catch(e){}
-  await loadLedgerTerms();
+  await tP;
   applyYearScope();
 }
 
@@ -1805,6 +1806,7 @@ async function loadEvents(year, month, fresh){
   // 공유 링크(로그인 없음)에서는 서버에 다시 묻지 않는다
   if(typeof shareId !== 'undefined' && shareId) return;
   const y = Number(year);
+  const hP = loadLedgerHolidays(y); hP.catch(()=>{});      // ⚡ v234 쉬는 날을 행사와 함께 읽기 시작
   if(fresh) delete EV_YEAR_CACHE[y];
   if(!(y in EV_YEAR_CACHE)){
     try {
@@ -1816,7 +1818,7 @@ async function loadEvents(year, month, fresh){
   }
   ALL_EVENTS = EV_YEAR_CACHE[y] || [];
   if(!(y in EV_YEAR_CACHE)) { /* 실패는 캐시하지 않음 — 다음 시도에 재조회 */ }
-  await loadLedgerHolidays(y);
+  await hP;
   applyEventScope();
   watchEvents(y);          // 🔔 그 해를 실시간으로 지켜봅니다
 }
