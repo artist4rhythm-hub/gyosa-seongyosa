@@ -14,7 +14,7 @@
    · v201 🎉 특별활동: 활동 날짜의 출결(결석 · 지각 · 조퇴 · 체험학습 · 휴학)을 학생 칸에 보여 줌 · 수업일 모두 빠진 학생은 출석부대로 자동으로 뺌 · «한 곳에서» 화면(nhp-acts.js)
    ═══════════════════════════════════════════════════════════ */
 import * as SETUP from './nhp-setup.js?v=234';
-import * as ACTS from './nhp-acts.js?v=212';
+import * as ACTS from './nhp-acts.js?v=236';
 import * as CLUBS from './nhp-clubs.js?v=207';
 
 let A = null, C = null, esc = null, FS = null;
@@ -375,8 +375,8 @@ function tmDiff(was, now){
   new Set(Object.keys(a).concat(Object.keys(b))).forEach(k => { if(JSON.stringify(a[k]) !== JSON.stringify(b[k])) out.push({ k, was: a[k], now: b[k] }); });
   return out;
 }
-const actLabel = (sub, k) => { const h = String(k || '').split('.'); if(sub && sub.kind === 'act' && /^(cl|clx|clm)$/.test(h[0])) return h[0] === 'clx' ? '동아리 · 조이클래스 줄 숨김' : h[0] === 'clm' ? '동아리 · 조이클래스 줄 · 고친 글' : '동아리 · 조이클래스 줄'; if(sub && sub.kind === 'act' && /^(no|yes|au|mn)$/.test(h[0])){ const a = (A.LISTS.activities || []).find(x => x.id === h[1]); return (h[0] === 'au' ? '출석부로 자동 뺌 · ' : h[0] === 'mn' ? '손으로 바꿈 표시 · ' : '참여 · ') + ((a && a.t) || '활동'); } return null; };
-const tmLabel = k => { const h = String(k || '').split('.'); if(SUB && SUB.kind === 'act' && /^(cl|clx|clm)$/.test(h[0])) return h[0] === 'clx' ? '동아리 · 조이클래스 줄 숨김' : h[0] === 'clm' ? '동아리 · 조이클래스 줄 · 고친 글' : '동아리 · 조이클래스 줄'; if(SUB && SUB.kind === 'act' && /^(no|yes|au|mn)$/.test(h[0])){ const a = (A.LISTS.activities || []).find(x => x.id === h[1]); return (h[0] === 'au' ? '출석부로 자동 뺌 · ' : h[0] === 'mn' ? '손으로 바꿈 표시 · ' : '참여 · ') + ((a && a.t) || '활동'); } return C.leafLabel(SUB, k, (A.TERM.hr || {}).items); };
+const actLabel = (sub, k) => { const h = String(k || '').split('.'); if(sub && sub.kind === 'act' && /^(cl|clx|clm)$/.test(h[0])) return h[0] === 'clx' ? '동아리 · 조이클래스 줄 숨김' : h[0] === 'clm' ? '동아리 · 조이클래스 줄 · 고친 글' : '동아리 · 조이클래스 줄'; if(sub && sub.kind === 'act' && h[0] === 'am'){ const a = (A.LISTS.activities || []).find(x => x.id === h[1]); return '학생별 활동 사항 · ' + ((a && a.t) || '활동'); } if(sub && sub.kind === 'act' && /^(no|yes|au|mn)$/.test(h[0])){ const a = (A.LISTS.activities || []).find(x => x.id === h[1]); return (h[0] === 'au' ? '출석부로 자동 뺌 · ' : h[0] === 'mn' ? '손으로 바꿈 표시 · ' : '참여 · ') + ((a && a.t) || '활동'); } return null; };
+const tmLabel = k => { const h = String(k || '').split('.'); if(SUB && SUB.kind === 'act' && /^(cl|clx|clm)$/.test(h[0])) return h[0] === 'clx' ? '동아리 · 조이클래스 줄 숨김' : h[0] === 'clm' ? '동아리 · 조이클래스 줄 · 고친 글' : '동아리 · 조이클래스 줄'; if(SUB && SUB.kind === 'act' && h[0] === 'am'){ const a = (A.LISTS.activities || []).find(x => x.id === h[1]); return '학생별 활동 사항 · ' + ((a && a.t) || '활동'); } if(SUB && SUB.kind === 'act' && /^(no|yes|au|mn)$/.test(h[0])){ const a = (A.LISTS.activities || []).find(x => x.id === h[1]); return (h[0] === 'au' ? '출석부로 자동 뺌 · ' : h[0] === 'mn' ? '손으로 바꿈 표시 · ' : '참여 · ') + ((a && a.t) || '활동'); } return C.leafLabel(SUB, k, (A.TERM.hr || {}).items); };
 function tmVal(v){
   if(v === undefined || v === null || v === '') return '<i style="color:var(--ink-3)">(비어 있음)</i>';
   if(typeof v === 'object') return esc(JSON.stringify(v).slice(0, 120));
@@ -1277,7 +1277,7 @@ function actHTML(){
     const tag = t ? `<span class="act-att${t.all ? ' all' : ''}" title="${esc(A.stuName(sid) + ' — ' + t.text)}">${esc(t.short)}</span>` : '';
     return `<td class="c${t ? ' act-tc' : ''}"><input type="checkbox" style="width:18px;height:18px;accent-color:var(--sb-green)" data-act="${esc(sid)}" data-a="${esc(a.id)}"${on ? ' checked' : ''}${ro()}>${tag}${(r.au || {})[a.id] && !on ? '<small class="act-au" title="출석부대로 자동으로 뺀 학생">자동</small>' : ''}</td>`;
   };
-  const body = acts.map(a => `<tr><td class="fc" style="min-width:200px"><b>${esc(a.t)}</b> <small style="color:var(--ink-3)">${esc(a.d || ACTS.whenText(a.from, a.to) || '')}</small>${a.def === 'none' ? ' <span class="ch warn">고른 학생만</span>' : ''}${ACTS.hasDates(a) ? '' : ' <span class="ch gray" title="활동 목록에서 시작 날짜를 넣으면 그날 출결이 여기에 보여요">날짜 없음</span>'}${CAN.edit ? `<br><button class="nh-btn xs ghost" data-actall="${esc(a.id)}" data-on="1">모두 켜기</button><button class="nh-btn xs ghost" data-actall="${esc(a.id)}" data-on="0">모두 끄기</button><button class="nh-btn xs${ACTS.ackOf(ack[a.id], a) === 'ok' ? ' p' : ''}" data-actack="${esc(a.id)}" title="이 활동의 참여 학생을 확인했다는 표시 (담당자 화면에 보여요)">${ACTS.ackOf(ack[a.id], a) === 'ok' ? '✓ 확인함' : ACTS.ackOf(ack[a.id], a) === 'old' ? '다시 확인 (날짜가 바뀜)' : '확인'}</button>` : (ACTS.ackOf(ack[a.id], a) === 'ok' ? ' <span class="ch ok">확인함</span>' : ACTS.ackOf(ack[a.id], a) === 'old' ? ' <span class="ch warn">날짜 바뀌기 전 확인</span>' : '')}</td>
+  const body = acts.map(a => `<tr><td class="fc" style="min-width:200px"><b>${esc(a.t)}</b> <small style="color:var(--ink-3)">${esc(a.d || ACTS.whenText(a.from, a.to) || '')}</small>${a.def === 'none' ? ' <span class="ch warn">고른 학생만</span>' : ''}${a.per ? ' <span class="ch info" title="담당자가 «학생마다 다르게»로 정한 활동 — 학생별 글을 적어 주세요">학생마다 글</span>' : ''}${ACTS.hasDates(a) ? '' : ' <span class="ch gray" title="활동 목록에서 시작 날짜를 넣으면 그날 출결이 여기에 보여요">날짜 없음</span>'}<br><button class="nh-btn xs${a.per ? ' g' : ' ghost'}" data-acttx="${esc(a.id)}" title="이 활동의 «활동 사항»을 학생마다 다르게 적어요 — 비워 둔 학생은 공통 글이 나가요">✏️ 학생별 글${amCnt(a) ? ' ' + amCnt(a) : ''}</button>${CAN.edit ? `<button class="nh-btn xs ghost" data-actall="${esc(a.id)}" data-on="1">모두 켜기</button><button class="nh-btn xs ghost" data-actall="${esc(a.id)}" data-on="0">모두 끄기</button><button class="nh-btn xs${ACTS.ackOf(ack[a.id], a) === 'ok' ? ' p' : ''}" data-actack="${esc(a.id)}" title="이 활동의 참여 학생을 확인했다는 표시 (담당자 화면에 보여요)">${ACTS.ackOf(ack[a.id], a) === 'ok' ? '✓ 확인함' : ACTS.ackOf(ack[a.id], a) === 'old' ? '다시 확인 (날짜가 바뀜)' : '확인'}</button>` : (ACTS.ackOf(ack[a.id], a) === 'ok' ? ' <span class="ch ok">확인함</span>' : ACTS.ackOf(ack[a.id], a) === 'old' ? ' <span class="ch warn">날짜 바뀌기 전 확인</span>' : '')}</td>
       ${SIDS.map(sid => cell(a, sid)).join('')}</tr>`).join('');
   const noteHTML = notes.length ? `<div class="st-card" style="margin-top:10px"><div class="frow" style="align-items:center"><b style="font-size:14px">활동 날짜의 출결</b><span class="nh-desc" style="margin:0">출석부에서 읽어 왔어요 — 정상 출석이 아닌 학생만</span><span class="nh-sp"></span>${CAN.edit ? '<button class="nh-btn xs" data-ej="actsync" title="출석부를 다시 읽고, 수업일 모두 빠진 학생을 빼요 (손으로 바꾼 학생은 그대로)">출석부 다시 맞추기</button>' : ''}</div>
       ${acts.filter(a => notes.some(o => o.a === a)).map(a => `<div class="act-nl"><b>${esc(a.t)}</b> <small>${esc(a.d || ACTS.whenText(a.from, a.to))}</small>${notes.filter(o => o.a === a).map(o => `<div class="act-n${o.t.all && o.on ? ' bad' : o.t.part && o.on ? ' chk' : ''}"><b>${esc(A.stuName(o.sid))}</b> ${esc(o.t.text)} <span>— ${o.t.all ? (o.on ? '모두 빠졌는데 «참여»예요' : '참여에서 뺌') : o.t.part ? (o.on ? '며칠만 빠짐 · 참여로 둠 (확인해 주세요)' : '며칠만 빠짐 · 손으로 뺌') : (o.on ? '참여' : '손으로 뺌')}</span></div>`).join('')}</div>`).join('')}</div>`
@@ -1291,9 +1291,46 @@ function actHTML(){
         return `<div class="act-td ${st[0]}"><b>${esc(A.stuName(o.sid))}</b><span class="act-ta">${esc(o.a.t)} <small>${esc(o.a.d || ACTS.whenText(o.a.from, o.a.to))}</small></span><span class="act-tw">${esc(o.t.text)}</span><span class="ch ${st[0] === 'au' ? 'gray' : 'warn'}">${st[1]}</span>
           ${CAN.edit ? `<span class="nh-sp"></span>${o.on ? `<button class="nh-btn xs" data-actfix="${esc(o.sid)}" data-a="${esc(o.a.id)}" data-on="1" title="참여로 두고, 다시 묻지 않아요">참여로 두기</button><button class="nh-btn xs p" data-actfix="${esc(o.sid)}" data-a="${esc(o.a.id)}" data-on="0">빼기</button>` : `<button class="nh-btn xs" data-actfix="${esc(o.sid)}" data-a="${esc(o.a.id)}" data-on="1">참여로 넣기</button>`}` : ''}</div>`; }).join('')}
       <div class="nh-desc" style="margin:6px 0 0">여기서 정한 학생은 출석부를 다시 맞춰도 그대로 둬요.${unack ? ` 다 보셨으면 아래 표에서 활동마다 «확인»을 눌러 주세요 (확인 전 ${unack}).` : ''}</div></div>` : '';
-  return top + todoHTML + `<div class="nh-desc">기본은 «모두 참여»예요 — <b>빠진 학생만 끄세요.</b> 활동 날짜에 정상 출석이 아닌 학생은 칸에 사유가 보이고, 수업일 모두 빠진 학생은 출석부대로 자동으로 빠져요. «고른 학생만» 활동(예: 강연회 발표)은 한 학생을 켜야 나와요.</div>
+  const pers = acts.filter(a => a.per);
+  const perHTML = pers.length ? `<div class="st-card act-per"><div class="frow" style="align-items:center"><b style="font-size:14px">✏️ 학생마다 글을 적는 활동</b><span class="nh-desc" style="margin:0">학생별로 내용이 다른 활동이에요 (예: 발표 주제) — 비워 둔 학생은 공통 글이 나가요</span></div>
+      ${pers.map(a => { const jn = SIDS.filter(sid => C.joined(a, row(sid))).length, n = amCnt(a); return `<div class="act-td${jn && n < jn ? ' chk' : ''}"><b>${esc(a.t)}</b><span class="act-ta"><small>${esc(a.d || ACTS.whenText(a.from, a.to) || '')}</small></span><span class="ch ${jn && n >= jn ? 'ok' : 'warn'}">입력 ${n} / ${jn}</span><span class="nh-sp"></span><button class="nh-btn xs p" data-acttx="${esc(a.id)}">${CAN.edit ? '학생별 글 적기' : '학생별 글 보기'}</button></div>`; }).join('')}</div>` : '';
+  return top + todoHTML + perHTML + `<div class="nh-desc">기본은 «모두 참여»예요 — <b>빠진 학생만 끄세요.</b> 활동 날짜에 정상 출석이 아닌 학생은 칸에 사유가 보이고, 수업일 모두 빠진 학생은 출석부대로 자동으로 빠져요. «고른 학생만» 활동(예: 강연회 발표)은 한 학생을 켜야 나와요.</div>
     <div class="nh-tw"><table class="nh-t"><thead><tr><th class="fc">활동</th>${SIDS.map(sid => `<th class="c sv" title="${esc(A.stuLabel(sid))}">${esc(shortName(sid))}</th>`).join('')}</tr></thead>
     <tbody>${body}</tbody></table></div>${noteHTML}${clubHTML()}`;
+}
+/* ✏️ v236 학생마다 다른 활동 사항 — rows.<학생>.am.<활동> · 비우면(또는 공통 글과 같으면) 공통 글 · 참여하지 않는 학생은 줄이 없으므로 칸도 없음
+   한 창에서 반 전체를 적고 «저장» — 창을 연 뒤 «내가 바꾼 학생»만 씀 (그 사이 다른 분이 고친 학생을 옛 글로 덮지 않게) */
+const amCnt = a => SIDS.filter(sid => C.joined(a, row(sid)) && C.actOwn(a, row(sid))).length;
+function actTexts(aid){
+  const a = C.actsFor(A.LISTS, SUB.secId).find(y => y.id === aid); if(!a) return;
+  const can = CAN.edit; const base = {}; const cid = SUB.id;
+  const com = String(a.c || '');
+  const rowsH = SIDS.map(sid => { const on = C.joined(a, row(sid)); const own = C.actOwn(a, row(sid));
+    return `<div class="atx-row${on ? '' : ' off'}"><b class="atx-n" title="${esc(A.stuLabel(sid))}">${esc(A.stuName(sid))}</b>${on
+      ? `<textarea class="nh-ta atx-t" rows="2" data-atx="${esc(sid)}" aria-label="${esc(A.stuName(sid))} 활동 사항" placeholder="비어 있음 — 공통 글이 나가요"${can ? '' : ' disabled'}>${esc(own)}</textarea>`
+      : `<span class="atx-off">참여하지 않음 — 이 학생 출력에는 이 활동 줄이 없어요</span>`}</div>`; }).join('');
+  const m = A.modal(`${esc(a.t)} — 학생별 활동 사항`, `<div class="nh-desc">출력의 «활동 사항» 칸에 들어갈 글을 학생마다 적어요. <b>비워 둔 학생은 아래 공통 글</b>이 그대로 나가요.</div>
+    <div class="atx-com"><b>공통 글</b><div>${com.trim() ? esc(com) : '<i>(공통 글이 비어 있어요 — 적지 않은 학생은 빈칸으로 나가요)</i>'}</div></div>
+    <div class="atx-list">${rowsH}</div>`,
+    can ? '<span class="nh-desc" style="margin:0" data-atxn></span><span class="nh-sp"></span><button class="nh-btn" data-c>취소</button><button class="nh-btn p" data-ok>저장</button>' : '<span class="nh-sp"></span><button class="nh-btn" data-c>닫기</button>', 'wide');
+  const val = t => { const v = String(t.value || '').replace(/\s+$/, ''); return (!v.trim() || v === com.replace(/\s+$/, '')) ? '' : v; };
+  m.box.querySelectorAll('[data-atx]').forEach(t => { base[t.dataset.atx] = val(t); });      // 칸에 실제로 보이는 모습이 기준 — 손대지 않은 학생은 «바뀜»이 아님
+  const changed = () => Array.from(m.box.querySelectorAll('[data-atx]')).filter(t => val(t) !== base[t.dataset.atx]);
+  const paint = () => { const n = m.box.querySelector('[data-atxn]'); if(n){ const c = changed().length; n.textContent = c ? `바꾼 학생 ${c}명 — 저장을 누르세요` : ''; } };
+  m.box.addEventListener('input', paint);
+  const leave = async () => { if(can && changed().length && !(await A.confirm('저장하지 않은 글이 있어요', '적은 글을 버리고 닫을까요?', '버리고 닫기', true))) return; m.close(); };
+  m.guard = leave; m.box.querySelector('[data-c]').onclick = leave;
+  const ok = m.box.querySelector('[data-ok]');
+  if(ok) ok.onclick = () => { const ch = changed();
+    if(!ch.length) return m.close();
+    // 창을 연 그 칸이 아니거나(뒤로 가기 등) 그 사이 고칠 수 없게 됐으면 — 쓰지 않고, 적은 글은 창에 그대로 둠
+    if(!SUB || SUB.id !== cid || SUB.kind !== 'act') return A.toast('이 창을 연 칸이 지금 열려 있지 않아 저장하지 않았어요 — 적은 글을 복사해 두고, 그 반 칸에서 다시 열어 주세요.', 'err');
+    if(!CAN.edit) return A.toast('지금은 이 칸을 고칠 수 없어요 (작성 완료 · 검토 중) — 적은 글을 복사해 두세요.', 'err');
+    ch.forEach(t => put(`rows.${t.dataset.atx}.am.${a.id}`, val(t)));
+    m.close(); A.toast(`학생별 글 ${ch.length}명 저장 ✓`); drawBody(); };
+  const warn = e => { if(can && changed().length){ e.preventDefault(); e.returnValue = ''; } };      // 적는 중에 새로 고침 · 탭 닫기 → 브라우저가 한 번 물어봄
+  window.addEventListener('beforeunload', warn); m.onClose = () => window.removeEventListener('beforeunload', warn);
+  setTimeout(() => { const t = m.box.querySelector('[data-atx]'); if(t && can) t.focus(); }, 30);
 }
 /* ── 동아리 · 조이클래스 줄 (v207) — 동아리 확정 명단에서 저절로 · 특별활동 표 아래 줄로 출력 ── */
 let CLUB_AUTO = '', CLUB_KICK = '';
@@ -2031,6 +2068,7 @@ async function onClick(e){
   if(d.mks){ MK_SES = d.mks; drawBody(); return; }
   if(d.peall){ const v = await A.prompt('모두 같은 값', '모든 학생에게 넣을 결과', '', { ph: '예: 수료' }); if(v == null) return; SIDS.forEach(sid => put(`rows.${sid}.p.${d.peall}.${d.w}`, v.trim())); drawBody(); return; }
   if(d.cled){ clubEdit(d.cled, d.k); return; }
+  if(d.acttx){ actTexts(d.acttx); return; }
   if(d.clx){ if(!CAN.edit) return; put(`rows.${d.clx}.clx.${d.k}`, !((row(d.clx).clx || {})[d.k])); drawBody(); return; }
   if(d.actfix){ if(!CAN.edit) return; const a = C.actsFor(A.LISTS, SUB.secId).find(y => y.id === d.a); if(!a) return; const on = d.on === '1';
     if(C.joined(a, row(d.actfix)) !== on) setAct(d.actfix, a, on);

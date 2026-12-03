@@ -146,7 +146,7 @@ function draw(){
   const ed = canLists(A); const L = acts(); const x = DRAFT;
   const dis = ed ? '' : ' disabled';
   const left = `<div class="ac-l"><div class="ac-h">활동 ${L.length} · 날짜 순</div>
-    ${L.map(a => `<button class="ac-it${a.id === SEL ? ' on' : ''}" data-acsel="${esc(a.id)}"><b>${esc(a.t || '(이름 없음)')}</b><small>${esc(a.d || whenText(a.from, a.to) || '날짜 없음')}${hasDates(a) ? '' : ' · 출석부와 못 맞춤'}${a.def === 'none' ? ' · 고른 학생만' : ''}${a.src ? ' · 📅' : ''}${CAL.driftOf(a) ? ' · 학사일정과 달라짐' : ''}</small></button>`).join('')}
+    ${L.map(a => `<button class="ac-it${a.id === SEL ? ' on' : ''}" data-acsel="${esc(a.id)}"><b>${esc(a.t || '(이름 없음)')}</b><small>${esc(a.d || whenText(a.from, a.to) || '날짜 없음')}${hasDates(a) ? '' : ' · 출석부와 못 맞춤'}${a.def === 'none' ? ' · 고른 학생만' : ''}${a.per ? ' · 학생마다 글' : ''}${a.src ? ' · 📅' : ''}${CAL.driftOf(a) ? ' · 학사일정과 달라짐' : ''}</small></button>`).join('')}
     ${x && x._new ? `<button class="ac-it on"><b>${esc(x.t || '새 활동')}</b><small>아직 저장 전</small></button>` : ''}
     ${ed ? `<div class="frow" style="padding:8px"><button class="nh-btn sm g" data-acnew>＋ 활동</button><button class="nh-btn sm" data-acpast>지난 학기에서</button></div>
       <div class="frow" style="padding:0 8px 8px;gap:6px"><button class="nh-btn sm" style="flex:1" data-accal title="학사일정의 이 학기 학생 행사에서 골라 새 활동으로 더해요 (학사일정은 읽기만)">📅 학사일정에서</button><button class="nh-btn sm" style="flex:1" data-acsheet title="모든 활동의 이름 · 일시 · 활동 사항을 한 표에서 고쳐요">📋 한 표에서</button></div>
@@ -160,11 +160,12 @@ function draw(){
       <div class="frow"><div class="fl"><label>시작 날짜 (출석부와 맞춰 봐요)</label><input type="date" class="nh-in" data-acf="from" value="${esc(x.from || '')}" min="${esc(A.TERM.start || '')}" max="${esc(A.TERM.end || '')}"${dis}></div>
         <div class="fl"><label>끝 날짜 (하루면 비워 두세요)</label><input type="date" class="nh-in" data-acf="to" value="${esc(x.to || '')}"${dis}></div></div>
       <div class="fl"><label>출력에 보일 일시 (비우면 날짜대로)</label><input class="nh-in" data-acf="d" value="${esc(x.d || '')}" placeholder="${esc(whenText(x.from, x.to) || '예: 10월 21일 ~ 23일')}"${dis}></div>
-      <div class="fl"><label>활동 사항 (참여한 학생 출력에 같은 글)</label><textarea class="nh-ta" rows="6" data-acf="c"${dis}>${esc(x.c || '')}</textarea></div>
+      <div class="fl"><label>활동 사항 (참여한 학생 출력에 같은 글)</label><textarea class="nh-ta" rows="6" data-acf="c"${dis}>${esc(x.c || '')}</textarea>
+        <div><label class="ck ac-per${x.per ? ' on' : ''}"><input type="checkbox" data-acper${x.per ? ' checked' : ''}${dis}><span><b>학생마다 다르게</b> — 담임이 학생별로 글을 적어요 (예: 강연회 발표 주제). 글을 비워 둔 학생은 위 글이 나가요.</span></label></div></div>
       <div class="fl"><label>대상</label><div class="frow" style="gap:6px"><button class="nh-btn sm${allOn ? ' p' : ''}" data-actg="all"${dis}>전체</button>${deptsOf(A.TERM).map(d => `<button class="nh-btn sm${dOn(d) ? ' p' : ''}" data-actg="${esc(d.id)}"${dis}>${esc(d.name)} ${esc(d.from)}~${esc(d.to)}</button>`).join('')}</div>
         <div class="pk" style="margin-top:6px">${secs.map(s => `<label class="ck" style="margin-right:12px"><input type="checkbox" data-acsec="${esc(s.id)}"${!allOn && x.secs.includes(s.id) ? ' checked' : ''}${dis}>${esc(C.secLabel(s))}</label>`).join('')}</div></div>
       <div class="fl"><label>기본 참여</label><div class="frow" style="gap:6px"><button class="nh-btn sm${x.def !== 'none' ? ' p' : ''}" data-acdef="all"${dis}>모두 참여 (빠진 학생만 뺌)</button><button class="nh-btn sm${x.def === 'none' ? ' p' : ''}" data-acdef="none"${dis}>고른 학생만 (예: 강연회 발표자)</button></div></div>
-      ${ed ? `<div class="frow" style="margin-top:4px">${x._new ? '' : '<button class="nh-btn sm r" data-acdel>이 활동 지우기</button>'}<span class="nh-sp"></span><button class="nh-btn p" data-acsave>저장</button></div>` : '<div class="nh-desc">활동은 나학평 담당 · 목록 담당이 고쳐요.</div>'}</div>`;
+      ${ed ? `<div class="frow" style="margin-top:4px">${x._new ? '' : '<button class="nh-btn sm r" data-acdel>이 활동 지우기</button><button class="nh-btn sm" data-accopy title="이 활동을 그대로 베껴 새 활동을 만들어요 — 학년마다 내용이 조금씩 다를 때, 글과 대상 반만 고쳐 저장하세요">⧉ 복사해서 새 활동</button>'}<span class="nh-sp"></span><button class="nh-btn p" data-acsave>저장</button></div>` : '<div class="nh-desc">활동은 나학평 담당 · 목록 담당이 고쳐요.</div>'}</div>`;
     right = `<div class="ac-r">${rightHTML(x)}</div>`;
   }
   box.innerHTML = `<div class="ac-wrap">${left}${mid}${right}</div>`;
@@ -213,6 +214,7 @@ function onInput(e){
   const t = e.target; if(!DRAFT || !M) return;
   if(t.dataset.acf){ DRAFT[t.dataset.acf] = t.value; DIRTY = true; const s = M.body.querySelector('[data-acstate]'); if(s) s.textContent = '고친 것이 있어요 — 저장을 누르세요';
     if(t.dataset.acf === 'from' || t.dataset.acf === 'to'){ const d = M.body.querySelector('[data-acf="d"]'); if(d) d.placeholder = whenText(DRAFT.from, DRAFT.to) || ''; } return; }
+  if('acper' in t.dataset){ if(e.type !== 'change') return; readForm(); if(t.checked) DRAFT.per = true; else if(DRAFT0 && DRAFT0.id === DRAFT.id && DRAFT0.per != null) DRAFT.per = false; else delete DRAFT.per; DIRTY = true; draw(); return; }
   if(t.dataset.acsec && e.type === 'change'){ readForm(); const s = new Set(DRAFT.secs || []); if(t.checked) s.add(t.dataset.acsec); else s.delete(t.dataset.acsec); DRAFT.secs = [...s]; DIRTY = true; draw(); }
 }
 async function leaveOk(){
@@ -220,7 +222,7 @@ async function leaveOk(){
   return await A.confirm('저장하지 않은 것이 있어요', '고친 내용을 버리고 넘어갈까요?', '버리고 넘어가기', true);
 }
 async function onClick(e){
-  const t = e.target.closest('[data-acsel],[data-acnew],[data-acpast],[data-accal],[data-acsheet],[data-acclubs],[data-actg],[data-acdef],[data-acsave],[data-acdel],[data-acsync],[data-acopen],[data-ackid],[data-go]');
+  const t = e.target.closest('[data-acsel],[data-acnew],[data-acpast],[data-accal],[data-acsheet],[data-acclubs],[data-actg],[data-acdef],[data-acsave],[data-acdel],[data-accopy],[data-acsync],[data-acopen],[data-ackid],[data-go]');
   if(t && t.dataset.go) e.preventDefault();
   if(!t || !M || BUSY) return;
   const d = t.dataset;
@@ -239,6 +241,7 @@ async function onClick(e){
   if(d.acdef){ readForm(); DRAFT.def = d.acdef; DIRTY = true; draw(); return; }
   if('acsave' in d){ save(); return; }
   if('acdel' in d){ del(); return; }
+  if('accopy' in d){ if(!(await leaveOk())) return; copyAct(); return; }
   if('acsync' in d){ syncAll(true); return; }
   if(d.acopen){ OPENSEC = OPENSEC === d.acopen ? '' : d.acopen; fillRight(); return; }
   if(d.ackid){ toggleKid(d.sec, d.ackid); return; }
@@ -276,6 +279,19 @@ async function save(){
   }catch(e){ A.toast('저장하지 못했어요 — ' + A.errText(e), 'err'); BUSY = false; return; }
   BUSY = false; draw();
   if(attReady()) syncAll(false);
+}
+/* ⧉ v236 복사해서 새 활동 — 저장된 모습을 베껴 «아직 저장 전» 새 활동으로 (번호는 새로 · 학사일정 연결 · 학생 체크 · 담임 확인은 따라가지 않음)
+   같은 행사라도 학년마다 내용이 다를 때: 복사 → 글 · 대상 반만 고쳐 저장 */
+function copyAct(){
+  if(!canLists(A)) return;
+  const it = acts().find(y => y.id === SEL); if(!it) return;
+  const n = blank();
+  n.t = String(it.t || '').trim() + ' (복사)'; n.d = (it.d && it.d !== whenText(it.from, it.to)) ? it.d : ''; n.c = it.c || ''; n.from = it.from || ''; n.to = it.to || '';
+  n.secs = (it.secs || []).slice(); n.def = it.def === 'none' ? 'none' : 'all'; if(it.per) n.per = true;
+  DRAFT = n; SEL = n.id; DRAFT0 = JSON.parse(JSON.stringify(n)); DIRTY = true; OPENSEC = '';
+  draw();
+  const i = M.body.querySelector('[data-acf="t"]'); if(i){ i.focus(); try{ i.select(); }catch(e){} }
+  A.toast('복사했어요 — 이름 · 글 · 대상 반을 고친 뒤 «저장»을 누르세요.');
 }
 async function del(){
   const x = DRAFT; if(!x || x._new || !canLists(A)) return;

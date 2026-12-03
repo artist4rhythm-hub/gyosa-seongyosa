@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=230';
+import * as TH from './nhp-theme.js?v=236';
 export { TH };
 
 export const ORG = 'daniel';
@@ -716,6 +716,9 @@ export function clubLines(row){
     return l; })
     .sort((a, b) => ord[a.k] - ord[b.k] || a.t.localeCompare(b.t, 'ko') || a.key.localeCompare(b.key));
 }
+/* ✏️ v236 학생마다 다른 활동 사항 — 특별활동 칸 rows.<학생>.am.<활동> (담임이 적음) · 비었으면 활동의 공통 글 */
+export function actOwn(a, row){ const v = ((row || {}).am || {})[a.id]; return (typeof v === 'string' && v.trim() !== '') ? v : ''; }
+export function actText(a, row){ return actOwn(a, row) || a.c || ''; }
 export function joined(a, row){
   row = row || {};
   if(a.def === 'none') return !!(row.yes || {})[a.id];
@@ -816,7 +819,7 @@ export function blockFor(sub, ctx){
   }
   if(sub.kind === 'act'){
     const rows = actsFor(lists, sub.secId).filter(a => joined(a, row)).map(a => ({ id: `${bid}:a:${a.id}`, cells: [
-      C(`${bid}:a:${a.id}:t`, a.t, { al: 'c', kd: 'tx' }), C(`${bid}:a:${a.id}:d`, a.d || '', { al: 'c', kd: 'dt' }), C(`${bid}:a:${a.id}:c`, a.c || '', { kd: 'tx' })] }));
+      C(`${bid}:a:${a.id}:t`, a.t, { al: 'c', kd: 'tx' }), C(`${bid}:a:${a.id}:d`, a.d || '', { al: 'c', kd: 'dt' }), C(`${bid}:a:${a.id}:c`, actText(a, row), { kd: 'tx' })] }));
     clubLines(row).filter(l => !l.hid).forEach(l => rows.push({ id: `${bid}:c:${l.key}`, cells: [      // v207 동아리 · 조이클래스 — 지난 학기처럼 특별활동 표 아래 줄로
       C(`${bid}:c:${l.key}:t`, l.lab, { al: 'c', kd: 'tx' }), C(`${bid}:c:${l.key}:d`, l.d, { al: 'c', kd: 'dt' }), C(`${bid}:c:${l.key}:c`, l.text, { kd: 'tx' })] }));
     if(!rows.length) return null;
