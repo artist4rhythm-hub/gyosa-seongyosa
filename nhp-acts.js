@@ -8,7 +8,7 @@
    · 저장되는 새 자리는 nhpEntries 안쪽뿐 — 보안 규칙은 그대로 (v55)
    ═══════════════════════════════════════════════════════════ */
 import * as CLUBS from './nhp-clubs.js?v=207';
-import * as CAL from './nhp-acts-cal.js?v=237';
+import * as CAL from './nhp-acts-cal.js?v=238';
 let A = null, C = null, esc = null, FS = null;
 const bind = a => { A = a; C = a.C; esc = a.esc; FS = a.FS; };
 const pad2 = n => String(n).padStart(2, '0');
@@ -110,13 +110,13 @@ const deptsOf = t => (Array.isArray(t.depts) && t.depts.length ? t.depts : [{ id
 const secsSorted = () => (A.TERM.sections || []).slice().sort((x, y) => (x.gradeNo || 99) - (y.gradeNo || 99) || String(C.secLabel(x)).localeCompare(String(C.secLabel(y)), 'ko'));
 const actCell = secId => A.SUBS.find(s => s.kind === 'act' && s.secId === secId && !s.removed) || null;
 const sortActs = L => L.slice().sort((x, y) => String(x.from || '9999').localeCompare(String(y.from || '9999')) || (x.o || 0) - (y.o || 0));
-let M = null, SEL = '', DRAFT = null, DRAFT0 = null, DIRTY = false, OPENSEC = '', BUSY = false, DOPEN = true;
+let M = null, SEL = '', DRAFT = null, DRAFT0 = null, DIRTY = false, OPENSEC = '', BUSY = false, DOPEN = true, REF = false, REFQ = '';
 const HLP = { whenText, canLists, secsSorted, deptsOf, syncAct: (x, loud) => syncAct(x, loud) };      // 📅 nhp-acts-cal.js 에 빌려 주는 것
 
 export async function openActs(a, pick){
   bind(a);
   if(document.querySelector('.mm-ov [data-acts-box]')) return;
-  SEL = pick || ''; DRAFT = null; DIRTY = false; OPENSEC = ''; DOPEN = !(typeof window !== 'undefined' && window.innerWidth <= 900);      // 좁은 화면에서는 서랍을 접어 둠
+  SEL = pick || ''; DRAFT = null; DIRTY = false; OPENSEC = ''; REF = false; REFQ = ''; DOPEN = !(typeof window !== 'undefined' && window.innerWidth <= 900);      // 좁은 화면에서는 서랍을 접어 둠
   M = A.modal('🎉 특별활동 — ' + esc(C.termLabel(A.TERM)), '<div data-acts-box><div class="nh-desc">여는 중…</div></div>', '', 'wide xl');
   M.onClose = () => { M = null; if(A.afterActs) A.afterActs(); };
   const box = M.body.querySelector('[data-acts-box]');
@@ -139,6 +139,16 @@ function pickDraft(){
 }
 const targetSecs = a => secsSorted().filter(s => !a.secs || !a.secs.length || a.secs.includes(s.id));
 
+/* 📚 v238 지난 기록 참고 — 같은(비슷한) 이름의 지난 글 · 찾기 칸에 적으면 다른 활동의 글도. 고르면 «활동 사항» 칸에만 들어가고, «저장»을 눌러야 저장 */
+let REFS = [];
+function refList(title, q){
+  REFS = CAL.pastRefs(A, HLP, title, q);
+  if(!REFS.length) return `<div class="nh-desc" style="margin:0">${String(q || '').trim() ? '그 이름이 든 지난 활동이 없어요.' : '이 이름과 같거나 비슷한 지난 활동이 없어요 — 위 칸에 다른 이름(예: 체험, 캠프)을 적어 찾아보세요.'}</div>`;
+  return REFS.map((r, i) => `<div class="ac-rf"><div class="ac-rfh"><b>${esc(r.t)}</b><small>${esc(r.from || '')}${r.n ? ` · ${r.n}명에게 같은 글` : ''}</small><span class="nh-sp"></span><button class="nh-btn xs g" data-acrefuse="${i}">이 글로</button><button class="nh-btn xs" data-acrefadd="${i}" title="지금 글 뒤에 줄을 바꿔 붙여요">뒤에 붙이기</button></div><div class="ac-rfc">${esc(r.c)}</div></div>`).join('') + (REFS.more ? `<div class="nh-desc" style="margin:0">${REFS.more}개 더 있어요 — 이름을 더 적어 좁혀 보세요.</div>` : '');
+}
+function refHTML(title, q){
+  return `<div class="ac-rft"><b>📚 지난 기록</b><input class="nh-in" data-acrefq placeholder="다른 활동 이름으로 찾기 (예: 체험)" value="${esc(q || '')}" style="max-width:260px;height:32px"><span class="nh-sp"></span><small>옮겨 온 지난 나학평은 여러 학생에게 똑같이 쓰인 글만 보여요</small></div><div class="ac-rfl" data-acreflist>${refList(title, q)}</div>`;
+}
 /* 🗂 가져오기 서랍 — 학사일정(아직 안 담은 행사) · 지난 학기 · 새로 쓰기 */
 function drawerHTML(){
   const ed = canLists(A);
@@ -187,6 +197,7 @@ function draw(){
         <div class="fl"><label>끝 날짜 (하루면 비워 두세요)</label><input type="date" class="nh-in" data-acf="to" value="${esc(x.to || '')}"${dis}></div></div>
       <div class="fl"><label>출력에 보일 일시 (비우면 날짜대로)</label><input class="nh-in" data-acf="d" value="${esc(x.d || '')}" placeholder="${esc(whenText(x.from, x.to) || '예: 10월 21일 ~ 23일')}"${dis}></div>
       <div class="fl"><label>활동 사항 (참여한 학생 출력에 같은 글)</label><textarea class="nh-ta" rows="6" data-acf="c"${dis}>${esc(x.c || '')}</textarea>
+        ${ed ? `<div class="ac-refbar"><button class="nh-btn xs${REF ? ' p' : ''}" data-acref title="지난 나학평에서 이 활동(같거나 비슷한 이름)에 쓴 글을 보고, 골라서 쓰거나 참고해요">📚 지난 기록 참고${CAL.pastReady(A) ? ' ' + CAL.pastRefs(A, HLP, x.t).length : ''}</button></div>${REF ? `<div class="ac-ref" data-acrefbox>${refHTML(x.t, REFQ)}</div>` : ''}` : ''}
         <div><label class="ck ac-per${x.per ? ' on' : ''}"><input type="checkbox" data-acper${x.per ? ' checked' : ''}${dis}><span><b>학생마다 다르게</b> — 담임이 학생별로 글을 적어요 (예: 강연회 발표 주제). 글을 비워 둔 학생은 위 글이 나가요.</span></label></div></div>
       <div class="fl"><label>대상</label><div class="frow" style="gap:6px"><button class="nh-btn sm${allOn ? ' p' : ''}" data-actg="all"${dis}>전체</button>${deptsOf(A.TERM).map(d => `<button class="nh-btn sm${dOn(d) ? ' p' : ''}" data-actg="${esc(d.id)}"${dis}>${esc(d.name)} ${esc(d.from)}~${esc(d.to)}</button>`).join('')}</div>
         <div class="pk" style="margin-top:6px">${secs.map(s => `<label class="ck" style="margin-right:12px"><input type="checkbox" data-acsec="${esc(s.id)}"${!allOn && x.secs.includes(s.id) ? ' checked' : ''}${dis}>${esc(C.secLabel(s))}</label>`).join('')}</div></div>
@@ -242,6 +253,7 @@ function onInput(e){
   const t = e.target; if(!DRAFT || !M) return;
   if(t.dataset.acf){ DRAFT[t.dataset.acf] = t.value; DIRTY = true; const s = M.body.querySelector('[data-acstate]'); if(s) s.textContent = '고친 것이 있어요 — 저장을 누르세요';
     if(t.dataset.acf === 'from' || t.dataset.acf === 'to'){ const d = M.body.querySelector('[data-acf="d"]'); if(d) d.placeholder = whenText(DRAFT.from, DRAFT.to) || ''; } return; }
+  if('acrefq' in t.dataset){ if(e.type !== 'input') return; REFQ = t.value; const b = M.body.querySelector('[data-acreflist]'); if(b) b.innerHTML = refList((M.body.querySelector('[data-acf="t"]') || {}).value || '', t.value); return; }
   if('acper' in t.dataset){ if(e.type !== 'change') return; readForm(); if(t.checked) DRAFT.per = true; else if(DRAFT0 && DRAFT0.id === DRAFT.id && DRAFT0.per != null) DRAFT.per = false; else delete DRAFT.per; DIRTY = true; draw(); return; }
   if(t.dataset.acsec && e.type === 'change'){ readForm(); const s = new Set(DRAFT.secs || []); if(t.checked) s.add(t.dataset.acsec); else s.delete(t.dataset.acsec); DRAFT.secs = [...s]; DIRTY = true; draw(); }
 }
@@ -250,14 +262,14 @@ async function leaveOk(){
   return await A.confirm('저장하지 않은 것이 있어요', '고친 내용을 버리고 넘어갈까요?', '버리고 넘어가기', true);
 }
 async function onClick(e){
-  const t = e.target.closest('[data-acsel],[data-acnew],[data-acpast],[data-accal],[data-acsheet],[data-acclubs],[data-actg],[data-acdef],[data-acsave],[data-acdel],[data-accopy],[data-acev],[data-acevall],[data-acdr],[data-acsync],[data-acopen],[data-ackid],[data-go]');
+  const t = e.target.closest('[data-acsel],[data-acnew],[data-acpast],[data-accal],[data-acsheet],[data-acclubs],[data-actg],[data-acdef],[data-acsave],[data-acdel],[data-accopy],[data-acref],[data-acrefuse],[data-acrefadd],[data-acev],[data-acevall],[data-acdr],[data-acsync],[data-acopen],[data-ackid],[data-go]');
   if(t && t.dataset.go) e.preventDefault();
   if(!t || !M) return;
   const d = t.dataset;
   if('acdr' in d){ DOPEN = !(t.parentNode && t.parentNode.open); return; }      // 서랍 접기 · 펴기 (브라우저가 여닫음 — 다시 그릴 때를 위해 기억만)
   if(BUSY) return;
   if(d.go){ if(!(await leaveOk())) return; const m = M; A.go(d.go); m.close(); return; }
-  if(d.acsel){ if(d.acsel === SEL || !(await leaveOk())) return; SEL = d.acsel; DRAFT = null; OPENSEC = ''; draw(); return; }
+  if(d.acsel){ if(d.acsel === SEL || !(await leaveOk())) return; SEL = d.acsel; DRAFT = null; OPENSEC = ''; REFQ = ''; draw(); return; }
   if('acnew' in d){ if(!(await leaveOk())) return; DRAFT = blank(); SEL = DRAFT.id; DIRTY = false; draw(); const i = M.body.querySelector('[data-acf="t"]'); if(i) i.focus(); return; }
   if('acpast' in d){ if(!(await leaveOk())) return; fromPast(); return; }
   if('accal' in d){ if(!(await leaveOk())) return; DIRTY = false; DRAFT = null; draw(); CAL.openPicker(A, HLP, ids => { if(!M) return; DRAFT = null; if(ids && ids.length) SEL = ids[0]; OPENSEC = ''; draw(); }); return; }
@@ -271,6 +283,14 @@ async function onClick(e){
   if(d.acdef){ readForm(); DRAFT.def = d.acdef; DIRTY = true; draw(); return; }
   if('acsave' in d){ save(); return; }
   if('acdel' in d){ del(); return; }
+  if('acref' in d){ readForm(); if(REF){ REF = false; draw(); return; }
+    BUSY = true; t.textContent = '📚 지난 기록을 읽는 중…'; let ok = false; try{ ok = await CAL.loadPastRefs(A, HLP); }catch(e){} BUSY = false; if(!M) return;
+    if(!ok) A.toast('지난 기록을 읽지 못했어요 — 잠시 뒤 다시 눌러 주세요.', 'err'); else { REF = true; REFQ = ''; if(ok === 'part') A.toast('지난 기록 일부를 읽지 못했어요 — 보이는 것이 전부가 아닐 수 있어요. 닫았다 다시 누르면 다시 읽어요.'); } draw(); return; }
+  if(d.acrefuse || d.acrefadd){ if(!canLists(A) || !DRAFT) return; readForm();
+    const r = REFS[+(d.acrefuse || d.acrefadd)]; if(!r) return; const cur = String(DRAFT.c || '').replace(/\s+$/, '');
+    if(d.acrefuse && cur.trim() && cur !== r.c && !(await A.confirm('활동 사항을 이 글로 바꿀까요?', '지금 적혀 있는 활동 사항이 지난 글로 바뀌어요. («저장»을 눌러야 저장돼요)', '바꾸기'))) return;
+    const nx = d.acrefuse ? r.c : (cur ? cur + '\n' : '') + r.c; if(nx !== String(DRAFT.c || '')){ DRAFT.c = nx; DIRTY = true; } draw();
+    const ta = M.body.querySelector('[data-acf="c"]'); if(ta) ta.focus(); return; }
   if('accopy' in d){ if(!(await leaveOk())) return; copyAct(d.accopy || SEL); return; }
   if(d.acev || 'acevall' in d){ if(!(await leaveOk())) return;
     if('acevall' in d){ const P = (CAL.pendingEvents(A, HLP) || []).filter(e => !e.unsure && !e.vision);

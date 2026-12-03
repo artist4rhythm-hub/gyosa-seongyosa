@@ -72,33 +72,38 @@ function secsOf(e){
 /* ── 지난 글 — 같은 이름의 활동 사항 (나학평에서 연 지난 학기 목록 → 옮겨 온 지난 나학평 순) ── */
 let PAST = null;
 async function loadPast(){
-  if(PAST && PAST.term === A.TERM.id) return PAST.p || PAST;
-  const T = PAST = { ok: false, map: {}, term: A.TERM.id };
+  if(PAST && PAST.term === A.TERM.id && !PAST.stale) return PAST.p || PAST;      // stale = 지난번에 일부를 못 읽음 → 다시 읽음
+  const T = PAST = { ok: false, map: Object.create(null), refs: Object.create(null), term: A.TERM.id, fails: 0 };
+  // 📚 v238 참고 목록 — 이름마다 지난 글 여러 개 (학기 · 몇 명에게 쓰였는지). 저절로 채우는 글(map)과는 따로
+  const ref = (t, c, from, n) => { const k = key(t); c = String(c || '').replace(/\u2028/g, '\n').replace(/\s+$/, ''); if(!k || !c.trim()) return; const L = (T.refs[k] = T.refs[k] || { t: one(t), list: [] }).list; if(!L.some(o => o.c === c)) L.push({ c, from, n: n || 0 }); };
   const put = (t, c, from) => { const k = key(t); c = String(c || '').replace(/\u2028/g, '\n').replace(/\s+$/, ''); if(!k || !c.trim()) return; (T.map[k] = T.map[k] || { t: one(t), n: {}, from }); T.map[k].n[c] = (T.map[k].n[c] || 0) + 1; };
   T.p = (async () => {
     try{
       const terms = (A.TERMS || []).filter(t => t.id !== A.TERM.id).sort((x, y) => String(y.start || y.id).localeCompare(String(x.start || x.id)));
       for(const t of terms.filter(t => t.src !== 'import').slice(0, 4)){
-        try{ const l = await FS.getDoc(FS.doc(A.db, 'nhpLists', t.id)); ((l.exists() && l.data().activities) || []).forEach(a => { if(a && !T.map[key(a.t)]) put(a.t, a.c, C.termLabel(t)); }); }catch(e){}
+        try{ const l = await FS.getDoc(FS.doc(A.db, 'nhpLists', t.id)); ((l.exists() && l.data().activities) || []).forEach(a => { if(!a) return; ref(a.t, a.c, C.termLabel(t), 0); if(!T.map[key(a.t)]) put(a.t, a.c, C.termLabel(t)); }); }catch(e){ T.fails++; }
       }
       for(const t of terms.filter(t => t.src === 'import').slice(0, 3)){      // 옮겨 온 지난 나학평 — 학기마다 몇 명만 읽어 가장 많이 쓰인 글
         try{
           const q = await FS.getDocs(FS.query(FS.collection(A.db, 'nhpReports'), FS.where('termId', '==', t.id), FS.limit(24)));
-          const seen = {}, tmp = {};
-          q.forEach(d => { const doc = (d.data() || {}).doc || {};
+          const tmp = {}; const had = Object.assign({}, T.map);      // 더 새 학기에 이미 있는 이름 — 저절로 채우는 글은 새 학기 것이 이김 (참고 목록에는 모두)
+          const who = {};      // 글마다 «어느 학생들» — 같은 학생의 문서가 둘이거나 한 문서에 같은 줄이 둘이어도 한 명으로
+          q.forEach(d => { const x = d.data() || {}; if(x.superseded) return; const doc = x.doc || {}; const stu = String(x.stuNo || x.sid || d.id);
             (doc.blocks || []).filter(b => b && b.k === 'act').forEach(b => (b.tables || []).forEach(tb => (tb.rows || []).forEach(r => {
               const cs = (r && r.cells) || []; if(r.hd || cs.length < 3) return;
               const nm = one(cs[0].x); if(!nm || nm === '특별활동' || /동아리|조이\s*클래스/.test(nm)) return;
-              const k = key(nm); if(T.map[k] && !seen[k]) return;      // 더 새 학기에 이미 있는 이름
-              seen[k] = 1; const c = String(cs[cs.length - 1].x || '').replace(/\u2028/g, '\n').replace(/\s+$/, ''); if(!c.trim()) return;
+              const k = key(nm); const c = String(cs[cs.length - 1].x || '').replace(/\u2028/g, '\n').replace(/\s+$/, ''); if(!c.trim()) return;
+              const wk = k + '\u0001' + c; if((who[wk] = who[wk] || new Set()).has(stu)) return; who[wk].add(stu);
               (tmp[k] = tmp[k] || { nm, n: {} }).n[c] = (tmp[k].n[c] || 0) + 1; }))); });
           // 여러 학생에게 똑같이 쓰인 글만 (2명 이상) — 한 학생만의 글 · 학생 이름이 든 글이 모두의 글로 들어가지 않게
-          Object.keys(tmp).forEach(k => { const best = Object.keys(tmp[k].n).sort((x, y) => tmp[k].n[y] - tmp[k].n[x])[0]; if(tmp[k].n[best] >= 2) put(tmp[k].nm, best, C.termLabel(t)); });
-        }catch(e){}
+          Object.keys(tmp).forEach(k => { const ord = Object.keys(tmp[k].n).sort((x, y) => tmp[k].n[y] - tmp[k].n[x]); const best = ord[0];
+            ord.filter((c, i) => tmp[k].n[c] >= (i ? 3 : 2)).slice(0, 4).forEach(c => ref(tmp[k].nm, c, C.termLabel(t), tmp[k].n[c]));      // 가장 많이 쓰인 글은 2명부터 · 그 밖의 글은 3명부터 (짝 · 조별 글이 덜 섞이게)
+            if(!had[k] && tmp[k].n[best] >= 2) put(tmp[k].nm, best, C.termLabel(t)); });
+        }catch(e){ T.fails++; }
       }
       Object.values(T.map).forEach(o => { o.c = Object.keys(o.n).sort((x, y) => o.n[y] - o.n[x])[0]; });
-      T.ok = true;
-    }catch(e){ console.warn('지난 글', e); }
+      T.ok = true; if(T.fails) T.stale = true;
+    }catch(e){ console.warn('지난 글', e); T.stale = true; }
     T.p = null; return T;
   })();
   return T.p;
@@ -114,6 +119,18 @@ function pastFor(title, near){
   return best ? best.o : null;
 }
 
+/* 📚 v238 지난 기록 참고 — 이 이름(같거나 비슷한)의 지난 글들 · q 가 있으면 이름에 q 가 든 모든 활동. 읽기만 */
+export async function loadPastRefs(a, h){ bind(a, h); const T = await loadPast(); return !!(T && T.ok) && !T.fails ? true : (T && T.ok ? 'part' : false); }
+export const pastReady = a => { bind(a); return !!(PAST && PAST.ok && PAST.term === A.TERM.id); };
+export function pastRefs(a, h, title, q){
+  bind(a, h); if(!PAST || !PAST.ok) return [];
+  const k = key(title), qq = key(q || ''); const out = [];
+  Object.keys(PAST.refs).forEach(p => { const o = PAST.refs[p];
+    const exact = !!k && p === k, near = !exact && k.length >= 3 && p.length >= 3 && (k.includes(p) || p.includes(k));
+    if(qq ? !p.includes(qq) : !(exact || near)) return;
+    o.list.forEach(r => out.push({ t: o.t, c: r.c, from: r.from, n: r.n, rank: exact ? 0 : near ? 1 : 2 })); });
+  const all = out.sort((x, y) => x.rank - y.rank); const cut = all.slice(0, 30); cut.more = all.length - cut.length; return cut;
+}
 const actsNow = () => (A.LISTS.activities || []).filter(x => x && x.id);
 const sameSecs = (a, e) => JSON.stringify((a.secs || []).slice().sort()) === JSON.stringify(secsOf(e).ids.slice().sort());
 const dupOf = (arr, e) => arr.find(a => a && a.src === e.id) || arr.find(a => a && key(a.t) === key(e.title) && rangeOf(e)[0] && (a.from || '') === rangeOf(e)[0] && sameSecs(a, e)) || null;

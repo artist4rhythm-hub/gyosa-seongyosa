@@ -6,6 +6,7 @@
 import * as IMP from './nhp-import.js?v=220';
 import * as GRP from './nhp-groups.js?v=222';
 import * as KEEP from './nhp-keep.js?v=222';
+import * as ACTS from './nhp-acts.js?v=238';
 
 let A = null, C = null, esc = null, FS = null;
 const bind = a => { A = a; C = a.C; esc = a.esc; FS = a.FS; };
@@ -929,9 +930,10 @@ function listsHTML(t){
   const act = (L.activities || []).slice().sort((a, b) => (a.o || 0) - (b.o || 0));
   const secName = ids => (ids || []).length ? ids.map(id => { const s = secs.find(x => x.id === id); return s ? C.secLabel(s) : ''; }).filter(Boolean).join(', ') : '모든 반';
   return `<div class="nh-desc">학기 공통 목록이에요. 반마다 칸(특별활동 · 부모교육 · 비전트립 · 캠프)에서 이 목록을 써요. <b>목록 담당</b>으로 고른 분도 고칠 수 있어요: ${peopleChips(t.listEditors || [])} <button class="nh-btn xs" data-st="listeds">고르기</button></div>
-    <div class="nh-sec">🎉 <b>특별활동</b> ${act.length}개 <span class="nh-sp"></span><button class="nh-btn xs g" data-ladd="activities">＋ 활동</button><button class="nh-btn xs" data-lpaste="activities">여러 줄 붙여넣기</button></div>
-    <div class="tlist">${act.map((a, i) => `<div class="tl-row"><b style="color:var(--ink-3)">${i + 1}</b><div><b>${esc(a.t)}</b> <span class="ch gray">${esc(a.d || '날짜 없음')}</span> <span class="ch ${a.def === 'none' ? 'warn' : 'mint'}">${a.def === 'none' ? '고른 학생만' : '모두 참여'}</span> <span class="ch gray">${esc(secName(a.secs))}</span><div class="nh-desc" style="margin:4px 0 0;white-space:pre-wrap">${esc(a.c || '')}</div></div>
-      <div style="display:flex;gap:4px"><button class="nh-btn xs" data-ledit="activities" data-i="${esc(a.id)}">고치기</button><button class="nh-btn xs r" data-ldel="activities" data-i="${esc(a.id)}">빼기</button></div></div>`).join('') || '<div class="nh-desc">아직 없어요.</div>'}</div>
+    <div class="nh-sec">🎉 <b>특별활동</b> ${act.length}개 <span class="nh-sp"></span><button class="nh-btn xs g" data-lacts="" title="특별활동 창을 열어요 — 학사일정에서 담기 · 복사 · 날짜 · 학생마다 다르게 · 지난 기록 참고">🎉 특별활동 창 열기</button><button class="nh-btn xs" data-lpaste="activities">여러 줄 붙여넣기</button></div>
+    <div class="nh-desc" style="margin:0 0 6px">활동을 더하거나 고치는 일은 «🎉 특별활동 창»에서 해요 (진행 현황의 «🎉 특별활동»과 같은 창).</div>
+    <div class="tlist">${act.map((a, i) => `<div class="tl-row"><b style="color:var(--ink-3)">${i + 1}</b><div><b>${esc(a.t)}</b> <span class="ch gray">${esc(a.d || '날짜 없음')}</span> <span class="ch ${a.def === 'none' ? 'warn' : 'mint'}">${a.def === 'none' ? '고른 학생만' : '모두 참여'}</span> <span class="ch gray">${esc(secName(a.secs))}</span>${a.per ? ' <span class="ch info">학생마다 글</span>' : ''}<div class="nh-desc" style="margin:4px 0 0;white-space:pre-wrap">${esc(a.c || '')}</div></div>
+      <div style="display:flex;gap:4px"><button class="nh-btn xs" data-lacts="${esc(a.id)}">고치기</button><button class="nh-btn xs r" data-ldel="activities" data-i="${esc(a.id)}">빼기</button></div></div>`).join('') || '<div class="nh-desc">아직 없어요.</div>'}</div>
     <div class="nh-sec">👪 <b>부모교육 및 과제</b> <span class="nh-sp"></span><button class="nh-btn xs g" data-ladd="parentEdu">＋ 항목</button></div>
     <div class="tlist">${(L.parentEdu || []).map((a, i) => `<div class="tl-row"><b style="color:var(--ink-3)">${i + 1}</b><div><b>${esc(a.t)}</b> <span class="ch gray">${esc(a.d || '')}</span> <span class="ch mint">${esc(C.PE_TARGET[a.target] || '부모')}</span></div>
       <div style="display:flex;gap:4px"><button class="nh-btn xs" data-ledit="parentEdu" data-i="${esc(a.id)}">고치기</button><button class="nh-btn xs r" data-ldel="parentEdu" data-i="${esc(a.id)}">빼기</button></div></div>`).join('') || '<div class="nh-desc">아직 없어요. 반마다 부모교육 칸의 «평가 틀»에서 그 반에 해당하는 항목을 골라요.</div>'}</div>
@@ -1243,6 +1245,7 @@ function bindSetup(el){
     }
     if(d.st === 'savehr'){ await saveHr(el); return; }
     if(d.st === 'listeds'){ const r = await pickPeople(A, '공통 목록 담당', t.listEditors || []); if(r != null){ await saveTerm({ listEditors: r }, '목록 담당을 저장했어요 ✓'); PANE = 'lists'; rerender(); } return; }
+    if('lacts' in d){ A.afterActs = () => { A.afterActs = null; PANE = 'lists'; rerender(); }; await ACTS.openActs(A, d.lacts || undefined); return; }
     if(d.ladd || d.ledit){ await editListItem(d.ladd || d.ledit, d.i); return; }
     if(d.ldel){
       const k = d.ldel; const arr = (A.LISTS[k] || []).filter(x => x.id !== d.i);
