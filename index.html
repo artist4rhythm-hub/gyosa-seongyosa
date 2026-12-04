@@ -1347,6 +1347,7 @@ function renderHome(){
     { label:'안 읽은 쪽지', v:n.msgCnt||0,      icon:'✉️', href:'message.html',  hint:'확인하지 않은 쪽지', mi:'mail', c:4, key:'message', core:1 },
     { label:'새 게시글',    v:(n.newPostCnt||0)+(n.boardCnt||0), icon:'📌', href:'board.html', hint:'새 글·댓글', mi:'push_pin', c:4, key:'board' },
     { label:'회의 임무',    v:n.mtgCnt||0,      icon:'📝', href:'minutes.html?mine=1', hint:'회의에서 맡은 일', mi:'edit_note', c:1, key:'minutes', core:1 },
+    { label:'나학평 출결 다시 가져오기', v:n.nhpAttCnt||0, icon:'📥', href:n.nhpAttHref||'nhp.html', hint:'학기 마지막 날 — 우리 반 출결을 한 번 더 가져오기', mi:'menu_book', c:2, key:'nhp' },   // 📥 v245 있을 때만
   ].filter(t => { const it = findMenuItem(t.key); return !it || menuOk(it, menuGroupOf(t.key)); });   // 🏛 v158 열 수 없는 화면의 칸은 빼고
   const active = todos.filter(t=>t.v>0);
   const idle   = todos.filter(t=>t.v===0);
@@ -4655,6 +4656,34 @@ async function loadHomeNotices(){
 // (v-97) «뒤로 가기»로 홈에 돌아오면 브라우저가 예전 화면(예전 숫자)을 그대로 꺼내 보여 줄 때가 있다 → 새로 읽기
 window.addEventListener('pageshow', e=>{ if(e.persisted) location.reload(); });
 
+async function nhpAttTodo(nhpAttP){
+  /* 📥 v245 나학평 출결 다시 가져오기 — 내가 맡은 출결 칸(담임) 가운데, 학기 마지막 날이 됐는데 그 뒤로 가져오지 않은 칸
+     · 다니엘아마츠학교 선생님만 묻는다 · 칸 문서의 cnt.te(학기 마지막 날) · cnt.ap(가져온 날)로 판단 (te 가 없으면 학기 문서를 한 번 읽음)
+     · 마지막 날부터 45일 동안만 */
+  if(nhpAttP){
+    try {
+      const as = await nhpAttP; if(!as) throw 0;
+      let nhpAttCnt = 0, nhpAttHref = '';
+      const td = new Date(), today = `${td.getFullYear()}-${String(td.getMonth()+1).padStart(2,'0')}-${String(td.getDate()).padStart(2,'0')}`;
+      const ends = {};
+      for(const d of as.docs){
+        const s = d.data(); if(s.removed) continue;
+        let end = (s.cnt && s.cnt.te) || '';
+        if(!end && s.termId){
+          if(!(s.termId in ends)){ try { const t = await getDoc(doc(db,'nhpTerms', s.termId)); ends[s.termId] = t.exists() ? (t.data().end || '') : ''; } catch(e){ ends[s.termId] = ''; } }
+          end = ends[s.termId];
+        }
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(end) || today < end) continue;
+        if((new Date(today) - new Date(end)) / 864e5 > 45) continue;
+        if(String((s.cnt && s.cnt.ap) || '') >= end) continue;
+        nhpAttCnt++; if(!nhpAttHref) nhpAttHref = 'nhp.html#s/' + d.id;
+      }
+      if(window.__notif){ window.__notif.nhpAttCnt = nhpAttCnt; window.__notif.nhpAttHref = nhpAttHref; }
+      if(nhpAttCnt && $I('c-home') && $I('c-home').style.display!=='none') renderHome();
+    } catch(e){}
+  }
+}
+
 // ── 메인 알림: 결재할 문서 + 안 읽은 쪽지 ──
 async function loadNotifications(){
   let approvalCnt = 0, msgCnt = 0, boardCnt = 0, newPostCnt = 0, payCnt = 0, payWaitCnt = 0, mtgCnt = 0;
@@ -4675,6 +4704,8 @@ async function loadNotifications(){
   try { mgrSnap0 = await getDoc(doc(db,'payConfig','managers')); } catch(e){}
   const mgrList0 = (mgrSnap0 && mgrSnap0.exists()) ? (mgrSnap0.data().list||[]) : [];
   const isPayMgr0 = CU.role==='super' || mgrList0.includes(CU.uid);
+  const nhpAttP = (CU.role==='super' || CU.org==='daniel' || (CU.orgs||[]).includes('daniel'))      // 📥 v245 다른 것들과 함께 묻기 시작
+    ? getDocs(query(collection(db,'nhpSubjects'), where('teacherUids','array-contains', CU.uid), where('kind','==','att'))).catch(()=>null) : null;
   const [apvR, msgR, bnR, bpR, payR, mgrR, mtgR, payW] = await Promise.allSettled([
     getDocs(query(collection(db,'approvals'),  where('turnUid','==', CU.uid))),
     getDocs(query(collection(db,'messages'),   where('unread','array-contains', CU.uid))),
@@ -4739,7 +4770,8 @@ async function loadNotifications(){
   }
 
   renderNotifBadges(approvalCnt, msgCnt, boardCnt, newPostCnt);
-  window.__notif = {approvalCnt, msgCnt, boardCnt, newPostCnt, payCnt, payWaitCnt, mtgCnt};
+  window.__notif = {approvalCnt, msgCnt, boardCnt, newPostCnt, payCnt, payWaitCnt, mtgCnt, nhpAttCnt:0, nhpAttHref:''};
+  nhpAttTodo(nhpAttP);      // 📥 v245 다른 숫자를 기다리게 하지 않고 따로 — 있으면 홈을 한 번 더 그림
   try{ window.updateHomeCounters && updateHomeCounters(); }catch(e){}
   // 사이드바 뱃지는 badges.js가 담당 (모든 페이지 동일 기준)
   // 홈이 열려 있으면 숫자 갱신 (전체 재렌더 대신 타일만 — 편집 상태 유지)

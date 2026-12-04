@@ -188,7 +188,8 @@ function scheduleCnt(){
   CT = setTimeout(async () => {
     if(!SUB || SUB.state !== 'draft' || !(CAN.teacher || A.isMgr)) return;
     const p = C.progressOf(SUB, ENT, SIDS);
-    if(SUB.cnt && SUB.cnt.done === p.done && SUB.cnt.total === p.total) return;
+    if(SUB.kind === 'att'){ p.ap = (SUB.cnt || {}).ap || ''; p.te = (A.TERM && A.TERM.end) || ''; }   // 📥 v245 출결을 가져온 날 · 학기 마지막 날은 그대로 둠
+    if(SUB.cnt && SUB.cnt.done === p.done && SUB.cnt.total === p.total && (SUB.kind !== 'att' || SUB.cnt.te === p.te)) return;
     try{ await A.saveSub(SUB.id, { cnt: p }); }catch(e){}
   }, 1800);
 }
@@ -1179,6 +1180,7 @@ function attHTML(){
       <div class="fl" style="max-width:150px"><label>총 수업 일수</label><input class="nh-in" type="number" data-meta="days" value="${esc(days)}"${ro()}></div>
       <div class="fl" style="max-width:200px"><label>아래 설명 제목</label><input class="nh-in" data-meta="noteTitle" value="${esc(m.noteTitle || '')}" placeholder="*휴교 사유"${ro()}></div></div>
     <div class="fl"><label>아래 설명 (휴교 사유 등)</label><textarea class="nh-ta" rows="2" data-meta="note"${ro()}>${esc(m.note || '')}</textarea></div>
+    ${attPullNoteHTML()}
     ${CAN.edit ? `<div class="frow"><button class="nh-btn g sm" data-ej="attpull">📥 출석부에서 가져오기</button><span class="nh-desc" style="margin:0">출석부 «학기말 출결표»와 같은 셈 (결석 · 지각 · 조퇴 × 질병 · 무단 · 기타 · 체험학습 × 가족 대소사 · 가족 여행 · 기타) · 수업일수 · 휴교 사유도 학사일정에서</span></div>` : ''}</div>
     <div class="nh-tw"><table class="nh-t" data-grid="a"><thead><tr><th class="fc" rowspan="2">학생</th><th class="c" rowspan="2">수업일수<br><small>(비우면 위)</small></th><th class="c" rowspan="2">출석</th>${G.map(g => `<th class="c" colspan="3">${esc(g.ko)}</th>`).join('')}</tr>
       <tr>${G.map(g => g.subs.map(s => `<th class="c" style="top:31px;font-size:11px">${esc(s)}</th>`).join('')).join('')}</tr></thead>
@@ -1188,8 +1190,17 @@ function attHTML(){
       ${G.map(g => [0, 1, 2].map(i => `<td class="c"><input class="nh-in num" type="number" min="0" style="width:46px" data-at="${esc(sid)}" data-g="${g.k}" data-i="${i}" value="${Number((a[g.k] || [])[i]) || ''}"${ro()}></td>`).join('')).join('')}</tr>`; }).join('')}</tbody></table></div>
     <div class="nh-desc" style="margin-top:6px">출석 = 수업일수 − 결석 (지각 · 조퇴 · 체험학습은 출석 인정). 휴학 기간의 수업일은 그 학생 수업일수에서 빠져요 (가져오기 할 때).</div>`;
 }
+/* 📥 v245 학기 마지막 날에 한 번 더 가져와야 한다는 안내 (담임이 이 칸을 열면 늘 보임) */
+function attPullNoteHTML(){
+  const st = C.attPullState(SUB, A.TERM); if(!st) return '';
+  const end = C.mdKo(st.end), last = st.ap ? `마지막으로 가져온 날 <b>${esc(C.mdKo(st.ap))}</b>` : '<b>아직 가져오지 않았어요</b>';
+  if(st.k === 'due') return `<div class="nh-warn" data-attnote="due" style="margin:8px 0">📥 <b>학기 마지막 날(${esc(end)})이 됐어요 — 출결을 한 번 더 가져와 주세요.</b> ${last}. ${CAN.edit ? '아래 «출석부에서 가져오기»를 누르면 학기 끝까지의 출결로 바뀌어요.' : '지금은 고칠 수 없는 단계예요 — 칸을 되찾거나 나학평 담당 선생님께 «다시 열기»를 부탁한 뒤 가져오세요.'}</div>`;
+  if(st.k === 'wait') return `<div class="nh-info" data-attnote="wait" style="margin:8px 0">📥 출결은 학기 마지막 날까지 바뀌어요. <b>${esc(end)}(학기 마지막 날)에 한 번 더 가져와야</b> 성적표 숫자가 맞아요 — 그날부터 홈 «할 일»과 이 칸에 알림이 떠요. ${last}.</div>`;
+  return `<div class="nh-info" data-attnote="ok" style="margin:8px 0">✓ 학기 마지막 날(${esc(end)}) 이후에 가져왔어요 — ${last}. 그 뒤에 출석부를 고쳤다면 다시 가져오세요.</div>`;
+}
 async function pullAttendance(){
-  const ok = await A.confirm('📥 출석부에서 가져오기', '지금 표의 숫자를 출석부 기록으로 <b>모두 바꿔</b> 넣어요 (수업일수 · 휴교 사유 포함). 출석부를 고친 뒤 다시 가져와도 돼요.', '가져오기');
+  const st0 = C.attPullState(SUB, A.TERM);
+  const ok = await A.confirm('📥 출석부에서 가져오기', '지금 표의 숫자를 출석부 기록으로 <b>모두 바꿔</b> 넣어요 (수업일수 · 휴교 사유 포함). 출석부를 고친 뒤 다시 가져와도 돼요.' + (st0 && st0.k === 'wait' ? `<br><br>아직 학기 중이에요 — <b>학기 마지막 날(${esc(C.mdKo(st0.end))})에 한 번 더</b> 가져와야 해요.` : ''), '가져오기');
   if(!ok) return;
   window.showLoading && showLoading('출석부를 읽는 중…');
   try{
@@ -1221,7 +1232,9 @@ async function pullAttendance(){
       put(`rows.${sid}.a`, a);
     });
     await flush();
-    A.toast(`가져왔어요 ✓ 수업일 ${dayList.length}일 · 기록 ${recs.length}개`);
+    let stamped = false;      // 📥 v245 가져온 날을 적어 둠 (학기 마지막 날 알림이 여기서 꺼짐) — 저장이 다 끝났을 때만 · 검토 단계의 검토관은 규칙상 적지 못함
+    if(!hasPend()){ try{ await A.saveSub(SUB.id, { cnt: Object.assign({}, C.progressOf(SUB, ENT, SIDS), { ap: C.ymd(), te: term.end || '' }) }); stamped = true; }catch(e){} }
+    A.toast(`가져왔어요 ✓ 수업일 ${dayList.length}일 · 기록 ${recs.length}개` + (stamped ? '' : ' — 다만 «가져온 날» 표시는 담임 선생님이 작성 중일 때나 나학평 담당만 남길 수 있어요'));
   }catch(e){ A.toast('가져오지 못했어요 — ' + A.errText(e), 'err'); console.error(e); }
   window.hideLoading && hideLoading();
   drawBody();

@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=244';
+import * as TH from './nhp-theme.js?v=245';
 export { TH };
 
 export const ORG = 'daniel';
@@ -1414,3 +1414,15 @@ export function coverHTML(doc, opt){
 function banner(emblem, en){
   return `<div class="logo"><div class="bn${en ? ' en' : ''}">${emblem ? `<img src="${esc(emblem)}" alt="">` : ''}<div>${en ? '<b>DANIEL AMATZ</b><span>[אמץ]</span>' : '<b>다니엘아마츠학교</b><span>DANIEL AMATZ [אמץ]</span>'}</div></div></div>`;
 }
+
+/* 📥 v245 출결 다시 가져오기 — 출결은 학기 마지막 날까지 바뀌므로, 그날(또는 그 뒤)에 한 번 더 가져와야 한다
+   · 가져온 날을 칸 문서 cnt.ap 에 적어 둔다 (cnt.te = 그 학기 마지막 날 — 홈에서 학기를 읽지 않고도 알 수 있게)
+   · k: wait(아직 학기 중) · due(마지막 날이 됐는데 그 뒤로 안 가져옴) · ok(마지막 날 이후에 가져옴) */
+export function ymd(d){ d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+export function attPullState(sub, term, today){
+  if(!sub || sub.kind !== 'att' || sub.removed || !term || !/^\d{4}-\d{2}-\d{2}$/.test(term.end || '')) return null;
+  const ap = String((sub.cnt || {}).ap || ''), end = term.end; today = today || ymd();
+  if(term.status === 'closed' || (new Date(today) - new Date(end)) / 864e5 > 45) return null;   // 닫은 학기 · 마지막 날에서 45일이 지난 학기는 더 묻지 않음
+  return { ap, end, k: today < end ? 'wait' : ap >= end ? 'ok' : 'due' };
+}
+export function mdKo(s){ const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(s || ''); return m ? `${+m[1]}월 ${+m[2]}일` : ''; }

@@ -967,9 +967,9 @@ import { getFirestore, initializeFirestore, doc, getDoc, getDocs, setDoc, addDoc
   onSnapshot, serverTimestamp, Timestamp, writeBatch, runTransaction, orderBy, limit }
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { cachedCol } from './listcache.js?v=137';
-import * as C from './nhp-core.js?v=244';
-import * as P from './nhp-print.js?v=244';
-import * as ENTRY from './nhp-entry.js?v=244';
+import * as C from './nhp-core.js?v=245';
+import * as P from './nhp-print.js?v=245';
+import * as ENTRY from './nhp-entry.js?v=245';
 import * as ACTS from './nhp-acts.js?v=238';
 import * as SETUP from './nhp-setup.js?v=238';
 import * as EDIT from './nhp-edition.js?v=212';
@@ -1515,6 +1515,9 @@ function homeHTML(){
     h += `<div class="nh-sec">🔔 <b>알림</b> ${A.NOTIFS.length}개 <span class="nh-sp"></span><button class="nh-btn xs ghost" data-act="readall">모두 읽음</button></div>`;
     h += A.NOTIFS.slice(0, 8).map(n => `<div class="nh-note" data-notif="${esc(n.id)}"><div style="font-size:18px">${n.kind === 'redo' ? '↩️' : n.kind === 'done' ? '✅' : n.kind === 'tm' ? '⏱' : n.kind === 'undo' ? '↩' : '🔓'}</div><div><b>${esc(n.kind === 'redo' ? '수정 요청' : n.kind === 'done' ? '승인 완료' : n.kind === 'tm' ? '그때 모습으로 되살림' : n.kind === 'undo' ? '방금 한 것을 되돌림' : '다시 열림')}</b> · ${esc(n.text || '')}<small>${esc(n.fromName || '')}</small></div></div>`).join('');
   }
+  /* 📥 v245 학기 마지막 날 — 내 반 출결을 한 번 더 가져와야 함 */
+  const attDue = mine.filter(s => { const a = C.attPullState(s, t); return a && a.k === 'due'; });
+  if(attDue.length) h += `<div class="nh-warn" data-atthome>📥 <b>학기 마지막 날(${esc(C.mdKo(t.end))})이 됐어요 — 출결을 한 번 더 가져와 주세요.</b> 학기 끝까지의 출결이 성적표에 들어가야 해요.<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${attDue.map(s => `<button class="nh-btn sm g" data-open="${esc(s.id)}">${esc(C.secLabel(A.secOf(s.secId)))} 출결 칸 열기</button>`).join('')}</div></div>`;
   // 요약 줄 (한 번만)
   const dd = t.due && t.due.entry ? (() => { const days = Math.ceil((new Date(t.due.entry + 'T23:59:59') - new Date()) / 864e5); const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(t.due.entry); return `${m ? `${+m[1]}월 ${+m[2]}일` : esc(t.due.entry)} <small style="color:${days < 0 ? 'var(--danger)' : '#8A6410'}">${days < 0 ? `${-days}일 지남` : days === 0 ? '오늘' : 'D-' + days}</small>`; })() : '<small>정하지 않음</small>';
   h += `<div class="hsum"><div><span>내가 쓸 칸</span><b>${toWrite.length}칸</b></div><div><span>내가 검토할 칸</span><b>${turn.length}칸</b></div><div><span>입력 마감</span><b>${dd}</b></div><div><span>수정 요청</span><b${redo.length ? ' style="color:var(--danger)"' : ''}>${redo.length}칸</b></div></div>`;
@@ -1583,6 +1586,43 @@ function bdChip(s, uid, extra){
 /* 칸 종류 짧은 이름 (표 머리 · 선생님별 줄) */
 const kindShort = k => ((C.KINDS[k] || {}).ko || k).split(' (')[0].replace('부모교육 및 과제', '부모교육').replace('교내 봉사활동 및 수상 내역', '봉사 · 수상');
 const secHead = sec => `<span class="bx-sh"><b>${esc(sec.name || '')}</b><small>${esc(sec.grade || '')}</small></span>`;
+/* 📥 v245 출결 다시 가져오기 — 진행 현황에서 나학평 담당이 담임들에게 쪽지로 알림
+   · 학기 중: 모든 담임에게 «마지막 날에 한 번 더» · 마지막 날부터: 아직 안 가져온 담임에게만 */
+function attTellList(live){
+  return (live || A.SUBS.filter(s => !s.removed)).map(s => ({ s, a: C.attPullState(s, A.TERM) })).filter(x => x.a);
+}
+function attTellHTML(live){
+  if(!A.isMgr || !A.TERM || A.TERM.src === 'import') return '';
+  const all = attTellList(live); if(!all.length) return '';
+  const end = C.mdKo(A.TERM.end), after = all[0].a.k !== 'wait';
+  const ok = all.filter(x => x.a.k === 'ok').length, left = all.length - ok;
+  const msg = after ? (left ? `학기 마지막 날(${end})이 됐어요 — 출결을 다시 가져온 반 <b>${ok}</b> / ${all.length} · <b style="color:var(--danger)">${left}반 남음</b>` : `모든 반(${all.length})이 학기 마지막 날 이후에 출결을 가져왔어요 ✓`)
+    : `출결은 학기 마지막 날(${end})에 담임 선생님이 한 번 더 가져와야 해요 — 그날부터 담임의 홈 «할 일»과 출결 칸에 알림이 떠요.`;
+  return `<div class="${after && left ? 'nh-warn' : 'nh-info'}" data-attbar style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="flex:1;min-width:220px">📥 ${msg}</span>${after && !left ? '' : `<button class="nh-btn sm" data-atttell>✉️ ${after ? '안 한 담임에게 쪽지' : '담임에게 쪽지로 미리 알리기'}</button>`}</div>`;
+}
+let ATT_TELL = 0;      // 0 아직 · 1 보내는 중 · 2 이 화면에서 보냄 (두 번 눌러 두 통 가지 않게)
+async function attTell(){
+  if(!A.isMgr || !A.TERM || ATT_TELL === 1) return;
+  if(ATT_TELL === 2 && !(await A.confirm('✉️ 한 번 더 보낼까요?', '조금 전에 이 화면에서 쪽지를 보냈어요. 한 번 더 보내면 같은 쪽지가 또 가요.', '한 번 더 보내기'))) return;
+  const all = attTellList(); if(!all.length) return;
+  const end = C.mdKo(A.TERM.end), after = all[0].a.k !== 'wait';
+  const pick = after ? all.filter(x => x.a.k === 'due') : all;
+  const to = C.uniq([].concat(...pick.map(x => x.s.teacherUids || []))).filter(u => u && u !== A.CU.uid);
+  if(!to.length) return A.toast(after ? '알릴 담임 선생님이 없어요 (모두 가져왔거나 내 반뿐이에요)' : '알릴 담임 선생님이 없어요');
+  const names = to.map(u => A.staffName(u) || '').filter(Boolean);
+  const subject = after ? '[나학평] 출결을 한 번 더 가져와 주세요 (학기 마지막 날)' : `[나학평] 출결은 학기 마지막 날(${end})에 한 번 더 가져와 주세요`;
+  const body = (after ? `학기 마지막 날(${end})이 됐습니다. 학기 끝까지의 출결이 성적표에 들어가도록 한 번 더 가져와 주세요.` : `출결은 학기 마지막 날까지 바뀝니다. 지금 가져온 숫자는 그날까지의 것이라, 학기 마지막 날(${end})에 한 번 더 가져와야 성적표 숫자가 맞습니다.`)
+    + `\n\n① 출석부에 빠진 날 · 사유가 없는지 먼저 확인합니다.\n② 나학평 › 우리 반 «출결» 칸 › «📥 출석부에서 가져오기»를 누릅니다.\n③ 숫자를 확인합니다.\n\n· 가져오면 표의 숫자가 출석부 기록으로 모두 바뀝니다 (직접 고친 숫자 포함).\n· 이미 검토에 넘긴 칸은 되찾거나, 나학평 담당에게 «다시 열기»를 부탁한 뒤 가져옵니다.\n· ${after ? '가져오면 홈 «할 일»과 출결 칸의 알림이 사라집니다.' : `${end}부터 홈 «할 일»과 출결 칸에 알림이 뜨고, 가져오면 사라집니다.`}`;
+  const ok = await A.confirm('✉️ 담임 선생님께 쪽지', `<b>${to.length}명</b>에게 쪽지와 휴대폰 알림을 보내요.<br><small>${esc(names.join(' · '))}</small><div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--sb-mint-2);font-size:12.5px;line-height:1.6;white-space:pre-line;text-align:left"><b>${esc(subject)}</b>\n${esc(body)}</div>`, '보내기');
+  if(!ok) return;
+  ATT_TELL = 1;
+  try{
+    await addDoc(collection(db, 'messages'), { category: 'general', fromUid: A.CU.uid, fromName: A.CU.name || '', fromOrg: A.CU.org || '',
+      toUids: to, toNames: to.map(u => A.staffName(u) || ''), unread: [...to], subject, body, readBy: [], createdAt: Timestamp.now() });
+    try{ notifyStaff(auth, db, { uids: to, kind: 'etc', title: '📥 나학평 — 출결 다시 가져오기', body: subject.replace('[나학평] ', ''), link: 'nhp.html' }); }catch(e){}
+    ATT_TELL = 2; A.toast(`${to.length}명에게 쪽지를 보냈어요 ✓`);
+  }catch(e){ ATT_TELL = 0; A.toast('쪽지를 보내지 못했어요 — ' + A.errText(e), 'err'); }
+}
 function boardHTML(){
   if(!A.TERM) return `<div class="nh-empty">학기를 먼저 골라 주세요.</div>`;
   const live = A.SUBS.filter(s => !s.removed);
@@ -1594,6 +1634,7 @@ function boardHTML(){
   let h = undoBarHTML() + `<div class="frow" style="align-items:center;margin-bottom:10px"><div class="nh-tabs" style="border:0;padding:0;margin:0"><button data-bdv="grid" class="${BD_V === 'grid' ? 'on' : ''}">▦ 반 × 과목</button><button data-bdv="people" class="${BD_V === 'people' ? 'on' : ''}">👤 선생님별</button></div>${ACTS.canLists(A) ? '<button class="nh-btn sm g" data-actsopen title="특별활동을 한 곳에서 — 이름 · 날짜 · 활동 사항을 한 번 쓰면 해당하는 반 모두에 들어가요 (그날 결석한 학생은 출석부대로 빠짐)">🎉 특별활동</button>' : ''}${A.isMgr ? '<button class="nh-btn sm" data-termlog title="이번 학기에 누가 무엇을 고쳤는지 — 선생님 · 반 · 과목 · 날짜로 걸러 보기 (나학평 담당만)">📜 고친 기록</button>' : ''}
     <span class="nh-sp"></span><div class="bd-sum" style="margin:0">${fb('all', '전체', live.length)}${fb('mine', '나와 관련')}${fb('zero', '🔴 시작 전', live.filter(s => fillOf(s).z === 'r').length)}${fb('draft', '작성 중', cnt('draft'))}${fb('redo', '수정 요청', cnt('redo'))}${fb('review', '검토 중', cnt('review'))}${fb('final', '최종 대기', cnt('final'))}${fb('done', '승인', cnt('done'))}</div></div>
     <div class="nh-desc bx-legend"><span class="bx-c t-draft z-r demo"><span>0<small>/12</small></span><i class="bx-p"><b style="width:0%"></b></i></span> 시작 전 <span class="bx-c t-draft z-y demo"><span>3<small>/12</small></span><i class="bx-p"><b style="width:25%"></b></i></span> 작성 중 <span class="bx-c t-draft z-g full demo"><span>12<small>/12</small></span><i class="bx-p"><b style="width:100%"></b></i></span> 다 채움 <small>(채운 학생 / 전체)</small> · <span class="bx-key t-info">검토</span> <span class="bx-key t-purple">최종</span> <span class="bx-key t-warn">수정</span> <span class="bx-key t-ok">승인</span> · <b style="color:#C2410C">주황 테두리</b> = 지금 내 차례 · 칸을 누르면 그 칸으로 가요</div>`;
+  h += attTellHTML(live);     // 📥 v245 출결 다시 가져오기 — 담임에게 쪽지
   h += progChartHTML(live);   // 📊 v187 단계 · 선생님별 입력 진행
   if(BD_V === 'people') return h + peopleBoardHTML(live, secs, uid, filt);
   // 반 × 과목 — 줄 = 반(학년 순) · 칸 = 담임 칸 · 교과
@@ -2055,7 +2096,7 @@ async function viewReport(rid){
 
 /* ═══ 누르기 (한 곳에서) ═══ */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-actsopen],[data-termlog],[data-go],[data-act],[data-open],[data-notif],[data-board],[data-printsec],[data-bdf],[data-bdv],[data-bdppl],[data-bulk],[data-undo],[data-pv],[data-edo],[data-prall],[data-prprint],[data-issue],[data-rp],[data-red],[data-rlink],[data-prsec],[data-dzc],[data-dzi],[data-dzs],[data-dzreset],[data-pbook],[data-pbsec],[data-pshelf]');
+  const t = e.target.closest('[data-actsopen],[data-termlog],[data-go],[data-act],[data-open],[data-notif],[data-board],[data-printsec],[data-bdf],[data-atttell],[data-bdv],[data-bdppl],[data-bulk],[data-undo],[data-pv],[data-edo],[data-prall],[data-prprint],[data-issue],[data-rp],[data-red],[data-rlink],[data-prsec],[data-dzc],[data-dzi],[data-dzs],[data-dzreset],[data-pbook],[data-pbsec],[data-pshelf]');
   if(!t || !$I('nh').contains(t)) return;
   if(t.dataset.go){ A.go(t.dataset.go); return; }
   // v148 출력 화면 — 반 카드 · 출력 모양 그림
@@ -2076,6 +2117,7 @@ document.addEventListener('click', async e => {
   if('termlog' in t.dataset){ ENTRY.openTermLog(A); return; }
   if('actsopen' in t.dataset){ ACTS.openActs(A); return; }
   if(t.dataset.bdf){ BD_F = t.dataset.bdf; lsSet('nhp_bdf', BD_F); route(true); return; }
+  if('atttell' in t.dataset){ attTell(); return; }
   if(t.dataset.bdv){ BD_V = t.dataset.bdv; lsSet('nhp_bdv', BD_V); route(true); return; }
   if(t.dataset.bdppl){ const u = t.dataset.bdppl; BD_V = 'people'; lsSet('nhp_bdv', BD_V); if(BD_F !== 'all'){ BD_F = 'all'; lsSet('nhp_bdf', BD_F); }      // 🚦 v243 지도의 이름 → 선생님별 표의 그 줄로
     PM_HIT = { u, until: Date.now() + 2600 };
