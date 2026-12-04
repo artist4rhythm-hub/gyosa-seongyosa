@@ -1608,10 +1608,12 @@ function clearDragSel(){
 }
 
 // 마우스 놓으면: 1칸이면 단일 메뉴, 여러 칸이면 일괄 메뉴
+let MENU_UP = false;   // 🩹 v244 방금 마우스를 놓아 메뉴를 열었음 — 바로 뒤따르는 click 은 «밖을 누름»으로 보지 않는다
 document.addEventListener('mouseup', (e)=>{
   if(!dragging) return;
   dragging = false;
   if(dragCells.length===0){ return; }
+  MENU_UP = true; setTimeout(()=>{ MENU_UP = false; }, 0);
   if(dragCells.length===1){
     const {sid, day} = dragCells[0];
     clearDragSel(); 
@@ -1657,14 +1659,15 @@ async function applyBulk(typeId, reason){
   closeMonthMenu();
   const cells = [...dragCells];
   clearDragSel(); dragCells=[];
-  let ok=0;
+  let ok=0; const key0 = monthKey;   // 🩹 v244 넣는 도중 달 · 반을 바꾸면 남은 칸은 넣지 않음 (새 달에 들어가지 않게) · 실제로 들어간 칸만 셈
   BULK_BUSY = true;
   try {
     for(const {sid, day} of cells){
-      try { await setMonthCell(sid, day, typeId, true, reason); ok++; } catch(e){}
+      if(monthKey !== key0 || !monthReady()) break;
+      try { if(await setMonthCell(sid, day, typeId, true, reason)) ok++; } catch(e){}
     }
   } finally { BULK_BUSY = false; }
-  toast(`${ok}칸 입력 완료`,'ok');
+  toast(ok === cells.length ? `${ok}칸 입력 완료` : `${cells.length}칸 가운데 ${ok}칸만 입력됐어요${ok ? '' : ' — 권한 · 잠금을 확인해 주세요'}`, ok === cells.length ? 'ok' : 'err');
 }
 window.applyBulk = applyBulk;
 
@@ -1672,13 +1675,15 @@ async function applyBulkClear(){
   closeMonthMenu();
   const cells = [...dragCells];
   clearDragSel(); dragCells=[];
+  let n = 0; const key0 = monthKey;
   BULK_BUSY = true;
   try {
     for(const {sid, day} of cells){
-      try { await clearMonthCell(sid, day, true); } catch(e){}
+      if(monthKey !== key0 || !monthReady()) break;
+      try { if(await clearMonthCell(sid, day, true)) n++; } catch(e){}
     }
   } finally { BULK_BUSY = false; }
-  toast('삭제 완료','ok');
+  toast(n ? `${n}건 삭제 완료` : '지울 기록이 없었어요', n ? 'ok' : 'info');
 }
 window.applyBulkClear = applyBulkClear;
 
@@ -1698,7 +1703,7 @@ function openMonthMenu(ev, sid, day){
   const cur = monthData[sid] && monthData[sid][day];
   const btn = t => needsReasonT(t)
     ? `<button onclick="showReasonMenu('${sid}',${day},'${t.id}')"><span style="width:12px;height:12px;border-radius:8px;background:${t.color};display:inline-block"></span>${t.name} <span style="margin-left:auto;color:var(--tl);font-size:10px">사유 ›</span></button>`
-    : `<button onclick="setMonthCell('${sid}',${day},'${t.id}')"><span style="width:12px;height:12px;border-radius:8px;background:${t.color};display:inline-block"></span>${t.name}${cur&&cur.typeId===t.id?' ✓':''}</button>`;
+    : `<button onclick="setMonthCell('${sid}',${day},'${t.id}')"><span style="width:12px;height:12px;border-radius:8px;background:${t.color};display:inline-block"></span>${t.name}${cur&&(cur.typeIds||[]).length===1&&cur.typeIds[0]===t.id?' ✓':''}</button>`;
   let html = sorted.slice(0,5).map(btn).join('');
   if(sorted.length>5){
     html += `<div class="sep">기타</div>` + sorted.slice(5).map(btn).join('');
@@ -1722,7 +1727,22 @@ window.showReasonMenu = function(sid, day, typeId){
     `<div class="sep"></div><button onclick="event.stopPropagation();openMonthMenu(event,'${sid}',${day})" style="color:var(--tl)">‹ 뒤로</button>`;
 };
 function closeMonthMenu(){ const m=$I('month-menu'); if(m) m.remove(); }
-document.addEventListener('click', e=>{ if(!e.target.closest('.mmenu') && !e.target.closest('.dcell')) closeMonthMenu(); });
+/* 🩹 v244 «지각 · 조퇴 · 결석 — 사유 ›»를 누르면 메뉴가 그냥 닫히던 것
+   · 사유 단계로 바꾸면서 눌린 단추가 메뉴에서 떨어져 나가, 아래 «메뉴 밖을 눌렀나?» 검사가 밖이라고 봤음
+   · 누른 순간의 경로(composedPath)로 본다 — 메뉴나 칸 안에서 누른 것이면 닫지 않음
+   · 여러 칸 끌기도 같은 탈이 있었음 (아래 MENU_UP) */
+function inMonthMenu(e){
+  const path = (e.composedPath && e.composedPath()) || [];
+  if(path.some(n => n && n.classList && (n.classList.contains('mmenu') || n.classList.contains('dcell')))) return true;
+  return !!(e.target && e.target.closest && (e.target.closest('.mmenu') || e.target.closest('.dcell')));
+}
+document.addEventListener('click', e=>{
+  if(MENU_UP){ MENU_UP = false; return; }   // 여러 칸을 끌고 놓으면 click 이 표(칸 밖)에서 나서, 방금 연 «일괄 입력» 메뉴가 바로 닫혔음
+  if(inMonthMenu(e)) return;
+  const had = !!$I('month-menu');
+  closeMonthMenu();
+  if(had && dragCells.length > 1){ clearDragSel(); dragCells = []; }   // 일괄 메뉴를 밖을 눌러 닫으면 고른 칸 표시도 지움
+});
 
 async function setMonthCell(sid, day, typeId, bulk, reason){
   if(!bulk) closeMonthMenu();
@@ -1732,6 +1752,7 @@ async function setMonthCell(sid, day, typeId, bulk, reason){
   if(!canEditClass(MONTH_CLS[sid]||c) || !canEditClass(c)){ if(!bulk) toast('기록 권한이 없습니다.','err'); return; }
   if(MONTH_LOCK){ if(!bulk) toast('🔒 이 달은 잠겨 있어요.','err'); return; }
   const t = TYPES.find(x=>x.id===typeId);
+  if(!t) return;
   if(needsReasonT(t) && !reason){ toast(`${t.name}은(는) 사유(질병·무단·기타)를 골라야 저장돼요.`,'err'); return; }
   const [y,m]=monthYM.split('-').map(Number);
   const dateStr=`${y}-${pad(m)}-${pad(day)}`;
@@ -1744,11 +1765,32 @@ async function setMonthCell(sid, day, typeId, bulk, reason){
       reason: reason||'', memo:(cur&&(cur.memo || (cur.raw && cur.raw.memo)))||'',   // v174 — 있던 메모는 지우지 않는다
       by:CU.name, byUid:CU.uid, updatedAt:Timestamp.now()
     };
-    if(cur && cur.id){ await updateDoc(doc(db,'studentAttendance',cur.id), data); saDrop(); alogRec('edit', cur.id, cur.raw ? {...cur.raw} : null, {...(cur.raw||{}), ...data}); monthData[sid][day]={id:cur.id, typeIds:[typeId], reason:reason||'', cid:c.id, raw:{...(cur.raw||{}), ...data}, mine:true}; }
-    else { data.createdAt=Timestamp.now(); const ref=await addDoc(collection(db,'studentAttendance'), data); saDrop(); alogRec('save', ref.id, null, data);
-      if(!monthData[sid]) monthData[sid]={}; monthData[sid][day]={id:ref.id, typeIds:[typeId], reason:reason||'', cid:c.id, raw:data, mine:true}; }
+    /* 🩹 v244 엉킴 막기
+       · 화면에 없던 기록이 그 사이 생겼을 수 있음 (다른 기기 · 반을 옮긴 아이의 옛 반 기록) — 새로 만들기 전에 그 아이 · 그 날 기록을 한 번 찾아, 있으면 그것을 고침 (같은 날 두 건 방지)
+       · 화면에 있던 기록이 그 사이 지워졌으면 (다른 기기) 고치기가 실패 — 새 기록으로 다시 넣음 */
+    let ex = (cur && cur.id) ? cur : null;
+    if(!ex){
+      try { const snap = await eqInDays(db,'studentAttendance','studentId', sid, dateStr, dateStr); let hit = null;
+        snap.forEach(d=>{ if(!hit) hit = d; });
+        if(hit){ const r = hit.data(); const hc = CLASSES.find(x=>x.id===r.classId);
+          if(hc && !canEditClass(hc)){ if(!bulk) toast('이 날은 다른 반에서 넣은 기록이 있어 여기서 바꿀 수 없어요.','err'); return false; }
+          ex = { id:hit.id, raw:r, cid:r.classId||'' };
+          if(hc){ data.classId = hc.id; data.className = hc.name; data.org = hc.org; }   // 이미 있던 기록은 원래 반 그대로
+          if(!data.memo && r.memo) data.memo = r.memo; } } catch(e){}
+    }
+    const fresh = async () => { data.createdAt=Timestamp.now(); const ref=await addDoc(collection(db,'studentAttendance'), data); saDrop(); alogRec('save', ref.id, null, data);
+      if(!monthData[sid]) monthData[sid]={}; monthData[sid][day]={id:ref.id, typeIds:[typeId], reason:reason||'', cid:data.classId, raw:data, mine:true}; };
+    if(ex){
+      let gone = false;
+      try { await updateDoc(doc(db,'studentAttendance',ex.id), data); }
+      catch(e){ if(e && (e.code==='not-found' || /No document to update/i.test(String(e.message||'')))) gone = true; else throw e; }
+      if(gone) await fresh();
+      else { saDrop(); alogRec('edit', ex.id, ex.raw ? {...ex.raw} : null, {...(ex.raw||{}), ...data}); if(!monthData[sid]) monthData[sid]={}; monthData[sid][day]={id:ex.id, typeIds:[typeId], reason:reason||'', cid:data.classId, raw:{...(ex.raw||{}), ...data}, mine:true}; }
+    }
+    else await fresh();
     updateMonthCellUI(sid, day, typeId, reason||'');
-  } catch(e){ toast('저장 실패: '+e.message,'err'); }
+    return true;
+  } catch(e){ toast('저장 실패: '+e.message,'err'); return false; }
 }
 window.setMonthCell = setMonthCell;
 
@@ -1765,7 +1807,8 @@ async function clearMonthCell(sid, day, bulk){
     if(cur.raw) alogRec('del', cur.id, cur.raw, null);
     delete monthData[sid][day];
     updateMonthCellUI(sid, day, null);
-  } catch(e){ toast('삭제 실패: '+e.message,'err'); }
+    return true;
+  } catch(e){ toast('삭제 실패: '+e.message,'err'); return false; }
 }
 window.clearMonthCell = clearMonthCell;
 
@@ -1810,14 +1853,16 @@ function updateMonthCellUI(sid, day, typeId){
   if(t){
     cell.style.background=t.color; cell.style.color='#fff';
     const rs = arguments.length>3 ? (arguments[3]||'') : '';
-    cell.innerHTML = (t.name||'').slice(0,1) + (rs?`<span style="font-size:8px;opacity:.9;vertical-align:1px">${reasonShort(rs)}</span>`:'');
+    const cn = canonOf(t), rs2 = cn ? cn.reason : rs;   // 옛 항목(질병지각 …)도 다시 읽었을 때와 같은 모양으로
+    cell.innerHTML = (cn ? cn.base : (t.name||'')).slice(0,1) + (rs2?`<span style="font-size:8px;opacity:.9;vertical-align:1px">${reasonShort(rs2)}</span>`:'');
+    cell.title = `${monthYM}-${pad(day)} · ${t.name}${rs && !cn ? ' · '+rs : ''}`;
   }
   else {
     // 삭제됨 → 자동출석 대상이면 연한 초록 '출'로 복원
     const [y,m]=monthYM.split('-').map(Number);
     const dateStr=`${y}-${pad(m)}-${pad(day)}`;
     const pType = presentType();
-    cell.style.outline='';
+    cell.style.outline=''; cell.title = `${dateStr}${isAutoPresentDate(dateStr, c.org) && !isOnLeave(STUDENTS[sid], dateStr) ? ' · 자동 출석' : ''}`;
     if(isOnLeave(STUDENTS[sid], dateStr)){ cell.style.background=''; cell.style.color='var(--warn)'; cell.textContent = isAutoPresentDate(dateStr, c.org) ? '휴' : ''; }
     else if(isAutoPresentDate(dateStr, c.org) && pType){
       cell.style.background=pType.color+'22'; cell.style.color=pType.color; cell.textContent='출';

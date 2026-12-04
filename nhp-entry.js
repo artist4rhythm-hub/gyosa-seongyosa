@@ -1206,6 +1206,7 @@ async function pullAttendance(){
     const q = await FS.getDocs(FS.query(FS.collection(A.db, 'studentAttendance'), FS.where('date', '>=', term.start), FS.where('date', '<=', term.end)));
     q.forEach(d => { const x = d.data(); if(x.org === C.ORG && SIDS.includes(x.studentId)) recs.push(x); });
     const dayList = C.schoolDays(term, hol, wps);
+    const daySet = new Set(dayList);
     const by = {}; recs.forEach(r => { (by[r.studentId] = by[r.studentId] || []).push(r); });
     put('meta.days', dayList.length);
     const note = C.closureNote(hol, term);
@@ -1213,7 +1214,7 @@ async function pullAttendance(){
     SIDS.forEach(sid => {
       const st = A.STU[sid] || {};
       const lv = window.StuStatus ? StuStatus.leaveDays(st, dayList) : 0;
-      const mine = (by[sid] || []).filter(r => !(window.StuStatus && StuStatus.onLeave(st, r.date)));
+      const mine = (by[sid] || []).filter(r => !(window.StuStatus && StuStatus.onLeave(st, r.date)) && daySet.has(r.date));   // 🩹 v244 쉬는 날에 들어간 기록은 세지 않음 (학기말 출결표와 같게)
       const t = C.tallyAttendance(types, mine, term);
       const a = Object.assign({}, t, { lv: lv || 0 });
       if(lv) a.days = Math.max(0, dayList.length - lv);

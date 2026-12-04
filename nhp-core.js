@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=236';
+import * as TH from './nhp-theme.js?v=244';
 export { TH };
 
 export const ORG = 'daniel';
@@ -556,22 +556,39 @@ export function schoolDays(term, holidays, workPeriods){
   }
   return out;
 }
+/* 🩹 v244 학기말 출결표(attend.html tallyStudent)와 같은 셈
+   · 한 기록에 든 항목을 모두 셈 (지각 + 조퇴) — 예전: 먼저 누른 것 하나만
+   · «질병지각 · 무단결석 · 체험학습 (가족여행)»처럼 사유가 이름에 붙은 항목도 «기본 항목 + 사유»로 셈 — 예전: 0건
+   · 같은 날 같은 종류는 한 번 */
+const AT_BASES = ['결석', '지각', '조퇴', '체험학습'];
+const AT_RS = { '질병': '질병', '무단': '무단', '기타': '기타', '가족대소사': '가족 대소사', '가족여행': '가족 여행' };
+const AT_OK = { '결석': ['질병', '무단', '기타'], '지각': ['질병', '무단', '기타'], '조퇴': ['질병', '무단', '기타'], '체험학습': ['가족 대소사', '가족 여행', '기타'] };
+export function attCanon(ty){
+  if(!ty) return null; const n = String(ty.name || '').trim();
+  if(n === '병결') return { base: '결석', reason: '질병' };
+  const b = AT_BASES.find(x => n.includes(x) && n !== x); if(!b) return null;
+  const r = AT_RS[n.replace(b, '').replace(/[()（）·\s]/g, '')];
+  return (r && AT_OK[b].includes(r)) ? { base: b, reason: r } : null;
+}
 export function tallyAttendance(types, recs, term){
   const z = () => [0, 0, 0];
   const t = { ab: z(), la: z(), eo: z(), ex: z() };
   const typeIds = r => (r && Array.isArray(r.typeIds) && r.typeIds.length) ? r.typeIds : (r && r.typeId ? [r.typeId] : []);
   (recs || []).forEach(r => {
     if(!r.date || r.date < term.start || r.date > term.end) return;
-    const ids = typeIds(r); const ty = ids.length ? (types || []).find(x => x.id === ids[0]) : null;
-    if(!ty) return;
-    let name = ty.name, reason = r.reason || '';
-    if(name === '병결'){ name = '결석'; reason = '질병'; }
-    if(name === '결석' || name === '지각' || name === '조퇴'){
-      const g = name === '결석' ? 'ab' : name === '지각' ? 'la' : 'eo';
-      t[g][reason === '질병' ? 0 : reason === '무단' ? 1 : 2]++;
-    } else if(name === '체험학습'){
-      t.ex[reason === '가족 대소사' ? 0 : reason === '가족 여행' ? 1 : 2]++;
-    }
+    const seen = {};
+    typeIds(r).forEach(id => {
+      const ty = (types || []).find(x => x.id === id); if(!ty) return;
+      const cn = attCanon(ty);
+      const name = cn ? cn.base : ty.name, reason = cn ? cn.reason : (r.reason || '');
+      if(seen[name]) return; seen[name] = 1;
+      if(name === '결석' || name === '지각' || name === '조퇴'){
+        const g = name === '결석' ? 'ab' : name === '지각' ? 'la' : 'eo';
+        t[g][reason === '질병' ? 0 : reason === '무단' ? 1 : 2]++;
+      } else if(name === '체험학습'){
+        t.ex[reason === '가족 대소사' ? 0 : reason === '가족 여행' ? 1 : 2]++;
+      }
+    });
   });
   return t;
 }
