@@ -572,6 +572,10 @@ const canonHidden = t => { const c = canonOf(t); return !!c && !!baseTypeOf(c.ba
 const menuTypes = () => [...TYPES].sort((a,b)=>(a.order||0)-(b.order||0))
   .filter(t=>!HIDDEN_TYPE_NAMES.includes(t.name) && !canonHidden(t));
 const legacyByeong = t => t && t.name==='병결';
+/* 📊 v246 통계 · 엑셀 — 옛 항목(질병지각 · 병결 …)은 «기본 항목»으로 합쳐 셈 (출결표 · 나학평과 같은 숫자). 저장된 기록은 그대로 */
+const statTypeOf = t => { const c = t && canonOf(t); return (c && baseTypeOf(c.base)) || t; };
+const statTypes = () => TYPES.filter(t => !canonHidden(t));
+const statNames = tids => [...new Set((tids||[]).map(id => { const t = statTypeOf(TYPES.find(x=>x.id===id)); return t ? t.name : '기타'; }))];   // 같은 날 같은 종류는 한 번
 
 /* ── 🔒 월 단위 잠금 — 입력이 끝난 달은 잠근다 (수퍼·기관관리자만 잠금/해제) ── */
 let MONTH_LOCK = false;
@@ -595,6 +599,23 @@ async function loadMonthLock(c){
     const d = await getDoc(doc(db,'attendLocks', `${c.org}_${monthYM}`));
     MONTH_LOCK = d.exists() && d.data().locked === true;
   } catch(e){}
+}
+/* 🔒 v246 저장이 막혔을 때 — 그 사이 다른 분이 이 달을 잠갔는지 다시 확인. 잠겼으면 알리고 화면을 잠긴 모습으로 (true = 잠겨서 막힌 것) */
+let LOCK_RECHECK = null;
+async function monthLockHit(e){
+  if(!e || !/permission|insufficient/i.test(String(e.code||'') + ' ' + String(e.message||''))) return false;
+  if(MONTH_LOCK) return true;
+  const key0 = monthKey, ym0 = monthYM;
+  if(LOCK_RECHECK && LOCK_RECHECK.key === key0) return LOCK_RECHECK.p;      // 같은 달 · 같은 범위에서 잇달아 막히면 한 번만 확인
+  const me = { key: key0 }; LOCK_RECHECK = me;
+  me.p = (async () => {
+    let locked = false;
+    try { const org = (MONTH_SC && MONTH_SC.org) || ((Object.values(MONTH_CLS)[0]||{}).org || '');
+      if(org){ const d = await getDoc(doc(db,'attendLocks', `${org}_${ym0}`)); locked = d.exists() && d.data().locked === true; } } catch(_){}
+    if(locked && monthKey === key0 && monthYM === ym0){ MONTH_LOCK = true; MSEL = false; toast('🔒 방금 이 달이 잠겼어요 — 관리자가 잠금을 풀어야 고칠 수 있습니다.','err'); closeMonthMenu(); clearDragSel(); dragCells = []; loadMonthBody(true); }
+    return locked;
+  })().finally(()=>{ setTimeout(()=>{ if(LOCK_RECHECK === me) LOCK_RECHECK = null; }, 1500); });
+  return me.p;
 }
 /* ═════════ 📋 학기말 출결표 ═════════
    학생별 출결을 학기 단위로 집계해 생활기록부 형식의 표로 만든다.
@@ -1763,7 +1784,7 @@ async function applyBulk(typeId, reason){
   closeMonthMenu();
   const cells = [...dragCells];
   clearDragSel(); dragCells=[]; mselSync();
-  let ok=0; const key0 = monthKey;   // 🩹 v244 넣는 도중 달 · 반을 바꾸면 남은 칸은 넣지 않음 (새 달에 들어가지 않게) · 실제로 들어간 칸만 셈
+  let ok=0; const key0 = monthKey, lock0 = MONTH_LOCK;   // 🩹 v244 넣는 도중 달 · 반을 바꾸면 남은 칸은 넣지 않음 (새 달에 들어가지 않게) · 실제로 들어간 칸만 셈
   BULK_BUSY = true;
   try {
     for(const {sid, day} of cells){
@@ -1771,6 +1792,7 @@ async function applyBulk(typeId, reason){
       try { if(await setMonthCell(sid, day, typeId, true, reason)) ok++; } catch(e){}
     }
   } finally { BULK_BUSY = false; }
+  if(!lock0 && MONTH_LOCK) return;      // 🔒 v246 도중에 달이 잠김 — 안내를 덮지 않음
   toast(ok === cells.length ? `${ok}칸 입력 완료` : `${cells.length}칸 가운데 ${ok}칸만 입력됐어요${ok ? '' : ' — 권한 · 잠금을 확인해 주세요'}`, ok === cells.length ? 'ok' : 'err');
 }
 window.applyBulk = applyBulk;
@@ -1778,8 +1800,11 @@ window.applyBulk = applyBulk;
 async function applyBulkClear(){
   closeMonthMenu();
   const cells = [...dragCells];
+  const nMemo = cells.filter(({sid, day}) => { const cur = monthData[sid] && monthData[sid][day];      // 📝 v246 실제로 지울 수 있는 기록의 메모만 셈
+    return cur && cur.id && MONTH_CLS[sid] && canEditClass(MONTH_CLS[sid]) && !(clsById(cur.cid) && !canEditClass(clsById(cur.cid))) && cellMemo(cur); }).length;
+  if(nMemo && !confirm(`고른 칸 가운데 메모가 적힌 기록이 ${nMemo}건 있어요.\n\n기록과 메모를 함께 지울까요?`)){ if(!MSEL){ clearDragSel(); dragCells=[]; } mselSync(); return; }
   clearDragSel(); dragCells=[]; mselSync();
-  let n = 0; const key0 = monthKey;
+  let n = 0; const key0 = monthKey, lock0 = MONTH_LOCK;
   BULK_BUSY = true;
   try {
     for(const {sid, day} of cells){
@@ -1787,6 +1812,7 @@ async function applyBulkClear(){
       try { if(await clearMonthCell(sid, day, true)) n++; } catch(e){}
     }
   } finally { BULK_BUSY = false; }
+  if(!lock0 && MONTH_LOCK) return;      // 도중에 달이 잠김 — «방금 잠겼어요» 안내를 덮지 않음
   toast(n ? `${n}건 삭제 완료` : '지울 기록이 없었어요', n ? 'ok' : 'info');
 }
 window.applyBulkClear = applyBulkClear;
@@ -1903,7 +1929,7 @@ async function setMonthCell(sid, day, typeId, bulk, reason){
     else await fresh();
     if(still()) updateMonthCellUI(sid, day, typeId, reason||'');
     return true;
-  } catch(e){ toast('저장 실패: '+e.message,'err'); return false; }
+  } catch(e){ if(await monthLockHit(e)) return false; toast('저장 실패: '+e.message,'err'); return false; }
 }
 window.setMonthCell = setMonthCell;
 
@@ -1916,15 +1942,18 @@ async function clearMonthCell(sid, day, bulk){
   const cur = md[sid] && md[sid][day];
   if(!cur || !cur.id) return;
   if(clsById(cur.cid) && !canEditClass(clsById(cur.cid))){ if(!bulk) toast('다른 반 기록이라 지울 수 없어요.','err'); return; }
+  if(!bulk){ const mm = cellMemo(cur);      // 📝 v246 메모가 적힌 기록은 한 번 묻고 지움 (메모도 함께 사라지므로)
+    if(mm && !confirm(`${(STUDENTS[sid]||{}).name||''} · ${Number(monthYM.slice(5))}월 ${day}일 기록에 메모가 있어요.\n\n「${mm.length>60?mm.slice(0,60)+'…':mm}」\n\n기록과 메모를 함께 지울까요?`)) return; }
   try {
     await deleteDoc(doc(db,'studentAttendance',cur.id)); saDrop();
     if(cur.raw) alogRec('del', cur.id, cur.raw, null);
     if(md[sid]) delete md[sid][day];
     if(monthKey === key0 && monthData === md) updateMonthCellUI(sid, day, null);
     return true;
-  } catch(e){ toast('삭제 실패: '+e.message,'err'); return false; }
+  } catch(e){ if(await monthLockHit(e)) return false; toast('삭제 실패: '+e.message,'err'); return false; }
 }
 window.clearMonthCell = clearMonthCell;
+function cellMemo(cur){ return String((cur && (cur.memo || (cur.raw && cur.raw.memo))) || '').trim(); }
 
 /* 🗑 v174 날짜 머리 — 이 날 기록 한 번에 지우기 (쉬는 날에 잘못 넣었을 때) · 10초 되돌리기 */
 function monthDayItems(day){
@@ -2795,7 +2824,7 @@ function paintLive(org, marks, isToday){
     });
     const flagN = Object.keys(flagged).length;
     const cnt = {};
-    Object.values(flagged).forEach(f=>{ cnt[f.t.name] = cnt[f.t.name]||{n:0,color:f.t.color,names:[]}; cnt[f.t.name].n++; cnt[f.t.name].names.push(f.name); });
+    Object.values(flagged).forEach(f=>{ const st = statTypeOf(f.t); cnt[st.name] = cnt[st.name]||{n:0,color:st.color,names:[]}; cnt[st.name].n++; cnt[st.name].names.push(f.name); });
     const rate = roster ? Math.round((roster-flagN)/roster*1000)/10 : 0;
     totRoster+=roster; totFlag+=flagN; totAbsent+=flagN;
     if(roster) CH.push({ label:(c.grade?'['+c.grade+'] ':'')+c.name, pct:rate, right:`${rate}%`, sub:`${roster-flagN}/${roster}명`, tone: MiniChartTone(rate) });
@@ -2992,7 +3021,7 @@ async function buildStat(){
     const s = STUDENTS[r.studentId];
     if(isOnLeave(s, r.date)) return;  // 휴학 중 기록은 무시
     const tids = recTypes(r);
-    tids.forEach(id=>{ const tn = typeName(id); b.counts[tn]=(b.counts[tn]||0)+1; });
+    statNames(tids).forEach(tn=>{ b.counts[tn]=(b.counts[tn]||0)+1; });
     b.recorded++;
     // 그 날의 모든 항목이 «출석 인정»일 때만 출석으로 센다 (하나라도 결석 처리면 결석)
     if(tids.length && tids.every(id=>presentIds.has(id))) b.present++;
@@ -3020,7 +3049,7 @@ function renderStatStudent(byStud, totalDays, minDate, maxDate){
   const list = Object.values(byStud).sort((a,b)=>(a.className+a.name).localeCompare(b.className+b.name,'ko'));
   if(!list.length){ $I('st-body').innerHTML='<div class="acard"><p class="empty">대상 학생이 없습니다.</p></div>'; return; }
   // 등장하는 출결 항목들 (열 구성)
-  const cols = TYPES.map(t=>t.name);
+  const cols = statTypes().map(t=>t.name);
   const rows = list.map(b=>{
     const denom = b.myTotal!=null ? b.myTotal : totalDays;
     const rate = denom? Math.round(b.present/denom*100) : 0;
@@ -3065,7 +3094,7 @@ function renderStatGroup(byStud, totalDays, key, label){
     groups[g].possible += (b.myTotal!=null ? b.myTotal : totalDays);
     Object.entries(b.counts).forEach(([k,v])=>groups[g].counts[k]=(groups[g].counts[k]||0)+v);
   });
-  const cols = TYPES.map(t=>t.name);
+  const cols = statTypes().map(t=>t.name);
   // 학년별/반별은 학년순, 그 외(부서 등)는 이름순
   const useGradeSort = (key==='grade' || key==='className');
   const sortFn = useGradeSort
@@ -3109,7 +3138,7 @@ function renderStatAll(byStud, totalDays, minDate, maxDate){
   const allCounts = {};
   list.forEach(b=>Object.entries(b.counts).forEach(([k,v])=>allCounts[k]=(allCounts[k]||0)+v));
   const stat=(label,val,color)=>`<div style="flex:1;min-width:90px;background:var(--iv);border-radius:10px;padding:14px;text-align:center"><div style="font-size:22px;font-weight:800;color:${color||'var(--gm)'}">${val}</div><div style="font-size:11px;color:var(--ts);margin-top:2px">${label}</div></div>`;
-  const typeRows = TYPES.map(t=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--ivd);font-size:13px"><span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${t.color};margin-right:6px"></span>${t.name}</span><span style="font-weight:700">${allCounts[t.name]||0}건</span></div>`).join('');
+  const typeRows = statTypes().map(t=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--ivd);font-size:13px"><span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${t.color};margin-right:6px"></span>${t.name}</span><span style="font-weight:700">${allCounts[t.name]||0}건</span></div>`).join('');
   $I('st-body').innerHTML = `
     <div class="acard">
       <h3 class="actitle">전체 출석 현황 · 수업일 ${totalDays}일</h3>
@@ -3129,7 +3158,7 @@ async function downloadStatExcel(){
   if(!_statCache){ toast('먼저 통계를 조회하세요.','err'); return; }
   if(!(await needXLSX())) return;      // 📦 v241 엑셀 도구를 그때 받음
   const {byStud, totalDays, terms} = _statCache;
-  const cols = TYPES.map(t=>t.name);
+  const cols = statTypes().map(t=>t.name);
   const header = ['이름','학번','반','부서', ...cols, '수업일','출석률(%)'];
   const aoa = [header];
   Object.values(byStud).sort((a,b)=>(a.className+a.name).localeCompare(b.className+b.name,'ko')).forEach(b=>{
@@ -3180,7 +3209,7 @@ async function buildWeeklyStat(){
     if(!abn.length) return `<tr><td style="padding:7px 10px;border-bottom:1px solid var(--ivd)">${c.grade?'['+c.grade+'] ':''}${c.name}</td><td colspan="2" style="padding:7px 10px;border-bottom:1px solid var(--ivd);color:var(--tl)">특이사항 없음</td></tr>`;
     // 유형별 카운트
     const byType={};
-    abn.forEach(r=> recTypes(r).forEach(id=>{ const t=typeById[id]; if(t && !t.isPresent){ byType[t.name]=(byType[t.name]||0)+1; } }));
+    abn.forEach(r=> statNames(recTypes(r).filter(id=>{ const t=typeById[id]; return t && !t.isPresent; })).forEach(n=>{ byType[n]=(byType[n]||0)+1; }));
     const typeSummary = Object.entries(byType).map(([n,cnt])=>`${n} ${cnt}`).join(', ');
     const detail = abn.sort((a,b)=>a.date.localeCompare(b.date)).map(r=>{
       const bad = recTypes(r).map(id=>typeById[id]).filter(t=>t && !t.isPresent);
@@ -3195,7 +3224,7 @@ async function buildWeeklyStat(){
   // 전체 요약
   const allAbn = recs.filter(r=> recTypes(r).some(id=>{ const t=typeById[id]; return t && !t.isPresent; }));
   const totalByType={};
-  allAbn.forEach(r=> recTypes(r).forEach(id=>{ const t=typeById[id]; if(t && !t.isPresent){ totalByType[t.name]=(totalByType[t.name]||0)+1; } }));
+  allAbn.forEach(r=> statNames(recTypes(r).filter(id=>{ const t=typeById[id]; return t && !t.isPresent; })).forEach(n=>{ totalByType[n]=(totalByType[n]||0)+1; }));
   const totalSummary = Object.entries(totalByType).map(([n,cnt])=>`${n} ${cnt}건`).join(' · ') || '특이사항 없음';
 
   body.innerHTML = `
@@ -3430,7 +3459,7 @@ function drawSR(){
   const offs = st.recs.filter(srIsOff);
   // 요약 — 수업일 기록만 (통계와 같은 기준)
   const cnt = {};
-  school.forEach(x=>{ recTypes(x.r).forEach(id=>{ if(id===(d&&d.id)) return; const k = id; cnt[k] = cnt[k] || { n:0, rs:{} }; cnt[k].n++; const rr = x.r.reason || (legacyByeong(TYPES.find(t=>t.id===id)) ? '질병' : ''); if(rr) cnt[k].rs[rr] = (cnt[k].rs[rr]||0)+1; }); });
+  school.forEach(x=>{ const seen = {}; recTypes(x.r).forEach(id=>{ if(id===(d&&d.id)) return; const t0 = TYPES.find(t=>t.id===id), cn0 = canonOf(t0), k = (statTypeOf(t0)||{id}).id; if(seen[k]) return; seen[k] = 1;      /* 📊 v246 통계 표와 같게 — 옛 항목은 기본 항목 칩으로 · 같은 날 같은 종류는 한 번 */ cnt[k] = cnt[k] || { n:0, rs:{} }; cnt[k].n++; const rr = (cn0 && k !== id) ? cn0.reason : (x.r.reason || (legacyByeong(t0) ? '질병' : '')); if(rr) cnt[k].rs[rr] = (cnt[k].rs[rr]||0)+1; }); });
   const nAll = school.filter(nonP).length;
   const chips = [`<button type="button" class="${st.filt===''?'on':''}" data-sra="filt" data-f=""><b>${nAll}</b><span>출석 아닌 기록</span></button>`]
     .concat(TYPES.filter(t=>cnt[t.id]).map(t=>`<button type="button" class="${st.filt===t.id?'on':''}" data-sra="filt" data-f="${t.id}"><b style="color:${t.color}">${cnt[t.id].n}</b><span>${esc(t.name)}${Object.keys(cnt[t.id].rs).length?' · '+Object.entries(cnt[t.id].rs).map(([k,v])=>`${esc(k)} ${v}`).join(' · '):''}</span></button>`))
@@ -3442,7 +3471,7 @@ function drawSR(){
     </div>` : '';
   let vis = st.recs;
   if(st.filt==='off') vis = offs;
-  else if(st.filt) vis = school.filter(x=>recTypes(x.r).includes(st.filt));
+  else if(st.filt) vis = school.filter(x=>recTypes(x.r).some(id=>id===st.filt || (statTypeOf(TYPES.find(t=>t.id===id))||{}).id===st.filt));
   else vis = st.recs.filter(x=>st.showP || nonP(x) || srIsOff(x));
   const rows = vis.map(x=>{
     const r = x.r, off = srIsOff(x), lv = isOnLeave(s, r.date);
