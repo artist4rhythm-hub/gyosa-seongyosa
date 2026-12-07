@@ -4,7 +4,7 @@
    · 학기 설정: 학기 정보 · 반과 담임 · 칸(과목 · 출결 · 담임평가 …) · 검토 순서와 검토관 · 담임평가 · 공통 목록 · 영문 · 용어 · 지난 나학평 가져오기
    ═══════════════════════════════════════════════════════════ */
 import * as IMP from './nhp-import.js?v=220';
-import * as GRP from './nhp-groups.js?v=222';
+import * as GRP from './nhp-groups.js?v=248';
 import * as KEEP from './nhp-keep.js?v=222';
 import * as ACTS from './nhp-acts.js?v=238';
 
@@ -921,7 +921,7 @@ async function mxAdd(r, sec){
     let id;
     if(old){ mine(); await A.saveSub(old.id, { removed: false, turn: C.turnOf(Object.assign({}, old, { removed: false })) }); id = old.id; }
     else if(r.kind === 'subj'){
-      const extra = sib ? Object.assign({ type: sib.type || 'E', setup: JSON.parse(JSON.stringify(sib.setup || C.emptySetup(sib.type || 'E'))), order: sib.order || 100 }, key ? { share: key } : {}) : {};
+      const extra = sib ? Object.assign({ type: sib.type || 'E', setup: C.keepTn(JSON.parse(JSON.stringify(sib.setup || C.emptySetup(sib.type || 'E'))), null), order: sib.order || 100 }, key ? { share: key } : {}) : {};
       id = await newCell(sec, 'subj', r.name, extra);
       if(key && sib && !sib.share && key === 'sh_' + sib.id && sib.state !== 'done'){ mine(); await A.saveSub(sib.id, { share: key }); }
     } else id = await newCell(sec, r.kind);
@@ -990,13 +990,97 @@ function mxDepts(){
   };
 }
 
+/* ↕ v248 출력 순서 — 교과 줄을 끌어서, 모든 반이 같은 순서로 (저장을 눌러야 반영 · 그 전에는 아무것도 안 바뀜)
+   · 칸의 order 한 필드만 고쳐 씀 (학생 입력 · 평가 틀 · 맡은 선생님 · 상태는 그대로) · 담임 칸 · 공통(담임평가 · 출결 …)은 자리가 정해져 있어 여기 없음
+   · 한 반에 같은 이름이 둘이면 줄이 따로 · 조 편성 칸은 같은 과목 줄을 따라감 */
+let ORD = null, ORD_DRAG = '', ORD_TERM = '';      // ORD: 저장 전 줄 순서(key 배열) — null이면 지금 저장된 순서
+function ordModel(t){
+  if(ORD && ORD_TERM !== t.id) ORD = null;      // 다른 학기로 옮기면 끌어 둔 순서는 버림
+  const secs = (t.sections || []).slice();
+  const at = {}; A.SUBS.forEach((s, i) => { at[s.id] = i; });
+  const by = {};
+  A.SUBS.filter(s => !s.removed && s.kind === 'subj').forEach(s => {
+    let key = 's:' + C.normKey(s.name);
+    if(!s.grp){ let n = 2; while(by[key] && by[key].cells[s.secId]) key = 's:' + C.normKey(s.name) + '#' + (n++); }
+    const r = (by[key] = by[key] || { key, name: s.name, cells: {}, grp: [], ord: 1e9 });
+    if(s.grp) r.grp.push(s); else r.cells[s.secId] = s;
+    r.ord = Math.min(r.ord, s.order || 100);
+  });
+  const saved = Object.values(by).sort((a, b) => a.ord - b.ord || a.name.localeCompare(b.name, 'ko'));
+  let rows = saved;
+  if(ORD){ const ix = {}; ORD.forEach((k, i) => { ix[k] = i; }); rows = saved.slice().sort((a, b) => (ix[a.key] === undefined ? 1e6 + saved.indexOf(a) : ix[a.key]) - (ix[b.key] === undefined ? 1e6 + saved.indexOf(b) : ix[b.key])); }
+  // 저장하면 바뀔 칸 — 줄 번호대로 100, 101 …
+  const ch = []; rows.forEach((r, i) => { Object.values(r.cells).concat(r.grp).forEach(s => { if((s.order || 0) !== 100 + i) ch.push({ s, to: 100 + i }); }); });
+  // 교과 자리(100 ~) 안에 끼어 있는 담임 칸(예전에 ▲▼로 교과와 자리를 바꾼 것)은 정해진 자리로 — 교과 사이에 섞여 나오지 않게
+  A.SUBS.filter(s => !s.removed && s.kind !== 'subj' && C.KINDS[s.kind] && (s.order || 0) >= 100 && (s.order || 0) < 100 + rows.length).forEach(s => ch.push({ s, to: C.KINDS[s.kind].order, fixed: true }));
+  // 지금 반마다 실제 출력 순서가 이 줄 순서와 다른 반 (저장 전 알림)
+  const off = new Set();
+  secs.forEach(sec => { const want = rows.filter(r => r.cells[sec.id]).map(r => r.cells[sec.id].id);
+    const now = want.map(id => A.subOf(id)).filter(Boolean).slice().sort((a, b) => (a.order || 0) - (b.order || 0) || at[a.id] - at[b.id]).map(s => s.id);      // 같은 번호면 출력과 같이 지금 놓인 차례
+    if(now.join() !== want.join()) off.add(sec.id); });
+  return { secs, rows, ch, off, dirty: !!ORD && ORD.join() !== saved.map(r => r.key).join() };
+}
+function ordHTML(t){
+  const M = ordModel(t);
+  if(!M.rows.length) return '<div class="nh-info">아직 교과 칸이 없어요 — «☰ 반별로»에서 과목을 더한 뒤 순서를 정해요.</div>';
+  const secN = new Set(M.ch.map(x => x.s.secId)).size;
+  return `<div class="ord-top"><div class="nh-desc" style="margin:0">교과 줄을 <b>끌어서</b> 위아래로 옮기거나 ▲▼를 눌러요. <b>저장</b>하면 모든 반의 통지표가 이 순서로 나와요 — 그 반에 없는 과목은 건너뛰어요. 담임평가 · 출결 같은 담임 칸은 자리가 정해져 있어요.</div>
+      <div class="ord-act">${M.off.size ? `<span class="ch warn" title="지금은 이 반들의 순서가 아래 줄 순서와 달라요 — 저장하면 맞춰져요">순서가 다른 반 ${M.off.size}곳</span>` : '<span class="ch ok">모든 반이 이 순서</span>'}
+        <button class="nh-btn sm" data-ord="reset"${M.dirty ? '' : ' disabled'}>처음으로</button>
+        <button class="nh-btn sm g" data-ord="save"${M.ch.length ? '' : ' disabled'}>${M.ch.length ? `저장 — ${secN}개 반 · ${M.ch.length}칸` : '바뀐 것 없음'}</button></div></div>
+    <div class="ord-sc"><table class="ord-t"><thead><tr><th class="on">교과 (출력 순서)</th>${M.secs.map(sec => `<th class="${M.off.has(sec.id) ? 'off' : ''}" title="${esc(C.secLabel(sec))}${M.off.has(sec.id) ? ' — 지금은 순서가 달라요' : ''}"><span>${esc(C.secLabel(sec))}</span></th>`).join('')}</tr></thead>
+      <tbody>${M.rows.map((r, i) => `<tr draggable="true" data-ordk="${esc(r.key)}"><td class="on"><span class="ord-g" aria-hidden="true"></span><b class="ord-no">${i + 1}</b><span class="ord-nm" title="${esc(r.name)}">${esc(r.name)}</span>${r.grp.length ? `<span class="ch gray" title="조 편성 칸 ${r.grp.length}개도 이 줄을 따라가요">조 ${r.grp.length}</span>` : ''}
+          <span class="ord-ud"><button class="nh-btn xs" data-ordup="${esc(r.key)}" aria-label="${esc(r.name)} 위로"${i ? '' : ' disabled'}>▲</button><button class="nh-btn xs" data-orddn="${esc(r.key)}" aria-label="${esc(r.name)} 아래로"${i < M.rows.length - 1 ? '' : ' disabled'}>▼</button></span></td>
+          ${M.secs.map(sec => { const c = r.cells[sec.id]; return `<td>${c ? `<i class="ord-d" title="${esc(C.secLabel(sec))} · ${esc(r.name)}"></i>` : '<i class="ord-x" aria-hidden="true"></i>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function ordMove(key, to){      // to: 놓일 자리(0부터)
+  const M = ordModel(A.TERM); const ks = M.rows.map(r => r.key); const i = ks.indexOf(key); if(i < 0) return;
+  to = Math.max(0, Math.min(ks.length - 1, to)); if(to === i) return;
+  ks.splice(i, 1); ks.splice(to, 0, key); ORD = ks; ORD_TERM = A.TERM.id;
+  const root = document.getElementById('ord-root'); if(root){ root.innerHTML = ordHTML(A.TERM); const b = root.querySelector(`[data-ordk="${CSS.escape(key)}"]`); if(b) b.classList.add('moved'); }
+}
+async function ordSave(){
+  const M = ordModel(A.TERM); if(!M.ch.length) return;
+  const nFix = M.ch.filter(x => x.fixed).length, nGrp = M.ch.filter(x => x.s.grp).length;
+  const secs = [...new Set(M.ch.map(x => x.s.secId))].map(id => A.secOf(id)).filter(Boolean).map(C.secLabel);
+  if(!(await A.confirm('↕ 출력 순서 저장', `교과 <b>${M.rows.length}줄</b>의 순서를 모든 반에 맞춰요 — <b>${secs.length}개 반 · ${M.ch.length}칸</b>의 순서가 바뀌어요.<div class="nh-info" style="margin:10px 0 0">칸의 «순서»만 바뀌어요. 학생 입력 · 평가 틀 · 맡은 선생님 · 검토 상태는 그대로예요. 되돌리려면 ⏱ 설정 타임머신${nGrp ? ` (조 편성 칸 ${nGrp}개의 순서는 타임머신에 남지 않아요)` : ''}.${nFix ? ` 교과 사이에 끼어 있던 담임 칸 ${nFix}개는 정해진 자리로 돌아가요.` : ''}</div><div class="nh-desc" style="margin:8px 0 0">${esc(secs.join(' · '))}</div>`, '저장'))) return;
+  window.showLoading && showLoading('순서를 맞추는 중…'); let n = 0, bad = 0;
+  try{
+    const list = ordModel(A.TERM).ch.filter(x => { const s = A.subOf(x.s.id); return s && !s.removed; });
+    for(let i = 0; i < list.length; i += 300){
+      const part = list.slice(i, i + 300);
+      try{ mine(); const bt = FS.writeBatch(A.db); part.forEach(x => bt.update(FS.doc(A.db, 'nhpSubjects', x.s.id), { order: x.to })); await bt.commit(); part.forEach(x => { const s = A.subOf(x.s.id); if(s) s.order = x.to; }); n += part.length; }
+      catch(e){ bad += part.length; console.warn('출력 순서', e); }
+    }
+  } finally{ window.hideLoading && hideLoading(); }
+  A.SUBS.sort((x, y) => (x.order || 0) - (y.order || 0));
+  if(!bad) ORD = null;
+  A.toast(bad ? `${n}칸은 바꿨고 ${bad}칸은 못 바꿨어요 — 다시 «저장»을 눌러 주세요` : `출력 순서를 모든 반에 맞췄어요 (${n}칸) — 되돌리려면 ⏱ 설정 타임머신`, bad ? 'err' : ''); PANE = 'cells'; rerender();
+}
+function ordBind(el){
+  const root = el.querySelector('#ord-root'); if(!root) return;
+  root.addEventListener('click', e => { const b = e.target.closest('[data-ordup],[data-orddn],[data-ord]'); if(!b || b.disabled) return; const d = b.dataset;
+    if(d.ordup || d.orddn){ const k = d.ordup || d.orddn; const ks = ordModel(A.TERM).rows.map(r => r.key); ordMove(k, ks.indexOf(k) + (d.ordup ? -1 : 1)); const nb = root.querySelector(`[data-ord${d.ordup ? 'up' : 'dn'}="${CSS.escape(k)}"]`); if(nb && !nb.disabled) nb.focus(); return; }
+    if(d.ord === 'reset'){ ORD = null; root.innerHTML = ordHTML(A.TERM); return; }
+    if(d.ord === 'save'){ ordSave(); return; } });
+  const rowAt = e => e.target.closest && e.target.closest('tr[data-ordk]');
+  const clear = () => root.querySelectorAll('.dz-a,.dz-b,.drag').forEach(x => x.classList.remove('dz-a', 'dz-b', 'drag'));
+  root.addEventListener('dragstart', e => { const r = rowAt(e); if(!r) return; ORD_DRAG = r.dataset.ordk; r.classList.add('drag'); try{ e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ORD_DRAG); }catch(x){} });
+  root.addEventListener('dragover', e => { const r = rowAt(e); if(!r || !ORD_DRAG) return; e.preventDefault(); const bx = r.getBoundingClientRect(); const after = e.clientY > bx.top + bx.height / 2;
+    root.querySelectorAll('.dz-a,.dz-b').forEach(x => x.classList.remove('dz-a', 'dz-b')); if(r.dataset.ordk !== ORD_DRAG) r.classList.add(after ? 'dz-b' : 'dz-a'); });
+  root.addEventListener('drop', e => { const r = rowAt(e); if(!r || !ORD_DRAG) return; e.preventDefault(); const key = ORD_DRAG; ORD_DRAG = '';
+    const bx = r.getBoundingClientRect(); const after = e.clientY > bx.top + bx.height / 2; const ks = ordModel(A.TERM).rows.map(x => x.key); const from = ks.indexOf(key); let to = ks.indexOf(r.dataset.ordk) + (after ? 1 : 0); if(from < to) to--; clear(); ordMove(key, to); });
+  root.addEventListener('dragend', () => { ORD_DRAG = ''; clear(); });
+}
+
 /* ── 칸 ── */
 function cellsHTML(t){
   if(!CV) CV = cvLoad() || (innerWidth >= 900 ? 'mx' : 'list');
-  const tabs = `<div class="nh-tabs mx-cv" style="border:0;padding:0;margin:0 0 10px"><button data-cv="mx" class="${CV === 'mx' ? 'on' : ''}">▦ 한눈에 (과목 × 반)</button><button data-cv="list" class="${CV === 'list' ? 'on' : ''}">☰ 반별로</button></div>`;
+  const tabs = `<div class="nh-tabs mx-cv" style="border:0;padding:0;margin:0 0 10px"><button data-cv="mx" class="${CV === 'mx' ? 'on' : ''}">▦ 한눈에 (과목 × 반)</button><button data-cv="list" class="${CV === 'list' ? 'on' : ''}">☰ 반별로</button><button data-cv="ord" class="${CV === 'ord' ? 'on' : ''}">↕ 출력 순서</button></div>`;
+  if(CV === 'ord') return tabs + `<div id="ord-root">${ordHTML(t)}</div>`;
   if(CV === 'mx') return tabs + `<div id="mx-root">${mxHTML(t)}</div>
     <div data-grp>${GRP.paneHTML(A)}</div>
-    <div class="nh-desc" style="margin-top:12px">💡 칸 순서 바꾸기 · 칸 이름(출력 이름) · 듣는 학생 고르기 · 시간표에서 새 과목 가져오기는 <b>«☰ 반별로»</b> 보기에서 해요.</div>`;
+    <div class="nh-desc" style="margin-top:12px">💡 교과 순서는 <b>«↕ 출력 순서»</b>에서 모든 반을 한눈에 보며 정해요 · 칸 이름(출력 이름) · 듣는 학생 고르기 · 시간표에서 새 과목 가져오기는 <b>«☰ 반별로»</b> 보기에서 해요.</div>`;
   return tabs + cellsListHTML(t);
 }
 function cellsListHTML(t){
@@ -1125,7 +1209,7 @@ function printPaneHTML(){
    · 승인(잠김)된 칸은 건드리지 않음 · 함께 쓰기로 묶인 칸은 같이 맞춤 · 스위치로 언제든 되돌릴 수 있어 따로 보관하지 않음 (쓰기를 칸마다 한 번만) */
 let TN_OPEN = {};
 const tnOff = s => !!((s && s.setup) || {}).noT;
-const tnName = s => s.printTeacher || names(s.teacherUids).join(', ') || '—';
+const tnName = s => ((((s.setup || {}).tn || {}).per) ? '학생마다 다르게 · ' : '') + (s.printTeacher || names(C.printTeachers(s)).join(', ') || '—');      // 👤 v248 도움(입력만) 선생님은 빼고
 function tnModel(){
   const by = {}; const secs = (A.TERM && A.TERM.sections) || [];
   const secIx = s => { const i = secs.findIndex(x => x.id === s.secId); return s.grp ? 1e6 : (i < 0 ? 1e5 : i); };
@@ -1273,6 +1357,7 @@ function bindSetup(el){
   const t = A.TERM;
   el.querySelectorAll('[data-csec]').forEach(s => s.onchange = () => { SEC = s.value; PANE = 'cells'; rerender(); });
   mxBind(el);
+  ordBind(el);
   el.onclick = async e => {
     const b = e.target.closest('button'); if(!b) return;
     const d = b.dataset;
@@ -1281,7 +1366,10 @@ function bindSetup(el){
     if(d.tnx !== undefined){ TN_OPEN[d.tnx] = !TN_OPEN[d.tnx]; tnRedraw(); const nb = el.querySelector(`[data-tnx="${CSS.escape(d.tnx)}"]`); if(nb) nb.focus(); return; }
     if(d.st === 'redraw'){ rerender(); return; }
     if(d.st === 'keep'){ KEEP.openKeep(A, { saveTerm, updateSections, saveReview, saveLists, mine, applyReview: () => applyReview(A.TERM), after: () => { PRT = null; try{ CFG0 = JSON.parse(JSON.stringify(A.CFG)); }catch(e){} rerender(); } }); return; }
-    if(d.cv){ CV = d.cv; cvSave(CV); PANE = 'cells'; rerender(); return; }
+    if(d.cv){
+      if(CV === 'ord' && d.cv !== 'ord' && ORD && ordModel(A.TERM).dirty && !(await A.confirm('저장하지 않은 순서가 있어요', '끌어서 바꾼 출력 순서를 아직 저장하지 않았어요. 버리고 다른 보기로 갈까요?', '버리고 가기'))) return;
+      if(d.cv !== 'ord') ORD = null;
+      CV = d.cv; cvSave(CV); PANE = 'cells'; rerender(); return; }
     if(d.st === 'saveprint'){ await savePrint(); return; }
     if(d.st === 'shareall'){ await shareAll(); return; }
     if(d.st === 'prtsample'){ await printSample(); return; }
@@ -1514,7 +1602,7 @@ async function editCellName(id){
   const m = A.modal(`${esc(A.subLabel(s))} — 이름 · 출력`, `<div class="frow">
       ${s.kind === 'subj' ? `<div class="fl"><label>과목 이름 (나학평 화면)</label><input class="nh-in" data-k="name" value="${esc(s.name || '')}"></div>` : `<div class="fl"><label>칸 이름</label><input class="nh-in" data-k="name" value="${esc(s.name || '')}"></div>`}
       <div class="fl"><label>출력 과목명 (비우면 위와 같음)</label><input class="nh-in" data-k="printName" value="${esc(s.printName || '')}"></div></div>
-    <div class="fl"><label>출력 교사 이름 (비우면 맡은 선생님 · 외부 강사 이름 등)</label><input class="nh-in" data-k="printTeacher" value="${esc(s.printTeacher || '')}" placeholder="${esc(names(s.teacherUids).join(', '))}"></div>`,
+    <div class="fl"><label>출력 교사 이름 (비우면 맡은 선생님 · 외부 강사 이름 등)</label><input class="nh-in" data-k="printTeacher" value="${esc(s.printTeacher || '')}" placeholder="${esc(names(C.printTeachers(s)).join(', '))}"></div>`,
     '<button class="nh-btn" data-c>취소</button><button class="nh-btn p" data-ok>저장</button>');
   m.box.querySelector('[data-c]').onclick = () => m.close();
   m.box.querySelector('[data-ok]').onclick = async () => {
@@ -1639,7 +1727,7 @@ async function shareCells(base, pick, opt){
     if(s.state === 'done'){ locked++; continue; }   // 승인(잠김) 칸은 규칙상 묶음도 못 바꿈 — 다시 연 뒤에
     const patch = { share: key };
     if(s.state === 'draft'){
-      const old = s.setup || {}, nu = JSON.parse(JSON.stringify(base.setup || {}));
+      const old = s.setup || {}, nu = C.keepTn(JSON.parse(JSON.stringify(base.setup || {})), old);      // 👤 v248 tn은 그 칸 것 그대로
       patch.setup = nu; if((s.type || 'E') !== (base.type || 'E')) patch.type = base.type || 'E';
       // 입력을 못 읽으면 여기서 멈춤 (빈 입력으로 잘못 알고 틀만 바꾸지 않게)
       const snap = await FS.getDoc(FS.doc(A.db, 'nhpEntries', s.id)); const rows = (snap.exists() && snap.data().rows) || {};
@@ -1706,7 +1794,7 @@ async function inheritNow(){
         const p = C.findPrev(prev, s.name, sec ? sec.gradeNo : 0);
         const inh = C.inheritSetup(p, { keepOverview: ov });
         if(!inh) continue;
-        await save(s.id, { type: inh.type, setup: C.setupForType(inh.setup, inh.type), inheritedFrom: src, printName: s.printName || inh.printName || '' });
+        await save(s.id, { type: inh.type, setup: C.keepTn(C.setupForType(inh.setup, inh.type), s.setup), inheritedFrom: src, printName: s.printName || inh.printName || '' });
         n++;
       }
       A.toast(n ? `${n}과목에 평가 틀을 넣었어요 ✓` : '이어받을 과목이 없었어요 (이름이 같은 과목이 없거나 이미 항목이 있음)');

@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=245';
+import * as TH from './nhp-theme.js?v=248';
 export { TH };
 
 export const ORG = 'daniel';
@@ -170,6 +170,7 @@ export function inheritSetup(p, opt){
   opt = opt || {};
   if(!p) return null;
   const s = JSON.parse(JSON.stringify(p.setup || {}));
+  delete s.tn;      // 👤 v248 누구 이름이 나가는지는 학기 · 칸마다 새로 (선생님 · 학생이 바뀜)
   // 서술 칸 — «같은 글»이었던 칸은 같은 글 칸으로 남기고 글은 비운다 (개관은 학기마다 바뀜) · «개관 글도 가져오기»면 그대로
   if(Array.isArray(s.narr)) s.narr = s.narr.map(n => Object.assign({}, n, { each: isEach(n), fixed: (!isEach(n) && opt.keepOverview) ? (n.fixed || '') : '' }));
   return { type: p.type || 'E', setup: s, printName: p.printName || '' };
@@ -187,7 +188,7 @@ export function setupForType(prevSetup, type){
   const p = prevSetup || {};
   // 방식을 바꿔도 이미 만든 항목 · 서술 칸은 남긴다 (화면에서 안 보일 뿐)
   return Object.assign(base, p.items && p.items.length ? { items: p.items } : {},
-    p.narr && p.narr.length ? { narr: p.narr } : {}, p.score ? { score: p.score } : {}, p.a ? { a: p.a } : {}, p.r ? { r: p.r } : {}, p.noT ? { noT: true } : {}, p.narrGone && p.narrGone.length ? { narrGone: p.narrGone } : {});      // noT: 출력에 선생님 이름을 넣지 않음 (v216)
+    p.narr && p.narr.length ? { narr: p.narr } : {}, p.score ? { score: p.score } : {}, p.a ? { a: p.a } : {}, p.r ? { r: p.r } : {}, p.noT ? { noT: true } : {}, p.tn ? { tn: p.tn } : {}, p.narrGone && p.narrGone.length ? { narrGone: p.narrGone } : {});      // noT: 출력에 선생님 이름을 넣지 않음 (v216)
 }
 
 /* ═══ v144 평가 틀 양식 (평가 틀 › ① 양식) — 고른 뒤에도 칸 · 항목은 자유롭게 ═══ */
@@ -614,10 +615,37 @@ export function closureNote(holidays, term){
 const C = (id, x, o) => Object.assign({ id, x: x == null ? '' : String(x) }, o || {});
 const HD = { b: 1, al: 'c' };
 
-export function teacherText(sub, staffName){
+/* 👤 v248 이름이 나가는 선생님 — 맡은 선생님 가운데 «도움(입력만)»을 뺀 분 (setup.tn.help) */
+export function printTeachers(sub){
+  const hs = tnHelp((sub && sub.setup) || {});
+  return ((sub && sub.teacherUids) || []).filter(u => !hs.has(u));
+}
+/* 도움(입력만) 선생님 — setup.tn.help = { uid: true } (두 분이 같이 고쳐도 사람별로 합쳐지게 맵으로) */
+export function tnHelp(setup){
+  const h = ((setup || {}).tn || {}).help;
+  return new Set(Array.isArray(h) ? h : (h && typeof h === 'object') ? Object.keys(h).filter(k => h[k]) : []);
+}
+/* 틀을 다른 칸에 옮길 때 — «누구 이름이 나가는지»(tn)는 받는 칸 것 그대로 (선생님 · 학생이 칸마다 다름) */
+export function keepTn(nu, own){
+  const o = (own || {}).tn;
+  if(o) nu.tn = JSON.parse(JSON.stringify(o)); else delete nu.tn;
+  return nu;
+}
+/* 👤 v248 이 학생에게 나갈 선생님 — «학생마다 다르게»를 켜고 고른 분이 있을 때만 (없으면 null → 칸 기본) */
+export function studentTeachers(sub, sid){
+  const tn = ((sub && sub.setup) || {}).tn || {};
+  if(!tn.per || !sid) return null;
+  const mine = (tn.by || {})[sid];
+  if(!Array.isArray(mine) || !mine.length) return null;
+  const hit = printTeachers(sub).filter(u => mine.includes(u));
+  return hit.length ? hit : null;
+}
+export function teacherText(sub, staffName, sid){
   if((sub.setup || {}).noT) return '';      // 🙈 v216 이 칸은 출력에 선생님 이름을 넣지 않음 (평가 틀에서 켜고 끔)
+  const mine = studentTeachers(sub, sid);   // 👤 v248 학생마다 다른 담당 선생님
+  if(mine) return mine.map(u => staffName(u)).filter(Boolean).join(', ');
   if(sub.printTeacher) return sub.printTeacher;
-  return (sub.teacherUids || []).map(u => staffName(u)).filter(Boolean).join(', ');
+  return printTeachers(sub).map(u => staffName(u)).filter(Boolean).join(', ');
 }
 function narrRows(bid, sub, row, opt){
   const st = sub.setup || {};
@@ -754,7 +782,7 @@ export function blockFor(sub, ctx){
   if(row.off) return null;                               // 이 학생은 이 칸을 출력하지 않음
   const st = sub.setup || {};
   const bid = sub.id;
-  const teacher = teacherText(sub, staffName);
+  const teacher = teacherText(sub, staffName, stu.id);
   if(sub.kind === 'subj'){
     const t = sub.type || 'E';
     const tables = [];

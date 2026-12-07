@@ -13,7 +13,7 @@
    · v202 🗄 가져오기 서랍: 내 다른 반 · 다른 선생님 · 지난 학기의 «내용»(모든 학생 같은 글 · 학생별 글 · 5단계)을 같은 학생끼리 · 문장 모음(나만 — userMemos.nhpPhrases)
    · v201 🎉 특별활동: 활동 날짜의 출결(결석 · 지각 · 조퇴 · 체험학습 · 휴학)을 학생 칸에 보여 줌 · 수업일 모두 빠진 학생은 출석부대로 자동으로 뺌 · «한 곳에서» 화면(nhp-acts.js)
    ═══════════════════════════════════════════════════════════ */
-import * as SETUP from './nhp-setup.js?v=247';
+import * as SETUP from './nhp-setup.js?v=248';
 import * as ACTS from './nhp-acts.js?v=238';
 import * as CLUBS from './nhp-clubs.js?v=207';
 
@@ -413,7 +413,7 @@ function frDiff(was, wt, now, nt){
   const type = (wt || 'E') !== (nt || 'E');
   return { gone, neu, chg, order, norder, ngone, nneu, nchg, etc, type, any: !!(gone.length || neu.length || chg.length || order || norder || ngone.length || nneu.length || nchg.length || etc.length || type) };
 }
-const FR_ETC = { lay: '표 모양 (칸 너비 · 세부 칸)', score: '시험 성적', a: '출결 항목', r: '암송 · 읽기', mode: '평가 방식 세부', hide: '출력에서 빼기', cols: '단계 칸', lv: '단계 이름', noT: '출력에 선생님 이름 넣기 · 빼기' };
+const FR_ETC = { lay: '표 모양 (칸 너비 · 세부 칸)', score: '시험 성적', a: '출결 항목', r: '암송 · 읽기', mode: '평가 방식 세부', hide: '출력에서 빼기', cols: '단계 칸', lv: '단계 이름', noT: '출력에 선생님 이름 넣기 · 빼기', tn: '누구 이름이 나가는지 (도움 선생님 · 학생마다 담당)' };
 const typeKo = t => { const f = (C.FORMS || []).find(x => x.type === t); return f ? f.ko : (t || ''); };
 const itemLine = x => `${x.g ? `<span class="ch gray">${esc(x.g)}</span> ` : ''}${x.s ? `<span class="ch gray">${esc(x.s)}</span> ` : ''}${esc(x.t || '(글 없음)')}`;
 /* 오래된 것 정리 — 30일이 지난 것만: 지우지 않는 것(작성완료 · 틀 바꾸기 …)은 두고, 나머지는 하루에 하나(그날의 마지막)만 남김. 칸마다 사흘에 한 번 */
@@ -1517,7 +1517,8 @@ function keyZoneHTML(st, dis){
   const nStu = (SUB.studentIds || []).length;
   const canStu = !SUB.grp && SUB.state !== 'done' && (A.isMgr || (SUB.state === 'draft' && CAN.teacher));
   const who = SUB.grp ? '조 담당' : '선생님';
-  const tn = SUB.printTeacher || (SUB.teacherUids || []).map(A.staffName).filter(Boolean).join(', ') || '—';
+  const tnc = (st.tn || {}), tnPer = !!tnc.per;
+  const tn = (tnPer ? '학생마다 다르게 · ' : '') + (SUB.printTeacher || C.printTeachers(SUB).map(A.staffName).filter(Boolean).join(', ') || '—');
   const pn = SUB.printName || SUB.name || '';
   const row = (n, t, k, v, off, v2, w, act) => `<div class="kz-r"><span class="kz-n" aria-hidden="true">${n}</span><div class="kz-t"><b>${t}</b><small>${k}</small></div>
       <div class="kz-v"><div class="kz-vv"><span class="kz-chip${off ? ' off' : ''}">${v}</span>${v2 ? `<span class="kz-v2">${v2}</span>` : ''}</div><small>${w}</small></div><div class="kz-a">${act}</div></div>`;
@@ -1529,8 +1530,47 @@ function keyZoneHTML(st, dis){
       ${row(2, '출력 이름', '통지표에 찍히는 과목 이름', esc(pn), false, SUB.printName && SUB.printName !== SUB.name ? `칸 이름: ${esc(SUB.name)}` : '칸 이름과 같음', A.isMgr ? '«학기 설정 › 칸 › ☰ 반별로»에서 바꿔요' : '나학평 담당 선생님이 학기 설정에서 바꿔요', '')}
       ${row(3, `${who} 이름`, '출력에 넣을지', st.noT ? '넣지 않음' : '넣음', !!st.noT, st.noT ? '' : esc(tn), '끄면 미리보기 · 통지표 · PDF에 이름이 안 나와요 (맡은 선생님 · 검토는 그대로)',
         `<label class="nh-sw" title="끄면 이 칸의 출력에 ${who} 이름이 나오지 않아요 (예: 예배처럼 여러 분이 함께 맡는 칸)"><span>넣기</span><input type="checkbox" data-ej="tname" aria-label="출력에 ${who} 이름 넣기"${st.noT ? '' : ' checked'}${dis}><span class="sw" aria-hidden="true"></span></label>`)}
+      ${tnZoneHTML(st, dis, who)}
     </section>
     ${(SUB.inheritedFrom || (A.isMgr && CAN.setup)) ? `<div class="kz-out">${SUB.inheritedFrom ? '<span class="ch gray">지난 학기에서 이어받은 틀</span>' : ''}${A.isMgr && CAN.setup ? '<span class="nh-desc" style="margin:0">이 틀을 다른 선생님도 쓰게 하려면</span><button class="nh-btn xs" data-ej="saveform">⭐ 기관 양식으로 저장</button>' : ''}</div>` : ''}`;
+}
+/* 👤 v248 누구 이름이 나가는지 — 맡은 선생님을 «이름 나감 / 도움(입력만)»으로 나누고, 학생마다 담당 선생님을 고름
+   · 틀의 setup.tn = { help:[uid], per:true, by:{ 학생id:[uid] } } 에만 적음 (맡은 선생님 · 입력 권한 · 학생 입력은 그대로)
+   · 칸(블록)은 모두 같은 크기 · 같은 줄에 맞춤 */
+function tnZoneHTML(st, dis, who){
+  const uids = (SUB.teacherUids || []).filter(u => A.staffName(u));
+  if(st.noT || !uids.length) return '';
+  const tn = st.tn || {}, help = C.tnHelp(st), by = tn.by || {};
+  const pr = uids.filter(u => !help.has(u));
+  const chip = (u, on, attr, sub2) => `<button type="button" class="tnc${on ? ' on' : ''}${sub2 && !on ? ' hp' : ''}" ${attr} aria-pressed="${on ? 'true' : 'false'}"${dis}><b>${esc(A.staffName(u))}</b>${sub2 ? `<small>${sub2}</small>` : ''}</button>`;
+  const top = uids.map(u => chip(u, !help.has(u), `data-ej="tnhelp" data-u="${esc(u)}" title="누르면 «이름 나감 ↔ 도움(입력만)»이 바뀌어요"`, help.has(u) ? '도움 · 입력만' : '이름 나감')).join('');
+  const rows = !tn.per ? '' : `<div class="ktn-tb" role="table" aria-label="학생마다 통지표에 나갈 ${who}">
+        <div class="ktn-tr hd" role="row"><span class="ktn-s" role="columnheader">학생</span><span class="ktn-cs" role="columnheader">통지표에 나갈 ${who}</span></div>
+        ${SIDS.map(sid => { const mine = (Array.isArray(by[sid]) ? by[sid] : []).filter(u => pr.includes(u));
+          return `<div class="ktn-tr" role="row"><span class="ktn-s" role="cell" title="${esc(A.stuLabel(sid))}">${esc(A.stuName(sid))}</span><span class="ktn-cs" role="cell">${pr.map(u => chip(u, mine.includes(u), `data-ej="tnby" data-s="${esc(sid)}" data-u="${esc(u)}" aria-label="${esc(A.stuName(sid))} — ${esc(A.staffName(u))}"`, '')).join('')}${mine.length ? '' : '<i class="ktn-all">고르지 않음 — 모두 나감</i>'}</span></div>`; }).join('')}
+      </div>`;
+  return `<div class="kz-tn" data-tnz>
+      <div class="ktn-h"><b>누구 이름이 나가나요</b><small>이름을 누르면 «이름 나감 ↔ 도움(입력만)» — 도움 선생님도 입력은 똑같이 할 수 있어요</small></div>
+      <div class="ktn-cs top">${top}</div>
+      ${pr.length ? '' : '<div class="ktn-w">모두 «도움»이라 출력에 이름이 나가지 않아요</div>'}
+      ${SUB.printTeacher ? `<div class="ktn-w">이 칸은 학기 설정에서 출력 이름을 «${esc(SUB.printTeacher)}»(으)로 적어 두었어요 — 학생마다 고른 분이 있으면 그 학생은 고른 분 이름이 나가요</div>` : ''}
+      <div class="ktn-seg" role="group" aria-label="모든 학생 같게 · 학생마다 다르게"><button type="button" class="${tn.per ? '' : 'on'}" aria-pressed="${tn.per ? 'false' : 'true'}" data-ej="tnper" data-v="0"${dis}>모든 학생 같게</button><button type="button" class="${tn.per ? 'on' : ''}" aria-pressed="${tn.per ? 'true' : 'false'}" data-ej="tnper" data-v="1"${dis || (pr.length ? '' : ' disabled')}>학생마다 다르게</button></div>
+      ${rows}
+    </div>`;
+}
+/* setup.tn 고쳐 쓰기 — 빈 것은 남기지 않음 */
+function tnWrite(fn){
+  const st = Object.assign({}, SUB.setup || {});
+  const tn = JSON.parse(JSON.stringify(st.tn || {}));
+  fn(tn);
+  if(tn.help && !Object.keys(tn.help).length) delete tn.help;
+  if(tn.by){ Object.keys(tn.by).forEach(k => { if(!Array.isArray(tn.by[k]) || !tn.by[k].length) delete tn.by[k]; }); if(!Object.keys(tn.by).length) delete tn.by; }
+  if(!tn.per) delete tn.per;
+  if(Object.keys(tn).length) st.tn = tn; else delete st.tn;
+  SUB.setup = st; saveSetup();
+  const f = document.activeElement, fs = f && f.dataset && f.dataset.ej ? `.kz-tn [data-ej="${f.dataset.ej}"]` + (f.dataset.u ? `[data-u="${CSS.escape(f.dataset.u)}"]` : '') + (f.dataset.s ? `[data-s="${CSS.escape(f.dataset.s)}"]` : '') + (f.dataset.v ? `[data-v="${f.dataset.v}"]` : '') : '';
+  const y = window.scrollY; drawBody(); window.scrollTo(0, y);
+  if(fs){ const b = document.querySelector(fs); if(b && !b.disabled) b.focus({ preventScroll: true }); }      // 누른 자리에 초점 그대로 (키보드)
 }
 function shareKey(){ return C.shareOf(SUB, A.SUBS); }
 /* 평가 방식(양식) · 가져오기 · 함께 쓰기 묶기/풀기 — 맡은 선생님(작성 중) · 나학평 담당만 (검토관은 글 고치기만 — 규칙 v38 과 같은 기준) */
@@ -1750,7 +1790,7 @@ const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 /* 키 순서와 상관없는 견줌 (서버에서 온 것은 키가 정렬돼 올 수 있음) */
 /* 👥 v230 합반 묶음(score.joint)은 칸마다 따로 — 함께 쓰기 비교 · 맞추기에서 뺌 (평균 줄 이름도 자동 이름이면) */
 const AUTO_R2 = ['반 평균', '합반 평균'];
-const noJoint = st => { if(!st || !st.score) return st || {}; const sc = Object.assign({}, st.score); delete sc.joint; if(AUTO_R2.includes(sc.r2 || '반 평균')) delete sc.r2; return Object.assign({}, st, { score: sc }); };
+const noJoint = st => { if(!st) return {}; const o = Object.assign({}, st); delete o.tn;      /* 👤 v248 tn도 칸마다 따로 */ if(!st.score) return o; const sc = Object.assign({}, st.score); delete sc.joint; if(AUTO_R2.includes(sc.r2 || '반 평균')) delete sc.r2; o.score = sc; return o; };
 const SJF = st => SJ(noJoint(st));
 const SJ = v => JSON.stringify(v === undefined ? null : v, (k, x) => isObj(x) ? Object.keys(x).sort().reduce((o, kk) => { o[kk] = x[kk]; return o; }, {}) : x);
 function mergeList(base, mine, theirs){
@@ -1861,7 +1901,7 @@ async function applySetupTo(x, setup, type){
   const ref = FS.doc(A.db, 'nhpEntries', x.id);
   const snap = await FS.getDoc(ref);   // 실패하면 그대로 던짐
   const rows = (snap.exists() && snap.data().rows) || {};
-  const nu = JSON.parse(JSON.stringify(setup || {}));
+  const nu = C.keepTn(JSON.parse(JSON.stringify(setup || {})), x.setup);      // 👤 v248 누구 이름이 나가는지는 그 칸 것 그대로
   if(nu.score){ const own = (x.setup || {}).score || {};                     // 👥 v230 그 칸의 합반 묶음 · 자동 평균 줄 이름은 그 칸 것 그대로
     if(own.joint) nu.score.joint = JSON.parse(JSON.stringify(own.joint)); else delete nu.score.joint;
     if(AUTO_R2.includes(nu.score.r2 || '반 평균') && AUTO_R2.includes(own.r2 || '반 평균')) nu.score.r2 = own.r2 || '반 평균'; }
@@ -2156,6 +2196,24 @@ async function onClick(e){
     await SETUP.editCellStudents(SUB.id, A); SUB = A.subOf(SUB.id); SIDS = A.subStudents(SUB); draw(); return; }
   if(a === 'itemadd'){ const it = (SUB.setup.items || []).concat([{ id: C.rid('i'), g: '', t: '' }]); SUB.setup = Object.assign({}, SUB.setup, { items: it }); saveSetup(true); drawBody(); setTimeout(() => { const ins = EL.querySelectorAll('[data-itf][data-f="t"]'); if(ins.length) ins[ins.length - 1].focus(); }, 30); return; }
   if(a === 'itempaste') return pasteItems();
+  if(a === 'tnhelp' || a === 'tnby' || a === 'tnper'){      // 👤 v248
+    if(!CAN.setup) return;
+    const b = t.closest('[data-ej]'), u = b.dataset.u, sh = C.shareOf(SUB, A.SUBS) ? ' 이 설정은 이 칸에만 적용돼요 (함께 쓰는 칸은 따로).' : '';
+    if(a === 'tnhelp'){
+      if(!(SUB.teacherUids || []).includes(u)) return;
+      let toHelp = false;
+      tnWrite(tn => { const h = C.tnHelp({ tn }); if(h.has(u)) h.delete(u); else { h.add(u); toHelp = true; } tn.help = {}; (SUB.teacherUids || []).forEach(x => { if(h.has(x)) tn.help[x] = true; }); });
+      A.toast(`${A.staffName(u)} 선생님 — ` + (toHelp ? '도움(입력만)으로 바꿨어요. 출력에 이름이 나가지 않아요.' : '출력에 이름이 나가요.') + sh);
+    } else if(a === 'tnby'){
+      const sid = b.dataset.s; if(!SIDS.includes(sid) || !C.printTeachers(SUB).includes(u)) return;
+      tnWrite(tn => { tn.by = tn.by || {}; const pr = C.printTeachers(SUB); const cur = new Set((Array.isArray(tn.by[sid]) ? tn.by[sid] : []).filter(x => pr.includes(x))); if(cur.has(u)) cur.delete(u); else cur.add(u); tn.by[sid] = pr.filter(x => cur.has(x)); });
+    } else {
+      const on = b.dataset.v === '1';
+      tnWrite(tn => { tn.per = on; });
+      A.toast((on ? '학생마다 통지표에 나갈 선생님을 골라 주세요. 고르지 않은 학생은 모두 나가요.' : '모든 학생에게 같은 선생님 이름이 나가요. 학생마다 고른 것은 남겨 두었어요.') + sh);
+    }
+    pvRefresh(); return;
+  }
   if(a === 'tname'){ if(!CAN.setup || t.tagName !== 'INPUT') return; SUB.setup = Object.assign({}, SUB.setup, { noT: !t.checked }); if(t.checked) delete SUB.setup.noT; saveSetup(); drawBody(); A.toast((t.checked ? '출력에 선생님 이름을 넣어요.' : '이 칸은 출력에 선생님 이름을 넣지 않아요.') + (C.shareOf(SUB, A.SUBS) ? ' 틀을 함께 쓰는 칸에도 같이 맞춰져요.' : '')); return; }      // 🙈 v216
   if(a === 'import'){ if(!STRUCT()) return; return importDialog(); }
   if(a === 'splitpre'){ const it = (SUB.setup.items || []).map(x => { const m = /^\s*[\[［【(（]([^\]］】)）]{1,20})[\]］】)）]\s*(\S[\s\S]*)$/.exec(x.t || ''); return m && !String(x.s || '').trim() ? Object.assign({}, x, { s: m[1].trim(), t: m[2].trim() }) : x; });
@@ -2415,7 +2473,7 @@ async function applyImport(x, o){
   let setup, type = SUB.type || 'E';
   if(o.share && x.sub){
     // 함께 쓰기 — 틀을 그대로 (같은 id) · 이 칸의 학생 입력은 같은 글 항목으로 이어 준다
-    setup = src; type = x.type || 'E';
+    setup = C.keepTn(JSON.parse(JSON.stringify(src)), SUB.setup); type = x.type || 'E';      // 👤 v248 tn은 이 칸 것 그대로
   } else if(o.how === 'add'){
     const have = new Set((old.items || []).map(i => C.normKey(i.t)));
     const add = items0.filter(i => !have.has(C.normKey(i.t))).map(i => Object.assign({}, i, { id: C.rid('i') }));
@@ -2466,7 +2524,7 @@ async function saveAsForm(){
   const nm = await A.prompt('⭐ 기관 양식으로 저장', '양식 이름 (선생님들이 «가져오기 › 기관 양식 모음»에서 골라요)', `${SUB.name} 기본`, { required: '이름을 넣어 주세요' });
   if(!nm) return;
   const d0 = await A.prompt('설명 (선택)', '예: 수업 태도 기본 · 모든 과목에 쓰기 좋음', '', {});
-  const st = JSON.parse(JSON.stringify(SUB.setup || {})); delete st.noT;      // 선생님 이름 넣기/빼기는 칸마다 정하는 것 — 양식에는 넣지 않음
+  const st = JSON.parse(JSON.stringify(SUB.setup || {})); delete st.noT; delete st.tn;      // 선생님 이름 넣기/빼기 · 학생마다 담당(v248)은 칸마다 정하는 것 — 양식에는 넣지 않음
   (st.narr || []).forEach(n => { if(!C.isEach(n)) n.fixed = ''; });   // 개관 글은 학기마다 바뀜
   try{
     const ref = FS.doc(A.db, 'nhpConfig', 'forms');

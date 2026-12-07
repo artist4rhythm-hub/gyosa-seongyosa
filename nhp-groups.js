@@ -142,7 +142,7 @@ export async function makeGroupSubject(set, name, srcCells, baseId, a){
     (set.groups || []).forEach(g => {
       const ids = (g.members || []).filter(x => TS.has(x));
       const ref = FS.doc(FS.collection(A.db, 'nhpSubjects'));
-      const cell = finalize({ kind: 'subj', name, order, type, setup: JSON.parse(JSON.stringify(setup)), teacherUids: (g.teachers || []).slice(), lessonIds: base ? (base.lessonIds || []) : [],
+      const cell = finalize({ kind: 'subj', name, order, type, setup: C.keepTn(JSON.parse(JSON.stringify(setup)), null), teacherUids: (g.teachers || []).slice(), lessonIds: base ? (base.lessonIds || []) : [],
         printName: base ? (base.printName || '') : '', secId: '__grp', termId: A.TERM.id, org: C.ORG, studentIds: ids,
         grp: { set: set.id, gid: g.id, name: g.name || '', setName: set.name || '' }, inheritedFrom: base ? (base.inheritedFrom || '') : '' });
       ops1.push({ ref, data: Object.assign(cell, { createdAt: FS.serverTimestamp(), updatedBy: A.CU.uid }) });
@@ -367,7 +367,7 @@ async function syncAll(rerender){
       const newId = {}, ops1 = [];
       P.add.forEach(({ g, ids }) => {
         const ref = FS.doc(FS.collection(A.db, 'nhpSubjects')); newId['new:' + g.id] = ref.id;
-        ops1.push({ ref, data: Object.assign(finalize({ kind: 'subj', name: x.r.name, order: base.order || 150, type: base.type || 'E', setup: JSON.parse(JSON.stringify(base.setup || {})), teacherUids: (g.teachers || []).slice(),
+        ops1.push({ ref, data: Object.assign(finalize({ kind: 'subj', name: x.r.name, order: base.order || 150, type: base.type || 'E', setup: C.keepTn(JSON.parse(JSON.stringify(base.setup || {})), null), teacherUids: (g.teachers || []).slice(),
           lessonIds: base.lessonIds || [], printName: base.printName || '', secId: '__grp', termId: A.TERM.id, org: C.ORG, studentIds: ids,
           grp: { set: x.set.id, gid: g.id, name: g.name || '', setName: x.set.name || '' } }), { createdAt: FS.serverTimestamp(), updatedBy: A.CU.uid }) });
         n++;
