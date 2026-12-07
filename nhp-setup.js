@@ -1207,7 +1207,7 @@ function printPaneHTML(){
 /* 🙍 v218 과목별 선생님 이름 — 출력에 넣을지 과목마다 한꺼번에 (모든 반) · 펼치면 반별로
    · 칸의 setup.noT 한 가지만 고쳐 씀 (그 칸을 고치는 중인 선생님의 틀과 섞이지 않게 — 선생님 화면은 저장할 때 서버 것과 합침)
    · 승인(잠김)된 칸은 건드리지 않음 · 함께 쓰기로 묶인 칸은 같이 맞춤 · 스위치로 언제든 되돌릴 수 있어 따로 보관하지 않음 (쓰기를 칸마다 한 번만) */
-let TN_OPEN = {};
+let TN_OPEN = {}, TN_PICK = {};
 const tnOff = s => !!((s && s.setup) || {}).noT;
 const tnName = s => ((((s.setup || {}).tn || {}).per) ? '학생마다 다르게 · ' : '') + (s.printTeacher || names(C.printTeachers(s)).join(', ') || '—');      // 👤 v248 도움(입력만) 선생님은 빼고
 function tnModel(){
@@ -1230,14 +1230,57 @@ function tnHTML(){
     const shown = Array.from(new Set(r.cells.filter(s => !tnOff(s)).map(tnName)));
     const who = !on ? '— (넣지 않음)' : shown.length === 1 ? shown[0] : `반마다 다름 · ${shown[0]} …`;
     const chip = on === n ? '<span class="ch mint">모두 넣음</span>' : !on ? '<span class="ch gray">모두 뺌</span>' : `<span class="ch warn">섞임 · ${on} / ${n}</span>`;
-    const open = !!TN_OPEN[r.key];
-    return `<div class="tn-r${open ? ' open' : ''}" data-tnrow="${esc(r.key)}"><div class="tn-nm"><b>${esc(r.name)}</b><small>선생님 ${tch.size}명${lk ? ` · 🔒 승인 ${lk}칸` : ''}</small></div><span class="tn-n">${n}칸</span><span class="tn-who" title="${esc(who)}">${esc(who)}</span><span>${chip}</span>
-        <div class="tn-a">${n > 1 ? `<button class="tn-x" data-tnx="${esc(r.key)}" aria-expanded="${open}">반별 ${open ? '▴' : '▾'}</button>` : ''}${sw(`data-tn="${esc(r.key)}"`, allOn, lk === n, `${r.name} — 출력에 선생님 이름 넣기 (모든 반)`)}</div></div>
+    const open = !!TN_OPEN[r.key], pick = !!TN_PICK[r.key];
+    return `<div class="tn-r${open || pick ? ' open' : ''}" data-tnrow="${esc(r.key)}"><div class="tn-nm"><b>${esc(r.name)}</b><small>선생님 ${tch.size}명${lk ? ` · 🔒 승인 ${lk}칸` : ''}</small></div><span class="tn-n">${n}칸</span><span class="tn-who" title="${esc(who)}">${esc(who)}</span><span>${chip}</span>
+        <div class="tn-a">${Array.from(tch).some(u => A.staffName(u)) ? `<button class="tn-x" data-tnp="${esc(r.key)}" aria-expanded="${pick}">이름 고르기 ${pick ? '▴' : '▾'}</button>` : ''}${n > 1 ? `<button class="tn-x" data-tnx="${esc(r.key)}" aria-expanded="${open}">반별 ${open ? '▴' : '▾'}</button>` : ''}${sw(`data-tn="${esc(r.key)}"`, allOn, lk === n, `${r.name} — 출력에 선생님 이름 넣기 (모든 반)`)}</div></div>
+      ${pick ? tnPickHTML(r) : ''}
       ${open ? `<div class="tn-sub">${r.cells.map(s => `<div class="tn-c${s.state === 'done' ? ' lk' : ''}"><b>${esc(A.whereOf(s))}</b><small>${s.state === 'done' ? '🔒 승인됨' : tnOff(s) ? '뺌' : '넣음'}</small>${sw(`data-tnc="${esc(s.id)}"`, !tnOff(s), s.state === 'done', `${A.whereOf(s)} ${r.name} — 출력에 선생님 이름 넣기`)}</div>`).join('')}</div>` : ''}`;
   }).join('');
   return `<div class="nh-sec">🙍 <b>과목별 선생님 이름</b> <small>출력에 넣을지 과목마다 한꺼번에 — 모든 반에 함께 적용 · 스위치를 누르면 바로 저장돼요 («출력 모양 저장»과 따로)</small></div>
     <div class="tn"><div class="tn-h"><span>과목</span><span>칸</span><span>지금 출력에 나가는 이름</span><span>지금 상태</span><span>출력에 선생님 이름</span></div>${body}
-      <div class="tn-f"><span>누르면 바뀔 칸 수를 먼저 보여 주고 확인을 받아요.</span><span>🔒 승인(잠김)된 칸은 건드리지 않아요.</span><span>스위치를 다시 누르면 언제든 되돌아가요.</span><span>칸 하나만 바꾸려면 그 칸 «평가 틀» 맨 아래에서도 돼요.</span></div></div>`;
+      <div class="tn-f"><span>누르면 바뀔 칸 수를 먼저 보여 주고 확인을 받아요.</span><span>🔒 승인(잠김)된 칸은 건드리지 않아요.</span><span>스위치를 다시 누르면 언제든 되돌아가요.</span><span>«이름 고르기» — 그 과목 모든 반에서 누구 이름이 나갈지 한꺼번에 (이름 나감 ↔ 도움 · 입력만).</span><span>칸 하나만 바꾸려면 그 칸 «평가 틀» 맨 아래에서도 돼요.</span></div></div>`;
+}
+/* 👤 v249 과목 전체(모든 반)에서 누구 이름이 나가는지 한꺼번에 — 선생님마다 «이름 나감 ↔ 도움 · 입력만»
+   · 그 선생님이 맡은 칸의 setup.tn.help.<uid> 한 자리만 고쳐 씀 (학생마다 고른 것 · 다른 선생님 · 틀 · 맡은 선생님은 그대로)
+   · 승인(잠김)된 칸은 건드리지 않음 · 이 설정은 칸마다 따로라 «함께 쓰기» 칸으로 번지지 않음 */
+function tnPickModel(r){
+  const order = [], by = {};
+  r.cells.forEach(s => (s.teacherUids || []).forEach(u => { if(!A.staffName(u)) return; if(!by[u]){ by[u] = { uid: u, cells: [], on: 0, help: 0, lock: 0, fOn: 0, fHelp: 0 }; order.push(u); }
+    const h = C.tnHelp(s.setup || {}).has(u); by[u].cells.push(s); if(h) by[u].help++; else by[u].on++; if(s.state === 'done') by[u].lock++; else if(h) by[u].fHelp++; else by[u].fOn++; }));      // fOn · fHelp: 바꿀 수 있는(잠기지 않은) 칸만
+  return order.map(u => by[u]);
+}
+function tnPickHTML(r){
+  const list = tnPickModel(r);
+  const off = r.cells.filter(tnOff).length, fixed = r.cells.filter(s => s.printTeacher && !tnOff(s)).length;
+  return `<div class="tn-sub tn-pk" data-tnpk="${esc(r.key)}"><div class="tn-pkh"><b>${esc(r.name)} — 누구 이름이 나가나요 (모든 반 · ${r.cells.length}칸)</b><small>이름을 누르면 그 선생님이 맡은 모든 반에서 «이름 나감 ↔ 도움 · 입력만»이 바뀌어요 — 도움 선생님도 입력은 똑같이 할 수 있어요</small></div>
+      <div class="ktn-cs top">${list.map(x => { const n = x.cells.length, st = !x.help ? 'on' : !x.on ? 'hp' : 'mx';
+        return `<button type="button" class="tnc ${st}" data-tnh="${esc(r.key)}" data-u="${esc(x.uid)}" aria-pressed="${st === 'on' ? 'true' : st === 'hp' ? 'false' : 'mixed'}"${x.lock === n ? ' disabled' : ''} title="${esc(x.cells.map(s => A.whereOf(s) + (C.tnHelp(s.setup || {}).has(x.uid) ? ' (도움)' : '')).join(' · '))}"><b>${esc(A.staffName(x.uid))}</b><small>${st === 'on' ? `이름 나감 · ${n}칸` : st === 'hp' ? `도움 · 입력만 · ${n}칸` : `섞임 · 이름 ${x.on} · 도움 ${x.help}`}</small></button>`; }).join('')}</div>
+      ${off ? `<div class="ktn-w">선생님 이름을 빼 둔 칸 ${off}개는 여기서 골라도 이름이 나가지 않아요 (오른쪽 스위치).</div>` : ''}
+      ${fixed ? `<div class="ktn-w">«출력 교사 이름»을 직접 적어 둔 칸 ${fixed}개는 적어 둔 이름이 나가요 (학기 설정 › 칸).</div>` : ''}</div>`;
+}
+async function tnHelpSet(key, uid){
+  const r = tnModel().find(x => x.key === key); if(!r) return;
+  const x = tnPickModel(r).find(y => y.uid === uid); if(!x) return;
+  const toHelp = !x.fHelp;                                       // 바꿀 수 있는 칸이 모두 «이름 나감»일 때만 도움으로 · 도움이거나 섞였으면 이름 나감으로 (잠긴 칸은 셈에서 뺌)
+  const need = x.cells.filter(s => C.tnHelp(s.setup || {}).has(uid) !== toHelp);
+  const todo = need.filter(s => s.state !== 'done'), locked = need.filter(s => s.state === 'done');
+  const nm = A.staffName(uid);
+  if(!todo.length){ A.toast(locked.length ? `바꿀 칸 ${locked.length}개가 모두 승인되어 잠겨 있어요 — «🔓 다시 열기» 뒤에 바꿀 수 있어요.` : '이미 그렇게 되어 있어요.', locked.length ? 'err' : undefined); return; }
+  const list = todo.slice(0, 14).map(s => esc(A.whereOf(s))).join(' · ') + (todo.length > 14 ? ` … 외 ${todo.length - 14}칸` : '');
+  if(!(await A.confirm(`👤 ${esc(r.name)} — ${esc(nm)} 선생님`, `<b>${todo.length}칸</b>에서 ${esc(nm)} 선생님을 <b>${toHelp ? '«도움 · 입력만»으로 바꿔요 — 출력에 이름이 나가지 않아요' : '«이름 나감»으로 바꿔요 — 출력에 이름이 나가요'}</b>.<br><span style="color:var(--ink-2)">${list}</span>${locked.length ? `<br><br>🔒 승인되어 잠긴 <b>${locked.length}칸</b>은 그대로 둬요.` : ''}<br><br><span style="color:var(--ink-2)">입력 권한 · 맡은 선생님 · 평가 틀 · 학생 입력 · 검토 상태는 건드리지 않아요. 다시 누르면 되돌아가요.</span>`, toHelp ? '도움으로' : '이름 나감으로'))) return;
+  let wrote = 0; const safe = /^[A-Za-z0-9_-]+$/.test(uid);
+  const res = await mxEach(todo, async s => {
+    const cur = C.tnHelp(s.setup || {}); if(cur.has(uid) === toHelp) return;      // 그새 이미 바뀜
+    if(!(s.teacherUids || []).includes(uid)) return;
+    const raw = ((s.setup || {}).tn || {}).help;
+    const map = {}; cur.forEach(u => { map[u] = true; }); if(toHelp) map[uid] = true; else delete map[uid];
+    const stamp = { updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid };
+    if(safe && !Array.isArray(raw)) await FS.updateDoc(FS.doc(A.db, 'nhpSubjects', s.id), Object.assign({ ['setup.tn.help.' + uid]: toHelp ? true : FS.deleteField() }, stamp));
+    else await FS.updateDoc(FS.doc(A.db, 'nhpSubjects', s.id), Object.assign({ 'setup.tn.help': map }, stamp));      // 옛 배열 모양 · 점 주소로 못 쓰는 id
+    const st = Object.assign({}, s.setup || {}); st.tn = Object.assign({}, st.tn || {}, { help: map }); s.setup = st; wrote++;
+  }, '선생님 이름을 바꾸는 중…');
+  setTimeout(() => { try{ const back = todo.map(s => A.subOf(s.id)).filter(s => s && !s.removed && s.state !== 'done' && (s.teacherUids || []).includes(uid) && C.tnHelp(s.setup || {}).has(uid) !== toHelp); if(back.length){ A.toast(`${back.length}칸이 그새 다시 바뀌었어요 (그 칸 선생님이 같은 때 틀을 저장) — «섞임»을 확인해 한 번 더 눌러 주세요.`, 'err'); tnRedraw(); } }catch(e){} }, 4000);
+  A.toast(`${nm} 선생님 — ${wrote}칸에서 ${toHelp ? '도움(입력만)으로 바꿨어요. 출력에 이름이 나가지 않아요' : '출력에 이름이 나가요'} ✓` + (res.bad ? ` · ${res.bad}칸은 바꾸지 못했어요 (승인됐거나 저장 실패)` : '') + (locked.length ? ` · 잠긴 ${locked.length}칸은 그대로` : ''), res.bad ? 'err' : undefined);
 }
 function tnRedraw(){ const el = document.querySelector('[data-prt] div[data-tn]'); if(el) el.innerHTML = tnHTML(); }
 /* cells: 바꾸려는 칸들 · on: true = 넣기, false = 빼기 */
@@ -1363,6 +1406,8 @@ function bindSetup(el){
     const d = b.dataset;
     if(d.jump){ const det = el.querySelector(`details[data-pane="${d.jump}"]`); if(!det) return; det.open = true; PANE = d.jump; paneSave(PANE);
       el.querySelectorAll('[data-jump]').forEach(x => x.classList.toggle('on', x === b)); det.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if(d.tnp !== undefined){ TN_PICK[d.tnp] = !TN_PICK[d.tnp]; tnRedraw(); const nb = el.querySelector(`[data-tnp="${CSS.escape(d.tnp)}"]`); if(nb) nb.focus(); return; }
+    if(d.tnh !== undefined){ const k = d.tnh, u = d.u; b.disabled = true; try{ await tnHelpSet(k, u); }catch(e){ A.toast('바꾸지 못했어요 — ' + A.errText(e), 'err'); } tnRedraw(); const nb = el.querySelector(`[data-tnh="${CSS.escape(k)}"][data-u="${CSS.escape(u)}"]`); if(nb && !nb.disabled) nb.focus(); return; }
     if(d.tnx !== undefined){ TN_OPEN[d.tnx] = !TN_OPEN[d.tnx]; tnRedraw(); const nb = el.querySelector(`[data-tnx="${CSS.escape(d.tnx)}"]`); if(nb) nb.focus(); return; }
     if(d.st === 'redraw'){ rerender(); return; }
     if(d.st === 'keep'){ KEEP.openKeep(A, { saveTerm, updateSections, saveReview, saveLists, mine, applyReview: () => applyReview(A.TERM), after: () => { PRT = null; try{ CFG0 = JSON.parse(JSON.stringify(A.CFG)); }catch(e){} rerender(); } }); return; }
