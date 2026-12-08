@@ -7,6 +7,7 @@
    · 📝 v179 «내 임시 저장» — 쓰는 동안 저절로(자동 저장) · «임시 저장»으로 나만 보게 두었다가 «게시»
      보관함 mtgDrafts/{내 uid}_{회의록 id} — 쓴 사람만 읽고 씀 (보안 규칙 v48) · 이 기기(localStorage)에도 한 벌
    ═══════════════════════════════════════════════════════════ */
+import * as TB from './minutes-table.js?v=251';      // 📊 v251 표 고치기 — 여러 칸 고르기 · 합치기 · 복사 · 끌어 옮기기 · 시간표
 import { sanitizeInline, sanitizeTableHTML, cleanEditedTable, pdfPages, xlsxTable, FILE_MAX, readAsDataURL, cleanInlineCached, cleanTableCached } from './minutes-files.js';
 
 let X = null;          // 바깥 문맥 (db · FS · C · STORE · CU · STAFF …)
@@ -318,6 +319,7 @@ function carryTopics(pm, topics, withContent, tasks, cross){
 
 /* ═══ 그리기 ═══ */
 function paint(){
+  TB.clearSel();      // 다시 그리기 전에 표의 고른 표시 · 단추 줄을 거둔다
   const C = X.C;
   const types = X.typesOf(ED.org);
   if(ED.type && !types.includes(ED.type)) types.push(ED.type);
@@ -500,8 +502,8 @@ function topicHTML(t){
     <div class="et-in">
       <div class="et-bar"><button type="button" data-e="bold" title="굵게 (⌘B)"><b>B</b></button><button type="button" data-e="mark" title="형광펜" style="background:#FFF59D;color:#1F2320">가</button>
         <button type="button" data-e="indent" title="들여쓰기 (Tab)">→</button><button type="button" data-e="outdent" title="내어쓰기 (Shift+Tab)">←</button><span class="sep"></span>
-        <button type="button" data-e="addimg">＋ 사진</button><button type="button" data-e="addtbl">＋ 표</button><button type="button" data-e="adddoc">＋ 문서 · PDF</button><button type="button" data-e="addlink">＋ 링크</button>
-        <span class="tip">표는 Numbers · 엑셀에서 칸을 복사해 그대로 붙여 넣어도 돼요 · 사진은 끌어다 놓기</span></div>
+        <button type="button" data-e="addimg">＋ 사진</button><button type="button" data-e="addtbl">＋ 표</button><button type="button" data-e="addtt" title="시작 시각과 «몇 분»만 넣으면 시각이 저절로 채워지는 표">＋ 시간표</button><button type="button" data-e="adddoc">＋ 문서 · PDF</button><button type="button" data-e="addlink">＋ 링크</button>
+        <span class="tip">표는 Numbers · 엑셀에서 칸을 복사해 그대로 붙여 넣어도 돼요 · 표 칸은 끌어서 여러 칸 고르기 · 사진은 끌어다 놓기</span></div>
       <div class="et-body"></div>
       <div class="et-sub"><b>결정 사항</b><div class="et-decs"></div><button type="button" class="addb" data-e="adddec">＋ 결정 추가</button></div>
       <div class="et-sub"><b>임무</b><span>저장하면 담당 선생님 홈과 알림에 떠요</span><div class="et-tasks"></div><button type="button" class="addb" data-e="addtask">＋ 임무 추가 (담당은 여러 명도)</button></div>
@@ -547,12 +549,17 @@ function whoLabel(el){
 }
 function blockEl(b){
   const el = document.createElement('div'); el.className = 'ob'; el.dataset.k = b.k; el._b = { ...b };
+  if(el._b.tt && typeof el._b.tt === 'object') el._b.tt = { ...el._b.tt, m: Array.isArray(el._b.tt.m) ? el._b.tt.m.slice() : [] };      // 시간표 설정은 따로 복사 (이어 쓴 지난 회의록 것을 함께 바꾸지 않게)
   const bar = (label, extra) => `<div class="ob-bar"><span>${label}</span>${extra || ''}<input class="ob-cap" placeholder="설명 (선택)" value="${esc(b.cap || '')}">
     <button type="button" data-e="bup" title="위로">↑</button><button type="button" data-e="bdown" title="아래로">↓</button><button type="button" data-e="bdel" title="빼기">✕</button></div>`;
   if(b.k === 'tbl'){
-    el.innerHTML = bar('표', `<button type="button" data-e="trow">＋ 줄</button><button type="button" data-e="tcol">＋ 칸</button><button type="button" data-e="trowd">− 줄</button><button type="button" data-e="tcold">− 칸</button>
-      <button type="button" data-e="thead">머리 줄</button><button type="button" data-e="tcolor">칸 색</button><button type="button" data-e="tcenter">가운데</button>`) + `<div class="ob-c">${cleanTableCached(b.h || '')}</div>`;
+    const tt = b.tt && typeof b.tt === 'object' ? b.tt : null;
+    el.innerHTML = bar(tt ? '시간표' : '표', `<button type="button" data-e="trow" title="맨 아래에 줄 넣기">＋ 줄</button><button type="button" data-e="tcol" title="맨 오른쪽에 칸 넣기">＋ 칸</button>`
+      + (tt ? `<label class="tb-tt">시작 <input type="time" data-tt-s value="${esc(/^\d{2}:\d{2}$/.test(tt.s || '') ? tt.s : '09:00')}" aria-label="시작 시각"></label>
+        <label class="tb-tt"><select data-tt-step aria-label="＋ − 를 누를 때 바뀌는 분">${[...new Set([1, 5, 10, 15, 30, Math.max(1, Math.min(60, +tt.step || 5))])].sort((a, b) => a - b).map(n => `<option value="${n}"${(+tt.step || 5) === n ? ' selected' : ''}>${n}분씩</option>`).join('')}</select></label><span class="tb-tt-sum"></span>`
+        : `<button type="button" data-e="thead">머리 줄</button>`)) + `<div class="ob-c">${cleanTableCached(b.h || '')}</div>`;
     el.querySelectorAll('td,th').forEach(c => c.setAttribute('contenteditable', 'true'));
+    TB.mount(el);
   } else if(b.k === 'img'){
     el.innerHTML = bar('사진') + `<div class="ob-c"><div class="ob-ld">사진 불러오는 중…</div></div>`;
     X.STORE.getImage(b.fid).then(src => { const c = el.querySelector('.ob-c'); if(c) c.innerHTML = X.C.okSrc(src) ? `<img src="${src}" alt="">` : '<div class="ob-ld">사진을 찾지 못했어요</div>'; });
@@ -715,6 +722,7 @@ const pubLabel = () => ED.isNew ? '게시' : '고친 것 게시';
 /* ═══ 묶기 ═══ */
 function bind(){
   const root = R.querySelector('.ed');
+  TB.setup({ dirty, toast: X.toast });
   root.addEventListener('click', onClick);
   root.addEventListener('keydown', onKey);
   root.addEventListener('beforeinput', onBeforeInput);
@@ -823,9 +831,10 @@ async function onClick(e){
       if(v === 'm') delete ob._b.sz; else ob._b.sz = v;
       ob.querySelectorAll('.ob-sz button').forEach(x => { const on = x.dataset.v === v; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
       const pg = ob.querySelector('.ob-pg'); if(pg) pg.className = 'ob-pg sz-' + v; dirty(); return; }
-    case 'trow': case 'tcol': case 'trowd': case 'tcold': case 'thead': case 'tcenter': return tableOp(b.closest('.ob'), act);
-    case 'tcolor': return X.popMenu(b, [['#FFF59D', '노랑'], ['#FDE2C4', '주황'], ['#D4E9E2', '초록'], ['#DBEAFE', '파랑'], ['#FCE7F3', '분홍'], ['#E5E7EB', '회색'], ['', '색 없음']]
-      .map(([c, l]) => ({ l: `<span style="display:inline-block;width:14px;height:14px;border-radius:4px;border:1px solid #ccc;background:${c || '#fff'}"></span> ${l}`, f: () => tableOp(b.closest('.ob'), 'color', c) })));
+    case 'trow': return TB.act(b.closest('.ob'), 'rowEnd');
+    case 'tcol': return TB.act(b.closest('.ob'), 'colEnd');
+    case 'thead': tableOp(b.closest('.ob'), act); TB.clearSel(); return TB.act(b.closest('.ob'), 'refresh');
+    case 'addtt': insertBlock(et, curLine(et), { k: 'tbl', h: TB.TT_NEW.h, tt: JSON.parse(JSON.stringify(TB.TT_NEW.tt)) }); dirty(); return;
     case 'adddec': { const el = decEl(null); et.querySelector('.et-decs').appendChild(el); el.querySelector('.dl-t').focus(); renum(et); dirty(); return; }
     case 'ddel': { b.closest('.dl').remove(); renum(et); dirty(); return; }
     case 'addtask': { const el = taskEl(null); et.querySelector('.et-tasks').appendChild(el); el.querySelector('.kr-t').focus(); renum(et); dirty(); return; }
@@ -843,7 +852,7 @@ function onKey(e){
   if((e.metaKey || e.ctrlKey) && e.key === 's'){ e.preventDefault(); save(); return; }
   if(t.closest('.ob-c td, .ob-c th')){
     if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); document.execCommand('insertLineBreak'); }
-    if(e.key === 'Tab'){ e.preventDefault(); const cells = [...t.closest('table').querySelectorAll('td,th')]; const i = cells.indexOf(t.closest('td,th')); const n = cells[i + (e.shiftKey ? -1 : 1)]; if(n) caretAt(n, true); }
+    if(e.key === 'Tab'){ e.preventDefault(); const cells = [...t.closest('table').querySelectorAll('td,th')].filter(c => c === t.closest('td,th') || c.getAttribute('contenteditable') !== 'false'); const i = cells.indexOf(t.closest('td,th')); const n = cells[i + (e.shiftKey ? -1 : 1)]; if(n) caretAt(n, true); }
     return;
   }
   if(t.classList.contains('et-title')){
@@ -1220,7 +1229,7 @@ function collect(){
       } else if(r.classList.contains('ob') && r._b && r._b.k !== 'wait'){
         const b = { ...r._b };
         const cap = r.querySelector('.ob-cap'); b.cap = cap ? cap.value.trim() : (b.cap || '');
-        if(b.k === 'tbl'){ const t = r.querySelector('table'); b.h = t ? cleanEditedTable(t) : (b.h || ''); }
+        if(b.k === 'tbl'){ const t = r.querySelector('table'); b.h = t ? cleanEditedTable(TB.forSave(t)) : (b.h || ''); if(b.tt){ const s = TB.ttState(r); if(s) b.tt = s; else delete b.tt; } }
         if(b.k === 'link'){ b.url = C.safeUrl((r.querySelector('.ob-url') || {}).value || b.url || ''); b.title = ((r.querySelector('.ob-ttl') || {}).value || '').trim(); if(!b.url) return; }
         if(b.k === 'file' && r.querySelector('.ob-url')) b.link = C.safeUrl(r.querySelector('.ob-url').value);
         Object.keys(b).forEach(k => { if(b[k] === undefined) delete b[k]; });
