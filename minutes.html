@@ -1019,6 +1019,7 @@ function openAgendaForm(a, org0){
         await addDoc(collection(db, COL.a), { org: LEAD ? 'lead' : org, title, desc, type, uid: CU.uid, name: CU.name || '', ...byFields, at: serverTimestamp(), atMs: Date.now(),
           status: 'open', meetingId: '', meetingDate: '', meetingTitle: '', usedAt: null, usedByUid: '', usedByName: '', updatedAt: serverTimestamp() });
         toast('안건을 올렸어요 ✓');
+        if(!LEAD) jandiSend('ag', () => JD.buildAgenda(C, { org, title, desc, type, name: CU.name || '', byName: byFields.byName || '' }, SITE_BASE));
         if(VIEW === 'agenda'){ AG_TAB = 'wait'; if(!LEAD && AG_ORG !== 'all' && AG_ORG !== org) AG_ORG = org; }
       }
       md.close();
@@ -1098,7 +1099,7 @@ async function undoPublish(mid, btn){
     paintDraftBar(); paintDocDraft(); return; }
   if(!confirm(`«${u.title || C.titleOf(m)}»을(를) 게시 전 모습으로 되돌릴까요?\n\n이번에 바뀐 곳: ${u.sum || '(적힌 것 없음)'}\n\n· 뺀 주제 · 임무는 돌아오고, 고친 글은 고치기 전 글로 돌아가요.\n· 임무의 진행 상태 · 댓글은 그대로예요.\n· 지금 모습도 기록에 남아요.`)){ back(); return; }
   try{
-    if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=251');
+    if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=252');
     await EDITOR_MOD.saveRevert(edCtx(), m, { rev: u.prevRev, data: u.data }, '게시 전 모습으로 되돌림', true);
     toast('게시 전 모습으로 되돌렸어요 ✓');
     if(VIEW === 'doc' && CUR && CUR.id === mid) go({ m: mid }, true);
@@ -1213,7 +1214,7 @@ async function route(){
   if(p.get('edit')){
     if(window.__mtDirty && !(await confirmLeave())) return;
     VIEW = 'edit'; closeDoc(); EDIT_URL = location.href;
-    if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=251');
+    if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=252');
     const id = p.get('edit');
     let m = null;
     if(id !== 'new'){
@@ -1249,6 +1250,7 @@ function edCtx(){
     defaultOrg: (ORG && ORG !== 'all' && WRITE.includes(ORG)) ? ORG : (WRITE.find(o => o !== 'da') || 'da'),
     typesOf, saveTypes, DEPTS, nameOf, pins: () => PINS, dailyEv: LEAD ? null : dailyEv,   // 🔒 v175 주임 회의록은 휴대폰 알림 서버가 아직 몰라서 화면 알림만
     onSaved: id => go({ m: id }, true),
+    published: LEAD ? null : (id, m) => jandiSend('pub', () => JD.buildPub(C, m, id, SITE_BASE)),   // 📣 v252 처음 게시할 때만 (고쳐 게시는 알리지 않음)
     onCancel: id => { if(id) go({ m: id }, true); else go({ org: ORG }, true); },
     agendas: () => AGENDAS, agErr: () => AG_ERR, agReady: () => AG_READY, agNew: o => openAgendaForm(null, o),   // 📮 v180 오른쪽 «안건» 창
     agUrl: (LEAD ? 'minutes.html?book=lead&agenda=1' : 'minutes.html?agenda=1') };
@@ -1536,6 +1538,27 @@ async function loadDocTasks(m){
   }catch(e){}
 }
 const taskOf = key => TASKS[key] || DOC_TASKS[key] || MYTASKS.find(t => t.id === key) || null;
+/* 📣 v252 잔디 알림 — 일반 회의록 첫 게시 · 안건 올림을 기관별 잔디 방으로 (minutes-jandi.js). 🔒 주임 회의록에서는 아무것도 하지 않음.
+   설정(minutesConfig/jandi)은 보낼 때 한 번 읽는다 (화면을 열 때 읽기를 늘리지 않게). 실패해도 게시 · 안건은 그대로 */
+let JCFG = null, JCFG_AT = 0, JD = null;
+const jdMod = async () => JD || (JD = await import('./minutes-jandi.js?v=252'));   // 늦게 불러옴 — 이 파일이 없어도 회의록 화면은 그대로
+const SITE_BASE = location.origin + location.pathname.replace(/[^/]*$/, '');
+async function jandiCfg(force){
+  if(LEAD) return null;
+  if(JCFG && !force && Date.now() - JCFG_AT < 120000) return JCFG;   // 2분만 기억 — 수퍼관리자가 끄거나 열쇠를 바꾸면 곧 따라감
+  try{ await jdMod(); const g = await getDoc(doc(db, 'minutesConfig', 'jandi')); JCFG = JD.cleanCfg(g.exists() ? g.data() : {}); JCFG_AT = Date.now(); }catch(e){ JCFG = null; }
+  return JCFG;
+}
+async function jandiSend(kind, build){
+  if(LEAD) return;
+  try{
+    const cfg = await jandiCfg(); if(!cfg || !JD) return;
+    const msg = build();
+    if(!msg || !JD.ready(cfg, msg.room, kind)) return;
+    const r = await JD.send(cfg, msg);
+    if(r === 'ok') toast('잔디에도 알렸어요'); else if(r === 'sent?' || r === 'timeout') console.warn('jandi', r); else toast('잔디 알림은 가지 못했어요 — ' + JD.why(r), 'err');
+  }catch(e){ console.warn('jandi', e); }
+}
 /* 📜 v177 고친 기록 · 한 줄 기록 — mtgLog (보안 규칙 v47: 수퍼관리자만 읽음 · 누구도 고치거나 지울 수 없음)
    관리자 › 보안 · 기록 › 활동 로그에서 «회의록» · «🔒 주임 회의록»으로 함께 보여요. 회의 내용은 담지 않고 누가 · 언제 · 무엇을 · 어느 회의만 */
 function mtgLog(action, m, extra){
@@ -1824,7 +1847,7 @@ async function openHistory(m, focus){
     }
     if(b.dataset.h === 'revert'){
       if(!confirm(`${sel.rev}번째 모습으로 되돌릴까요? 지금 모습도 이력에 그대로 남아요.`)) return;
-      if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=251');
+      if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=252');
       try{ await EDITOR_MOD.saveRevert(edCtx(), m, sel); md.close(); toast(`${sel.rev}번째 모습으로 되돌렸어요`); }
       catch(err){ toast(err.message === 'conflict' ? '그 사이 다른 분이 고쳤어요 — 다시 열어 주세요.' : '되돌리지 못했어요 — ' + (err.code || err.message), 'err'); }
     }
@@ -2005,7 +2028,7 @@ async function openSettings(tab){
   md.box.querySelector('[data-x2]').onclick = md.close;
   const body = md.box.querySelector('.mm-b');
   const paint = () => {
-    const tabs = isSuper() ? [['types', '회의 종류'], ['abs', '불참 사유'], ['view', '열람 기관'], ['import', '예전 회의록 넣기'], ['trash', '휴지통']]
+    const tabs = isSuper() ? [['types', '회의 종류'], ['abs', '불참 사유'], ['view', '열람 기관'], ...(LEAD ? [] : [['jandi', '잔디 알림']]), ['import', '예전 회의록 넣기'], ['trash', '휴지통']]
       : [['types', '회의 종류'], ['abs', '불참 사유'], ['trash', '휴지통']];   // 담당자: 열람 기관 · 예전 회의록 넣기는 수퍼관리자만
     if(!tabs.some(([k]) => k === tab)) tab = 'types';
     let h = `<div class="set-tabs">${tabs.map(([k, l]) => `<button class="mt-chip${tab === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>`;
@@ -2029,12 +2052,15 @@ async function openSettings(tab){
           return `<tr data-nm="${esc(s.name || '')}"><td><b>${esc(s.name || '')}</b> <span style="color:var(--ink-3);font-size:11.5px">${esc(s.position || '')}</span></td><td>${esc(b.map(o => C.MORG_SHORT[o]).join('·'))}</td><td>${cell('daniel')}</td><td>${cell('jihyebit')}</td></tr>`; }).join('')}</tbody></table>`;
     } else if(tab === 'import'){
       h += `<div id="imp-box"><div class="dv-hint">불러오는 중…</div></div>`;
+    } else if(tab === 'jandi'){
+      h += `<div id="jd-box"><div class="dv-hint">불러오는 중…</div></div>`;
     } else if(tab === 'trash'){
       h += `<div id="tr-box"><div class="dv-hint">불러오는 중…</div></div>`;
     }
     body.innerHTML = h;
     md.box.querySelector('#st-save').style.display = ['types', 'abs', 'view'].includes(tab) ? '' : 'none';
     if(tab === 'import') paintImport(body.querySelector('#imp-box'));
+    if(tab === 'jandi') paintJandi(body.querySelector('#jd-box'));
     if(tab === 'trash') paintTrash(body.querySelector('#tr-box'));
     const vq = body.querySelector('#vw-q');
     if(vq) vq.oninput = () => body.querySelectorAll('tr[data-nm]').forEach(tr => tr.style.display = tr.dataset.nm.includes(vq.value.trim()) ? '' : 'none');
@@ -2062,6 +2088,42 @@ async function openSettings(tab){
     }catch(e){ toast('저장하지 못했어요 — ' + (e.code || e.message), 'err'); }
   };
   paint();
+}
+/* 📣 v252 회의록 설정 › 잔디 알림 (수퍼관리자만 · 일반 회의록만). 잔디 웹훅 주소는 여기 적지 않는다 — 중계(Apps Script) 안에만 */
+async function paintJandi(box){
+  if(!box || !isSuper() || LEAD) return;
+  const cfg = await jandiCfg(true);
+  if(!box.isConnected) return;
+  if(!cfg || !JD){ box.innerHTML = '<div class="dv-hint">잔디 설정을 불러오지 못했어요 — 잠시 뒤 이 탭을 다시 눌러 주세요. (지금 저장하면 있던 설정이 지워질 수 있어 막아 두었어요)</div>'; return; }
+  const inp = 'font-family:inherit;height:38px;border:1px solid var(--line);border-radius:10px;padding:0 10px;width:100%;box-sizing:border-box';
+  box.innerHTML = `<div class="dv-hint" style="margin-bottom:10px">회의록을 <b>처음 게시</b>하거나 <b>안건이 올라오면</b> 기관별 잔디 방에 요약(주제 · 결정 · 임무)과 바로가기를 올려요.
+      고쳐서 다시 게시할 때는 올리지 않아요. <b>주임 회의록은 어떤 경우에도 올리지 않아요.</b> 잔디 방 주소는 여기 적지 않고 중계(Apps Script)에만 넣어요 — 방법은 도움말 «잔디 알림 연결하기».</div>
+    <div class="fld"><label for="jd-url">중계 주소 (Apps Script 웹 앱 · …/exec)</label><input type="url" id="jd-url" style="${inp}" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(cfg.url)}" autocomplete="off" spellcheck="false"></div>
+    <div class="fld"><label for="jd-key">확인 열쇠 (중계의 KEY와 같은 글자)</label><div style="display:flex;gap:6px"><input type="text" id="jd-key" style="${inp};flex:1" value="${esc(cfg.key)}" maxlength="80" autocomplete="off" spellcheck="false"><button type="button" class="mt-btn sm" id="jd-gen">새로 만들기</button></div></div>
+    <table class="vt"><thead><tr><th>기관 (잔디 방)</th><th>회의록 게시</th><th>안건 올림</th><th></th></tr></thead><tbody>
+    ${JD.ORGS.map(o => `<tr><td><b>${esc(MORG[o])}</b> <span style="color:var(--ink-3);font-size:11.5px">HOOK_${o}</span></td>
+      <td><label class="ck" style="padding:0"><input type="checkbox" data-jd="pub|${o}"${cfg.pub[o] ? ' checked' : ''}>알림</label></td>
+      <td><label class="ck" style="padding:0"><input type="checkbox" data-jd="ag|${o}"${cfg.ag[o] ? ' checked' : ''}>알림</label></td>
+      <td><button type="button" class="mt-btn sm" data-jd-test="${o}">시험 글 보내기</button></td></tr>`).join('')}</tbody></table>
+    <div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" class="mt-btn p" id="jd-save">잔디 설정 저장</button></div>`;
+  const read = () => { const x = { url: box.querySelector('#jd-url').value.trim(), key: box.querySelector('#jd-key').value.trim(), pub: {}, ag: {} };
+    box.querySelectorAll('[data-jd]').forEach(c => { const [k, o] = c.dataset.jd.split('|'); x[k][o] = c.checked; }); return x; };
+  box.querySelector('#jd-gen').onclick = () => { const a = new Uint8Array(18); crypto.getRandomValues(a);
+    box.querySelector('#jd-key').value = [...a].map(n => 'abcdefghijkmnpqrstuvwxyz23456789'[n % 32]).join(''); toast('새 열쇠를 만들었어요 — 중계의 KEY에도 같은 글자를 넣어 주세요'); };
+  const check = x => { if(x.url && !JD.okUrl(x.url)){ toast('중계 주소는 https://script.google.com/macros/s/…/exec 꼴이어야 해요', 'err'); return false; }
+    if(x.url && x.key.length < 12){ toast('확인 열쇠는 12자 이상으로 — «새로 만들기»를 눌러 주세요', 'err'); return false; } return true; };
+  box.querySelector('#jd-save').onclick = async e => {
+    const x = read(); if(!check(x)) return;
+    const c = JD.cleanCfg(x); e.target.disabled = true;
+    try{ await setDoc(doc(db, 'minutesConfig', 'jandi'), { ...c, updatedAt: serverTimestamp(), updatedBy: CU.name || '' }); JCFG = c; JCFG_AT = Date.now(); toast('잔디 설정을 저장했어요'); }
+    catch(er){ toast('저장하지 못했어요 — ' + (er.code || er.message), 'err'); }
+    e.target.disabled = false;
+  };
+  box.querySelectorAll('[data-jd-test]').forEach(b => b.onclick = async () => {
+    const x = read(); if(!x.url || !x.key){ toast('중계 주소와 확인 열쇠를 먼저 적어 주세요', 'err'); return; } if(!check(x)) return;
+    b.disabled = true; const r = await JD.send(JD.cleanCfg(x), JD.buildTest(C, b.dataset.jdTest, CU.name || '')); b.disabled = false;
+    toast(r === 'ok' ? '시험 글을 보냈어요 ✓ — 잔디 방을 확인해 주세요' : JD.why(r), r === 'ok' || r === 'sent?' ? undefined : 'err');
+  });
 }
 /* 휴지통에 든 회의록의 임무는 홈 · 내 임무 · 뱃지에서 숨긴다 */
 async function markTasks(mid, del){

@@ -510,7 +510,7 @@ function topicHTML(t){
     </div></div>`;
 }
 function hydrate(el, t){
-  el._thr = t.thr || ''; el._thrFrom = t.thrFrom || ''; el._ed = t.ed || null;
+  el._thr = t.thr || ''; el._thrFrom = t.thrFrom || ''; el._xl = t.xl ? 1 : 0; el._ed = t.ed || null;
   el._ag = t.agendaId || ''; el._agBy = t.agBy || ''; el._agSt = t.agSt === 'doing' ? 'doing' : 'done';   // 📮 v180 안건에서 넣은 주제 · v181 게시하면 완료 / 진행 중
   const body = el.querySelector('.et-body');
   (t.body && t.body.length ? t.body : [{ k: 'l', lv: 1, h: '' }]).forEach(b => body.appendChild(b.k === 'l' ? lineEl(b.lv, b.h, b.from) : blockEl(b)));
@@ -1200,7 +1200,7 @@ async function openPicker(preMid){
     const withBody = md.box.querySelector('#pk-body').checked;
     const picked = ms.filter(m => (m.topics || []).some(t => sel.has(m.id + '|' + t.id))).sort((a, b) => String(a.date).localeCompare(String(b.date)));
     let tps = [];
-    for(const m of picked) tps = tps.concat(carryTopics(m, (m.topics || []).filter(t => sel.has(m.id + '|' + t.id)), withBody, tk, cx ? (S.label || C.MORG[S.org] || '') : ''));
+    for(const m of picked) tps = tps.concat(carryTopics(m, (m.topics || []).filter(t => sel.has(m.id + '|' + t.id)), withBody, tk, cx ? (S.label || C.MORG[S.org] || '') : '').map(t => cx && S.org === 'lead' ? { ...t, xl: 1 } : t));   // 📣 v252 주임 회의록에서 가져온 주제 표시 (잔디 요약에서 뺌)
     if(md.box.querySelector('#pk-att').checked && picked.length){
       const last = picked[picked.length - 1];
       if(!last.imported){ const r = rosterFrom(last); for(const u in r) if(!ED.att[u]) ED.att[u] = r[u]; Object.assign(ED.attNames, last.attNames || {}); paintAtt(); }
@@ -1244,6 +1244,7 @@ function collect(){
     }).filter(k => C.textOf(k.h).trim());
     const t = { id: el.dataset.tid, title: el.querySelector('.et-title').value.trim(), body, dec, tasks };
     if(el._thr){ t.thr = el._thr; t.thrFrom = el._thrFrom || ''; }
+    if(el._xl) t.xl = 1;
     if(el._ag){ t.agendaId = el._ag; t.agBy = el._agBy || ''; t.agSt = el._agSt === 'doing' ? 'doing' : 'done'; }
     return t;
   }).filter(t => t.title || t.body.length || t.dec.length || t.tasks.length);
@@ -1484,7 +1485,8 @@ async function save(force){
   E.saving = true; clearTimeout(E._st);
   const btns = R.querySelectorAll('[data-e="save"]'); btns.forEach(b => { b.disabled = true; b.textContent = '게시 중…'; });
   try{
-    await persist(X, E.id, d, { baseRev: E.baseRev, force: !!force, isNew: E.isNew });
+    const saved = await persist(X, E.id, d, { baseRev: E.baseRev, force: !!force, isNew: E.isNew });
+    if(E.isNew && saved && saved.rev === 1 && typeof X.published === 'function'){ try{ X.published(E.id, saved); }catch(_){} }   // 📣 v252 처음 게시 → 잔디 알림 (일반 회의록만 · 기다리지 않음)
     discardDraft(E);                                                 // 📝 v179 게시했으면 «내 임시 저장»은 지움
     E.dirty = false; window.__mtDirty = false; window.onbeforeunload = null;
     X.toast(E.isNew ? '게시했어요 ✓' : '고친 것을 게시했어요 ✓');
