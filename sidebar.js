@@ -283,12 +283,36 @@ window.sbToggleGroup = function(g, hasActive){
   }
   renderSidebar();
 };
+/* ── 🗄 v250 메뉴 정리 — 안 쓰는 메뉴를 «넣어 둔 메뉴»로 (내 계정에만 · 다른 기기에서도 따라옴: prefs-sync 의 gyosa_fold_)
+      · 권한과는 상관없다 — 보이는 자리만 옮긴다. 주소로 열기 · «메뉴 찾기» · 도우미는 그대로
+      · 지금 열어 둔 화면은 넣어 두었더라도 제자리에 보인다 ── */
+const SB_HIDE_KEY = 'gyosa_fold_sbhide';
+let SB_TIDY = false, SB_HID_OPEN = false;
+function sbHidden(){ try { const v = JSON.parse(localStorage.getItem(sbKey(SB_HIDE_KEY)) || '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, 120) : []; } catch(e){ return []; } }
+function sbHiddenSave(a){ try { if(a.length) localStorage.setItem(sbKey(SB_HIDE_KEY), JSON.stringify(a)); else localStorage.removeItem(sbKey(SB_HIDE_KEY)); } catch(e){} }
+window.sbHideToggle = function(key){
+  if(!key || key === 'home') return;
+  const a = sbHidden(), i = a.indexOf(key);
+  if(i >= 0) a.splice(i, 1); else a.push(key);
+  sbHiddenSave(a); renderSidebar();
+};
+window.sbTidy = function(on){
+  const was = SB_TIDY; SB_TIDY = !!on; if(SB_TIDY) applySbFoot(false);
+  if(SB_TIDY && !was){ const n = document.getElementById('sb-nav'); if(n) n.scrollTop = 0; }
+  renderSidebar();
+};
+window.sbShowAll = function(){ sbHiddenSave([]); renderSidebar(); };
+window.sbToggleHid = function(){ SB_HID_OPEN = !SB_HID_OPEN; renderSidebar(); };
+
 /* 🧭 도우미 «같이 하기»가 접힌 묶음 안 메뉴를 짚을 때 — 그 묶음만 잠깐 펼친다 */
 window.sbOpenFor = function(sel){
   const m = /href="([^"]+)"/.exec(String(sel || ''));
   if(!m || typeof sbVisibleGroups !== 'function') return false;
   const g = sbVisibleGroups().find(x => x.items.some(it => it.href === m[1]));
   if(!g) return false;
+  const hit = g.items.find(it => it.href === m[1]);
+  if(SB_TIDY){ SB_TIDY = false; renderSidebar(); }      // 정리 중이면 먼저 평소 메뉴로
+  if(hit && hit.key !== SB_ACTIVE && sbHidden().includes(hit.key)){ if(SB_HID_OPEN && !SB_TIDY) return false; SB_TIDY = false; SB_HID_OPEN = true; renderSidebar(); return true; }      // 🗄 v250 넣어 둔 메뉴 — 그 칸을 펼친다
   const hasActive = g.items.some(it => it.key === SB_ACTIVE);
   if(sbGrpOpen(g.group, hasActive)) return false;
   SB_GRP_TMP[g.group] = 1;
@@ -421,12 +445,13 @@ function renderSidebar(){
   if(!sb) return;
   const pins = getPins();
   const all = menuAllItems();
+  const hid = new Set(sbHidden());      // 🗄 v250 넣어 둔 메뉴
   // 🔐 v143 고정해 둔 메뉴도 지금 열 수 있는 것만 (나중에 닫힌 화면이 «자주 쓰는»에 남지 않게)
-  const pinned = pins.map(k => all.find(i => i.key === k)).filter(Boolean).filter(it => sbCanSee(it, it.groupAdmin ? { admin:true } : null));
+  const pinned = pins.map(k => all.find(i => i.key === k)).filter(Boolean).filter(it => !hid.has(it.key)).filter(it => sbCanSee(it, it.groupAdmin ? { admin:true } : null));
   // 🏛 v157 남는 자리(4개까지)는 이 기기에서 자주 연 화면으로 — 두 번 이상 연 것만 · 바깥 사이트 링크는 빼고
   const visits = sbVisits();
   const autoFav = all
-    .filter(it => !pins.includes(it.key) && (Number(visits[it.key]) || 0) >= 2 && it.acc !== false && !/^https?:/.test(it.href || ''))
+    .filter(it => !pins.includes(it.key) && !hid.has(it.key) && (Number(visits[it.key]) || 0) >= 2 && it.acc !== false && !/^https?:/.test(it.href || ''))
     .filter(it => sbCanSee(it, it.groupAdmin ? { admin:true } : null))
     .sort((a, b) => (Number(visits[b.key]) || 0) - (Number(visits[a.key]) || 0))
     .slice(0, Math.max(0, 4 - pinned.length));
@@ -448,6 +473,26 @@ function renderSidebar(){
     </a>`;
   };
 
+  /* 🗄 v250 메뉴 정리 */
+  const navTop = SB_TIDY ? ((document.getElementById('sb-nav') || {}).scrollTop || 0) : 0;      // 정리 중에는 누를 때마다 맨 위로 튀지 않게
+  const groups = sbVisibleGroups();
+  const tidyItem = it => {
+    const off = hid.has(it.key);
+    const lab = typeof menuLabelOf === 'function' ? menuLabelOf(it, SB_USER) : it.label;
+    return `<button type="button" class="sb-i sb-ti${off ? ' off' : ''}" data-k="${esc(it.key)}" onclick="sbHideToggle(this.dataset.k)" aria-pressed="${off ? 'true' : 'false'}" aria-label="${lab} — ${off ? '숨김' : '보임'}" title="${off ? '눌러서 다시 보이기' : '눌러서 넣어 두기'}">
+      <span class="material-symbols-rounded">${it.icon}</span><span class="sb-l">${lab}</span><span class="sb-eye">${off ? '숨김' : '보임'}</span></button>`;
+  };
+  const hidItems = []; groups.forEach(g => g.items.forEach(it => { if(hid.has(it.key) && it.key !== SB_ACTIVE && !hidItems.some(x => x.key === it.key)) hidItems.push(it); }));
+  const hidBadge = hidItems.reduce((n, it) => n + (Number(SB_BADGES[it.badge]) || 0), 0);
+  const navHTML = SB_TIDY ? `
+      <div class="sb-tidy-h"><b>메뉴 정리</b><span>안 쓰는 메뉴를 눌러 넣어 두세요. 내 화면에서만 바뀌고, 넣어 둔 것은 맨 아래 «넣어 둔 메뉴»에서 언제든 열 수 있어요.</span></div>
+      ${groups.map(g => `
+        <div class="sb-g open">
+          <div class="sb-gt"><i class="sb-gd" style="background:${SB_GCOL[g.group] || '#BFC8CF'}"></i><span class="sb-gl">${g.group}</span></div>
+          ${g.items.map(tidyItem).join('')}
+        </div>`).join('')}
+      <div class="sb-tidy-f">${hid.size ? `<button type="button" class="sb-tidy-all" onclick="sbShowAll()">모두 다시 보이기</button>` : ''}<button type="button" class="sb-tidy-done" onclick="sbTidy(false)">정리 마침</button></div>` : null;
+
   sb.innerHTML = `
     <div class="sb-top">
       <a class="sb-brand" href="index.html">
@@ -466,7 +511,7 @@ function renderSidebar(){
     </div>
     <div id="sb-res" class="sb-res"></div>
 
-    <nav class="sb-nav" id="sb-nav">
+    <nav class="sb-nav${SB_TIDY ? ' tidy' : ''}" id="sb-nav">${SB_TIDY ? navHTML : `
       <a class="sb-i sb-home${SB_ACTIVE==='home' ? ' on' : ''}" href="index.html">
         <span class="material-symbols-rounded">home</span>
         <span class="sb-l">홈</span>
@@ -476,7 +521,7 @@ function renderSidebar(){
           <div class="sb-gt"><span class="sb-gl">자주 쓰는</span><span class="sb-gh">${pinned.length ? '' : '자주 연 화면'}</span></div>
           ${favs.map(([it, p]) => itemHTML(it, p, true)).join('')}
         </div>` : ''}
-      ${sbVisibleGroups().map(g => {
+      ${groups.map(g0 => ({ ...g0, items: g0.items.filter(it => !hid.has(it.key) || it.key === SB_ACTIVE) })).filter(g => g.items.length).map(g => {
         const hasActive = g.items.some(it => it.key === SB_ACTIVE);
         const open = sbGrpOpen(g.group, hasActive);
         const bsum = g.items.reduce((s, it) => s + (Number(SB_BADGES[it.badge]) || 0), 0);
@@ -491,6 +536,17 @@ function renderSidebar(){
           </button>
           ${open ? g.items.map(it => itemHTML(it, pins.includes(it.key))).join('') : ''}
         </div>`; }).join('')}
+      ${hidItems.length ? `
+        <div class="sb-g sb-hid${SB_HID_OPEN ? ' open' : ''}">
+          <button type="button" class="sb-gt sb-gtb" onclick="sbToggleHid()" aria-expanded="${SB_HID_OPEN ? 'true' : 'false'}">
+            <span class="material-symbols-rounded sb-hi">inventory_2</span>
+            <span class="sb-gl">넣어 둔 메뉴</span>
+            ${!SB_HID_OPEN && hidBadge > 0 ? `<span class="sb-b">${hidBadge > 99 ? '99+' : hidBadge}</span>` : ''}
+            <span class="sb-gn">${SB_HID_OPEN ? '' : hidItems.length}</span>
+            <span class="material-symbols-rounded sb-gc">${SB_HID_OPEN ? 'expand_more' : 'chevron_right'}</span>
+          </button>
+          ${SB_HID_OPEN ? hidItems.map(it => itemHTML(it, pins.includes(it.key))).join('') + `<button type="button" class="sb-tidy-go" onclick="sbTidy(true)">메뉴 정리 열기</button>` : ''}
+        </div>` : ''}`}
     </nav>
 
     <div class="sb-foot">
@@ -506,6 +562,9 @@ function renderSidebar(){
         <button class="theme-toggle" onclick="cycleTheme()" title="화면 모드: 자동 → 라이트 → 다크 순환">
           화면 모드 <b id="theme-btn-label">${themeLabel()}</b>
         </button>
+        <button class="theme-toggle sb-tidy-btn" onclick="sbTidy(true)" title="안 쓰는 메뉴를 넣어 두기 — 내 화면에서만">
+          메뉴 정리 <b>${hidItems.length ? '넣어 둔 것 ' + hidItems.length : '›'}</b>
+        </button>
         <div id="sb-ver" class="sb-ver">${window.__APPVER ? '교사 선교사 v' + esc(window.__APPVER) : ''}</div>
       </div>
       <a class="sb-i hc-sbstat" href="#" data-hc-menu><span class="material-symbols-rounded">bar_chart</span><span class="sb-l">접속 통계</span></a>
@@ -520,6 +579,7 @@ function renderSidebar(){
         </button>
       </div>
     </div>`;
+  if(SB_TIDY && navTop){ const nv = document.getElementById('sb-nav'); if(nv) nv.scrollTop = navTop; }
   // 버튼이 방금 그려졌으니 지금 고른 글자 크기를 표시해 준다
   if(window.applyFS) window.applyFS();
   sbFootInit();
@@ -845,6 +905,23 @@ html[data-theme="dark"] .fs-pick button.on{color:#06130E;}
 /* ── 🏛 v157 전시장 사이드바 — 자주 쓰는 · 묶음 접기 · 설정은 ⋯ 안으로 ── */
 .sb-g{margin-bottom:2px;}
 .sb-fav{margin-bottom:8px;}
+/* 🗄 v250 메뉴 정리 · 넣어 둔 메뉴 */
+.sb-hid{margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,.1);}
+.sb-hid .sb-hi{font-size:calc(15px * var(--zoom));opacity:.7;}
+.sb-hid .sb-i{opacity:.82;}
+.sb-ti{width:100%;border:0;background:none;font-family:inherit;text-align:left;cursor:pointer;}
+.sb-ti:hover{background:rgba(255,255,255,.07);}
+.sb-ti .sb-l{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sb-ti .sb-eye{flex:none;width:calc(42px * var(--zoom));text-align:center;font-size:calc(10.5px * var(--zoom));font-weight:800;border-radius:7px;padding:3px 0;background:rgba(255,255,255,.16);color:#fff;border:1px solid transparent;}
+.sb-ti.off > .material-symbols-rounded,.sb-ti.off .sb-l{opacity:.42;}
+.sb-ti.off .sb-eye{background:transparent;border:1px dashed rgba(255,255,255,.4);color:rgba(255,255,255,.7);}
+.sb-tidy-h{padding:8px 9px 6px;color:rgba(255,255,255,.7);font-size:calc(11px * var(--zoom));line-height:1.55;}
+.sb-tidy-h b{display:block;color:#fff;font-size:calc(13px * var(--zoom));margin-bottom:2px;}
+.sb-tidy-f{position:sticky;bottom:0;display:flex;flex-direction:column;gap:6px;padding:10px 4px 6px;background:linear-gradient(to bottom,transparent,var(--sb-house,#1E3932) 28%);}
+.sb-tidy-done{border:0;border-radius:9px;background:#C9A227;color:#1F2320;font-family:inherit;font-weight:900;font-size:calc(13px * var(--zoom));padding:9px;cursor:pointer;}
+.sb-tidy-all,.sb-tidy-go{border:1px dashed rgba(255,255,255,.35);border-radius:9px;background:transparent;color:rgba(255,255,255,.8);font-family:inherit;font-weight:700;font-size:calc(11.5px * var(--zoom));padding:7px;cursor:pointer;}
+.sb-tidy-go{width:calc(100% - 8px);margin:6px 4px 2px;}
+.sb-menu .sb-tidy-btn{margin-top:6px;}
 .sb-gt{gap:7px;}
 .sb-gh{margin-left:auto;font-size:calc(10px * var(--zoom));font-weight:600;color:rgba(255,255,255,.32);letter-spacing:0;}
 .sb-gtb{display:flex;align-items:center;width:100%;border:0;background:none;cursor:pointer;font-family:inherit;

@@ -138,11 +138,25 @@ html[data-theme="dark"] .pk-m.pk-pin{background:var(--gold-bg);border-color:var(
 .pk-t input{accent-color:var(--sb-green);position:relative;top:2px}
 .pk-t span{font-weight:700}.pk-t small{color:var(--ink-3);font-size:11.5px}.pk-t small em{font-style:normal;color:#B45309;font-weight:800}
 .pk-t .md-hit{font-style:normal;background:#FFE08A;border-radius:3px}
-.at-list{display:flex;flex-wrap:wrap;gap:6px}
-.at{font-family:inherit;font-size:13px;font-weight:700;border:1px solid var(--line);background:var(--surface);color:var(--ink-3);border-radius:10px;padding:6px 11px;cursor:pointer;display:inline-flex;gap:5px;align-items:center}
+.at-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:7px}      /* 📐 v250 이름 칸 — 모두 같은 폭 · 같은 높이 · 부서가 달라도 세로 줄이 맞게 */
+.at{font-family:inherit;font-size:13.5px;font-weight:700;border:1px solid var(--line);background:var(--surface);color:var(--ink-3);border-radius:10px;height:38px;padding:0 9px 0 8px;cursor:pointer;display:flex;gap:6px;align-items:center;min-width:0;text-align:left}
+.at::before{content:'';width:16px;height:16px;border-radius:50%;border:1.5px solid #C9C5BA;flex:none;box-sizing:border-box}      /* 표시 자리는 늘 비워 둔다 — 골라도 크기가 안 변하게 */
+.at .at-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .at.o{background:#E8F3EF;border-color:#9CCBB6;color:#00704A}
+.at.o::before{background:#00704A;border-color:#00704A;box-shadow:inset 0 0 0 3px #E8F3EF}
 .at.x{background:#FDECEA;border-color:#F3B4AC;color:#B42318}
-.at small{font-weight:800;font-size:11px}
+.at.x::before{border-color:#B42318;background:linear-gradient(45deg,transparent 43%,#B42318 43%,#B42318 57%,transparent 57%)}
+.at small{font-weight:800;font-size:10.5px;flex:none}
+html[data-theme="dark"] .at::before{border-color:#5A6B63}
+html[data-theme="dark"] .at.o::before{background:#3FCB96;border-color:#3FCB96;box-shadow:inset 0 0 0 3px #123326}
+html[data-theme="dark"] .at.x::before{border-color:#F87171;background:linear-gradient(45deg,transparent 43%,#F87171 43%,#F87171 57%,transparent 57%)}
+.ed-grid .ed-chips .mt-chip{height:38px;border-radius:10px;padding:0 14px;font-size:13.5px}      /* 📐 v250 «회의» 상자 — 종류 단추 · 기관도 입력 칸과 같은 높이 (사이트 규격: PC 38 · 폰 40) */
+.ed-grid .tchip .tdel{top:-12px}
+@media (max-width:768px){ .ed-grid .ed-chips .mt-chip,.ed-org{height:40px !important} }
+.ed-org{height:38px;border:1px solid var(--line);border-radius:10px;padding:0 12px;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:800;background:var(--bg);color:var(--ink-2);min-width:0}
+.ed-org span{font-size:11.5px;color:var(--ink-3);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ed-f input:disabled{background:var(--bg);color:var(--ink-3)}
+@media (max-width:420px){ .at-list{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px} }
 html[data-theme="dark"] .at.o{background:#123326;border-color:#2BAE7E;color:#3FCB96}
 html[data-theme="dark"] .at.x{background:#3A1B1B;border-color:#7F2A2A;color:#F87171}
 .ab{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:13px}
@@ -187,6 +201,10 @@ html[data-theme="dark"] .at.x{background:#3A1B1B;border-color:#7F2A2A;color:#F87
 .ob-c td:focus,.ob-c th:focus{box-shadow:inset 0 0 0 2px #00704A}
 .ob-c img{display:block;max-width:100%;max-height:320px;border-radius:6px}
 .ob-pg{display:flex;gap:6px;overflow-x:auto}.ob-pg img{height:150px;border:1px solid #E3E1DA}
+.ob-pg.sz-s img{height:100px}.ob-pg.sz-l img{height:230px}
+.ob-sz{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex:none}
+.ob-bar .ob-sz button{border:0;border-radius:0;background:transparent;font-family:inherit;font-size:11.5px;font-weight:700;padding:3px 9px;cursor:pointer;color:var(--ink-2);margin:0}
+.ob-bar .ob-sz button.on{background:var(--sb-green);color:#fff}
 .ob-ld{padding:16px;font-size:12.5px;color:var(--ink-2)}
 .ob-lk{display:flex;gap:6px;padding:8px;flex-wrap:wrap}.ob-lk input{font-family:inherit;font-size:12.5px;height:30px;border:1px solid var(--line);border-radius:8px;padding:0 9px;flex:1;min-width:160px}
 .et-sub{margin-top:10px;padding-top:8px;border-top:1px dashed var(--line)}
@@ -305,7 +323,7 @@ function paint(){
   if(ED.type && !types.includes(ED.type)) types.push(ED.type);
   const orgSeg = ED.isNew
     ? `<div class="mt-seg">${X.WRITE.map(o => `<button type="button" class="${o === 'da' ? 'da ' : ''}${ED.org === o ? 'on' : ''}" data-e="org" data-v="${o}">${esc(C.MORG[o])}</button>`).join('')}</div>`
-    : `<div style="font-size:14px;font-weight:800;padding:9px 0">${esc(C.MORG[ED.org])} <span style="font-size:11.5px;color:var(--ink-3);font-weight:600">(만든 뒤엔 바꿀 수 없어요)</span></div>`;
+    : `<div class="ed-org">${esc(C.MORG[ED.org])} <span>만든 뒤엔 바꿀 수 없어요</span></div>`;
   R.innerHTML = `<div class="ed">
     <div class="ed-top"><button class="mt-btn" data-e="cancel" title="나가기">‹<span class="lb"> 나가기</span></button>
       <div class="tt"><b>${ED.isNew ? '새 회의록' : '회의록 고치기'}</b><span id="ed-saved">${ED.isNew ? '쓰는 동안 «내 임시 저장»에 저절로 남아요 · 게시하기 전엔 나만 보여요' : `${esc(C.fmtMDY(ED.date))} ${esc(C.titleOf(ED))} · 고친 것은 게시하기 전엔 나만 보여요`}</span></div>
@@ -318,8 +336,8 @@ function paint(){
     <div id="ed-rs"></div>
     <section class="ed-sec"><div class="ed-sh"><i>1</i>회의</div>
       <div class="ed-grid">
-        <div class="ed-f w4"><label>기관</label>${orgSeg}</div>
-        <div class="ed-f w4"><label>회의 종류</label><div class="ed-chips" id="ed-types">${typeChipsHTML()}</div></div>
+        <div class="ed-f ${ED.isNew ? 'w4' : 'w2'}"><label>기관</label>${orgSeg}</div>
+        <div class="ed-f ${ED.isNew ? 'w4' : 'w2'}"><label>회의 종류</label><div class="ed-chips" id="ed-types">${typeChipsHTML()}</div></div>
         <div class="ed-f w2"><label>제목 <span style="font-weight:600;color:var(--ink-3)">(비우면 «${esc(C.titleOf({ type: ED.type }))}»)</span></label><input id="ed-title" value="${esc(ED.title)}" placeholder="${esc(C.titleOf({ type: ED.type }))}"></div>
         <div class="ed-f"><label>날짜</label><input type="date" id="ed-date" value="${esc(ED.date)}"></div>
         <div class="ed-f"><label>시각</label><input type="time" id="ed-time" value="${esc(ED.time)}"></div>
@@ -539,7 +557,9 @@ function blockEl(b){
     el.innerHTML = bar('사진') + `<div class="ob-c"><div class="ob-ld">사진 불러오는 중…</div></div>`;
     X.STORE.getImage(b.fid).then(src => { const c = el.querySelector('.ob-c'); if(c) c.innerHTML = X.C.okSrc(src) ? `<img src="${src}" alt="">` : '<div class="ob-ld">사진을 찾지 못했어요</div>'; });
   } else if(b.k === 'pdf'){
-    el.innerHTML = bar(`📕 ${esc(b.name || 'PDF')} · ${(b.fids || []).length}쪽${b.fid ? ' · 원본 보관' : ''}`) + `<div class="ob-c"><div class="ob-pg"></div></div>`;
+    const sz = b.sz === 's' || b.sz === 'l' ? b.sz : 'm';
+    el.innerHTML = bar(`📕 ${esc(b.name || 'PDF')} · ${(b.fids || []).length}쪽${b.fid ? ' · 원본 보관' : ''}`,
+      `<span class="ob-sz" role="group" aria-label="회의록에 보이는 크기">${[['s', '작게'], ['m', '보통'], ['l', '크게']].map(([v, l]) => `<button type="button" data-e="psz" data-v="${v}" class="${sz === v ? 'on' : ''}" aria-pressed="${sz === v}" title="회의록에 보이는 미리보기 크기">${l}</button>`).join('')}</span>`) + `<div class="ob-c"><div class="ob-pg sz-${sz}"></div></div>`;
     const pg = el.querySelector('.ob-pg');
     (b.fids || []).slice(0, 6).forEach(f => X.STORE.getImage(f).then(src => { if(X.C.okSrc(src)){ const im = document.createElement('img'); im.src = src; pg.appendChild(im); } }));
   } else if(b.k === 'file'){
@@ -597,7 +617,7 @@ function paintAtt(){
   const extra = Object.keys(ED.att).filter(u => !ids.has(u));
   const chip = (uid, nm) => {
     const a = ED.att[uid]; const s = a ? a.s : '';
-    return `<button type="button" class="at ${s}" data-e="att" data-u="${esc(uid)}">${s === 'o' ? '✓ ' : s === 'x' ? '<small>불참</small> ' : ''}${esc(nm)}</button>`;
+    return `<button type="button" class="at ${s}" data-e="att" data-u="${esc(uid)}" title="${esc(nm)}${s === 'o' ? ' · 참석' : s === 'x' ? ' · 불참' : ''}"><span class="at-n">${esc(nm)}</span>${s === 'x' ? '<small>불참</small>' : ''}</button>`;
   };
   const nm = u => X.nameOf(u) || ED.attNames[u] || '?';
   let h = '';
@@ -799,6 +819,10 @@ async function onClick(e){
     case 'bup': { const o = b.closest('.ob'); const p = o.previousElementSibling; if(p) o.parentElement.insertBefore(o, p); renum(et); dirty(); return; }
     case 'bdown': { const o = b.closest('.ob'); const n = o.nextElementSibling; if(n) o.parentElement.insertBefore(n, o); renum(et); dirty(); return; }
     case 'bdel': { if(!confirm('이 첨부를 뺄까요?')) return; b.closest('.ob').remove(); ensureLine(et); renum(et); dirty(); return; }
+    case 'psz': { const ob = b.closest('.ob'); if(!ob || !ob._b) return; const v = b.dataset.v;
+      if(v === 'm') delete ob._b.sz; else ob._b.sz = v;
+      ob.querySelectorAll('.ob-sz button').forEach(x => { const on = x.dataset.v === v; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+      const pg = ob.querySelector('.ob-pg'); if(pg) pg.className = 'ob-pg sz-' + v; dirty(); return; }
     case 'trow': case 'tcol': case 'trowd': case 'tcold': case 'thead': case 'tcenter': return tableOp(b.closest('.ob'), act);
     case 'tcolor': return X.popMenu(b, [['#FFF59D', '노랑'], ['#FDE2C4', '주황'], ['#D4E9E2', '초록'], ['#DBEAFE', '파랑'], ['#FCE7F3', '분홍'], ['#E5E7EB', '회색'], ['', '색 없음']]
       .map(([c, l]) => ({ l: `<span style="display:inline-block;width:14px;height:14px;border-radius:4px;border:1px solid #ccc;background:${c || '#fff'}"></span> ${l}`, f: () => tableOp(b.closest('.ob'), 'color', c) })));

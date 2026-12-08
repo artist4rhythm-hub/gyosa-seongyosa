@@ -267,7 +267,7 @@ export function renderBlock(b, label, ctx){
       ? `<button class="md-more" data-act="pdfall" data-bid="${esc(b.id || '')}">${fids.length}쪽 모두 펼치기 ▾</button>` : '';
     const orig = b.fid ? `<button class="md-orig" data-act="file" data-fid="${esc(b.fid)}" data-name="${esc(b.name || '')}">원본 받기</button>`
       : safeUrl(b.link) ? `<a class="md-orig" href="${esc(safeUrl(b.link))}" target="_blank" rel="noopener">원본 열기 ›</a>` : '';
-    return `<div class="md-pdf"><div class="md-pdfh"><span class="md-fi">📕</span><b>${esc(b.name || 'PDF')}</b>
+    return `<div class="md-pdf${b.sz === 's' ? ' sz-s' : b.sz === 'l' ? ' sz-l' : ''}"><div class="md-pdfh"><span class="md-fi">📕</span><b>${esc(b.name || 'PDF')}</b>
       <small>${fids.length}쪽</small>${ctx.print ? '' : orig}</div>${pages}${more}</div>`;
   }
   if(b.k === 'file'){
@@ -508,6 +508,9 @@ button.md-st{cursor:pointer}
 .md-pdf{margin:8px 0 8px 26px;border:1px solid #E3E1DA;border-radius:10px;padding:8px 10px;background:#FCFBF8}
 .md-pdfh{display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:6px}
 .md-pg{margin:0 0 6px}.md-pg img{display:block;width:100%;max-width:640px;border:1px solid #E3E1DA;border-radius:4px;cursor:zoom-in}
+.md-pdf.sz-s .md-pg{display:inline-block;vertical-align:top;width:calc(50% - 8px);max-width:300px;margin-right:6px}.md-pdf.sz-s .md-pg img{max-width:300px}      /* 📕 v250 미리보기 크기 — 작게(두 쪽 나란히) · 보통 · 크게(폭 가득) */
+.md-pdf.sz-l .md-pg img{max-width:none}
+.bk .md-pdf.sz-s .md-pg{display:block;width:auto;max-width:none;margin-right:0}      /* 기록집(책)에서는 쪽 나누기를 위해 한 쪽씩 */
 .md-more{font-family:inherit;font-size:12px;font-weight:800;color:#00704A;background:#E8F3EF;border:0;border-radius:8px;padding:5px 10px;cursor:pointer}
 .md-file,.md-link{display:flex;align-items:center;gap:8px;margin:8px 0 8px 26px;border:1px solid #E3E1DA;border-radius:10px;padding:8px 12px;background:#FCFBF8;font-size:13px;color:inherit;text-decoration:none;max-width:560px}
 .md-file small,.md-link small,.md-pdfh small{color:#6B7670;font-size:11.5px}

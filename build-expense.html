@@ -87,6 +87,16 @@ table.tb tr:nth-child(even) td{background:#FBFAF6}
 .fin.w{flex:0 0 130px;min-width:0}
 .drop{border:1.5px dashed var(--ivd);border-radius:11px;padding:12px;text-align:center;background:var(--wh);
   font-size:11.5px;color:var(--tl);font-weight:700;cursor:pointer}
+.rcbox{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
+.rct{position:relative;width:84px;height:84px;border-radius:10px;border:1px solid var(--ivd);background:var(--wh);overflow:hidden;flex:none}
+.rct img,.rct img.thumb{max-height:none;border:0;border-radius:0;width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
+.rct .rcn{position:absolute;left:4px;top:4px;min-width:18px;height:18px;border-radius:9px;background:rgba(30,57,50,.82);color:#fff;font-size:10.5px;font-weight:800;display:grid;place-items:center;padding:0 4px}
+.rct .rcx{position:absolute;right:3px;top:3px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:11px;cursor:pointer;padding:0;line-height:22px}
+.rct.add{border:1.5px dashed var(--ivd);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:20px;color:var(--gd,#1E3932);cursor:pointer;text-align:center;padding:4px}
+.rct.add small{font-size:10.5px;font-weight:800;line-height:1.25}
+.rcbox .rcc{flex:1 1 100%;font-size:11px;color:var(--mu,#7A807B)}
+.rcz{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.82);display:grid;place-items:center;padding:16px;cursor:zoom-out}
+.rcz img{max-width:100%;max-height:100%;border-radius:8px}
 .thumb{max-height:70px;border-radius:8px;border:1px solid var(--ivd)}
 /* 요약 */
 .sumgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px}
@@ -291,7 +301,7 @@ function preTabHTML(){
         <td>${mmdd(p.ds)}</td><td><b>${esc(p.src||'')}</b></td>
         <td class="c"><span class="chip ${p.method||'acct'}">${METHOD_L[p.method]||'계좌'}</span></td>
         <td class="r"><b>${fmt(p.amount)}</b></td><td class="tiny">${esc(p.memo||'')}</td>
-        <td class="c">${p.receiptImg?`<span class="rcpt" onclick="viewImg('${p.id}','pre')" style="cursor:pointer">📎 보기</span>`:'<span class="rcpt no">없음</span>'}</td>
+        <td class="c">${p.receiptImg?`<span class="rcpt" onclick="viewImg('${p.id}','pre')" style="cursor:pointer">📎 보기${rcN(p)>1?` ${rcN(p)}장`:''}</span>`:'<span class="rcpt no">없음</span>'}</td>
         ${canEdit?`<td class="c"><button class="btn gray sm" onclick="openPreForm('${p.id}')">고침</button>
           <button class="btn red sm" onclick="delPre('${p.id}')">삭제</button></td>`:''}
       </tr>`).join('') : `<tr><td colspan="${canEdit?7:6}" class="c tiny" style="padding:20px">아직 선입금 기록이 없습니다.</td></tr>`}
@@ -310,41 +320,153 @@ window.openPreForm = (id)=>{
       <div class="frow"><span class="flab">출처</span><input id="pf-src" class="fin" value="${esc(p?.src||'')}" placeholder="예: 본부 시설지원금"></div>
       <div class="frow"><span class="flab">금액</span><input id="pf-amt" class="fin num w" type="number" value="${p?.amount||''}" placeholder="0"><span class="tiny">원</span></div>
       <div class="frow"><span class="flab">메모</span><input id="pf-memo" class="fin" value="${esc(p?.memo||'')}" placeholder="입금자명·지정 용도 등 (선택)"></div>
-      <div class="drop" onclick="document.getElementById('pf-img').click()" id="pf-drop">${p?.receiptImg?'📎 증빙 있음 — 눌러서 교체':'📎 입금 증빙 올리기 (선택)'}</div>
-      <input type="file" id="pf-img" accept="image/*" style="display:none" onchange="pickImg(this,'pf')">
+      <div class="rcbox" id="pf-drop"></div>
+      <input type="file" id="pf-img" accept="image/*" multiple style="display:none" onchange="pickImg(this,'pf')">
     </div>
     <div class="mfoot"><button class="btn gray" onclick="closeModal()">취소</button>
       <button class="btn" onclick="savePre('${id||''}')">저장</button></div>`);
-  window.__img = p?.receiptImg || '';
-  window.__imgTok = (window.__imgTok||0) + 1; window.__imgBusy = false;   // v125 앞 창에서 다듬던 사진이 이 기록에 끼지 않게
+  window.__imgTok = (window.__imgTok||0) + 1; window.__imgBusy = false;
+  rcOpen(p, 'pf');   // v125 앞 창에서 다듬던 사진이 이 기록에 끼지 않게
 };
+/* 🧾 v250 영수증 · 증빙 여러 장 (한 건에 10장까지)
+   · 첫 장은 예전처럼 기록 문서 안(receiptImg) — 예전 기록 · 목록 · 통계가 그대로
+   · 둘째 장부터는 한 장씩 따로(expenseReceipts · bldId) — 기록 문서에는 그 번호만(rcMore) · 볼 때 · 인쇄할 때만 내려받는다 */
+const RC_MAX = 10;
+const rcN = x => (x && x.receiptImg ? 1 : 0) + ((x && Array.isArray(x.rcMore)) ? x.rcMore.length : 0);
+const RC_CACHE = {};                       // 따로 둔 영수증 — 한 번 내려받은 것은 이 탭에서 기억
+async function rcLoad(ids, info){      // info: { gone:[이미 지워진 것], bad:못 불러온 수 } — 지워진 것과 못 불러온 것을 가른다
+  const out = [];
+  for(const id of (ids || [])){
+    if(!RC_CACHE[id]){
+      try{ const s = await getDoc(doc(db,'expenseReceipts',id)); if(s.exists() && s.data().dataUrl) RC_CACHE[id] = s.data().dataUrl; else if(info) info.gone.push(id); }
+      catch(_){ if(info) info.bad++; }
+    }
+    if(RC_CACHE[id]) out.push({ id, url: RC_CACHE[id] });
+  }
+  return out;
+}
+const rcAll = async x => (x && x.receiptImg ? [{ url: x.receiptImg }] : []).concat(await rcLoad(x && x.rcMore));
+function rcOpen(x, pfx){
+  const tok = window.__rcTok = (window.__rcTok || 0) + 1;
+  window.__imgs = x?.receiptImg ? [{ url: x.receiptImg }] : [];
+  window.__rcPfx = pfx; window.__rcWait = false; window.__rcMiss = false;
+  if(!x || !x.id){ rcPaint(); return; }
+  /* 고칠 때 — 그사이 다른 분(다른 탭)이 영수증을 더하거나 뺐을 수 있으니 기록의 영수증 칸만 새로 읽는다 */
+  window.__rcWait = true; rcPaint();
+  (async () => {
+    const info = { gone: [], bad: 0 };
+    try{ const s = await getDoc(doc(db, pfx === 'pf' ? 'bldPrepays' : 'bldExpenses', x.id));
+      if(s.exists()){ const d = s.data(); x.receiptImg = d.receiptImg || ''; x.rcMore = Array.isArray(d.rcMore) ? d.rcMore : []; } }
+    catch(_){ info.bad++; }
+    const more = Array.isArray(x.rcMore) ? x.rcMore : [];
+    const l = await rcLoad(more, info);
+    if(tok !== window.__rcTok) return;
+    window.__imgs = (x.receiptImg ? [{ url: x.receiptImg }] : []).concat(l);
+    window.__rcWait = false; window.__rcMiss = info.bad > 0; rcPaint();
+    if(info.bad) toast('영수증을 모두 불러오지 못했어요 — 닫고 다시 열어 주세요 (이대로는 저장되지 않아요)', 'err');
+    else if(info.gone.length) toast(`영수증 ${info.gone.length}장은 이미 지워져 있어 목록에서 뺐어요`, '');
+  })();
+}
+function rcPaint(){
+  const d = $I((window.__rcPfx || 'ef') + '-drop'); if(!d) return;
+  const pf = window.__rcPfx === 'pf', L = window.__imgs || [];
+  window.__img = L[0] ? L[0].url : '';
+  d.innerHTML = L.map((r, i) => `<div class="rct"><img class="thumb" src="${esc(r.url)}" onclick="rcZoom(${i})" alt="${pf?'증빙':'영수증'} ${i+1}"><span class="rcn">${i+1}</span><button type="button" class="rcx" onclick="rcDel(${i})" aria-label="빼기">✕</button></div>`).join('')
+    + (window.__rcWait ? '<div class="rct add" style="cursor:default">⏳<small>불러오는 중…</small></div>' : '')
+    + (window.__imgBusy ? '<div class="rct add" style="cursor:default">⏳<small>사진 다듬는 중…</small></div>'
+      : (L.length < RC_MAX && !window.__rcWait ? `<div class="rct add" onclick="document.getElementById('${pf?'pf':'ef'}-img').click()">＋<small>${L.length ? '더 올리기' : (pf ? '입금 증빙 올리기 (선택)' : '영수증 사진 올리기')}</small></div>` : ''))
+    + `<div class="rcc">${L.length ? `${L.length}장 · 최대 ${RC_MAX}장 · 한 번에 여러 장을 골라도 돼요` : `한 건에 ${RC_MAX}장까지 · 한 번에 여러 장을 골라도 돼요`}</div>`;
+}
+window.rcDel = i => { if(window.__imgBusy) return; (window.__imgs || []).splice(i, 1); rcPaint(); };
+window.rcZoom = i => { const r = (window.__imgs || [])[i]; if(!r) return; const w = document.createElement('div'); w.className = 'rcz'; w.onclick = () => w.remove(); w.innerHTML = `<img src="${esc(r.url)}" alt="">`; document.body.appendChild(w); };
 // v125: 예전에는 사진을 줄이지 않고 그대로 담아 (폰 사진 1MB↑) 저장이 실패할 수 있었다
 //       → receipt-image.js 가 글자가 읽히는 해상도를 지키며 480KB 안으로 맞춘다 (목록을 열 때 모두 내려받으므로 가볍게)
 window.pickImg = async (input, pfx)=>{
-  const f = input.files?.[0]; if(!f) return;
-  if(f.size > 40*1024*1024){ toast('사진 파일이 너무 커요 (40MB 이하)','err'); input.value=''; return; }
-  const t = window.__imgTok = (window.__imgTok||0) + 1;     // 가장 나중에 고른 사진만 쓴다
-  const d=$I(pfx+'-drop');
-  const before = (d && !window.__imgBusy) ? d.innerHTML : (d ? d.dataset.before || '' : '');
-  if(d){ d.dataset.before = before; d.innerHTML = '⏳ 사진 다듬는 중…'; }
-  window.__imgBusy = true;
+  let files = [...(input.files || [])]; input.value = '';
+  if(!files.length || window.__imgBusy) return;
+  const room = RC_MAX - (window.__imgs || []).length;
+  if(files.length > room){ toast(`한 건에 ${RC_MAX}장까지예요 — 앞의 ${Math.max(0, room)}장만 넣어요`, 'err'); files = files.slice(0, Math.max(0, room)); }
+  if(!files.length) return;
+  const t = window.__imgTok = (window.__imgTok||0) + 1;     // 창을 닫거나 다른 기록을 열면 버린다
+  const d = $I(pfx+'-drop');
+  window.__imgBusy = true; rcPaint();
   try{
     const R = RI || await RI_P;
     if(!R) throw new Error('사진 다듬기 파일(receipt-image.js)을 불러오지 못했어요 — 새로고침 뒤 다시 해 주세요');
     /* ✂️ v226 영수증 편집(자르기 · 회전 · 자동 여백 제거) — 수행성 경비 · 활동 경비와 같은 화면. 못 열면 예전처럼 저절로 줄임 */
     let RC = null; try{ RC = await import('./receipt-crop.js?v=226'); }catch(_){}
-    const url = RC ? await RC.cropFile(f, { cap: R.CAP_INDOC, title: pfx === 'pf' ? '🧾 입금 증빙 편집' : '🧾 영수증 편집' }) : await R.fromFile(f, { cap: R.CAP_INDOC });
-    if(url === null){ if(d && d.isConnected) d.innerHTML = before; return; }   // 편집 화면에서 취소 — 고르지 않은 것으로
-    if(t !== window.__imgTok || (d && !d.isConnected)) return;   // 그사이 창을 닫았거나 다른 사진을 골랐으면 버림
-    window.__img = url;
-    if(d) d.innerHTML = `<img src="${url}" class="thumb"><div class="tiny" style="margin-top:5px">눌러서 교체</div>`;
+    let bad = 0;
+    for(let i = 0; i < files.length; i++){
+      const f = files[i];
+      if(f.size > 40*1024*1024){ toast('사진 파일이 너무 커요 (40MB 이하)','err'); continue; }
+      const ttl = (pfx === 'pf' ? '🧾 입금 증빙 편집' : '🧾 영수증 편집') + (files.length > 1 ? ` (${i+1}/${files.length})` : '');
+      let url;
+      try{ url = RC ? await RC.cropFile(f, { cap: R.CAP_INDOC, title: ttl }) : await R.fromFile(f, { cap: R.CAP_INDOC }); }
+      catch(e1){ if(t !== window.__imgTok) return; if(files.length === 1) throw e1; bad++; continue; }      // 한 장을 못 읽어도 나머지는 이어서
+      if(t !== window.__imgTok || (d && !d.isConnected)) return;   // 그사이 창을 닫았으면 버림
+      if(url === null) continue;                                    // 편집 화면에서 취소 — 그 장만 건너뜀
+      window.__imgs.push({ url }); rcPaint();
+    }
+    if(bad) toast(`사진 ${bad}장은 읽지 못해 건너뛰었어요`, 'err');
   }catch(e){
     if(t !== window.__imgTok) return;
-    if(d && d.isConnected) d.innerHTML = before;
     toast(e.message||'사진을 읽지 못했어요','err');
   }
-  finally{ if(t === window.__imgTok) window.__imgBusy = false; input.value=''; }
+  finally{ if(t === window.__imgTok){ window.__imgBusy = false; rcPaint(); } }
 };
+/* 저장 — 첫 장은 문서 안, 나머지는 따로. 돌려주는 값을 기록 문서에 그대로 쓴다 */
+function rcPlan(prev){
+  const L = (window.__imgs || []).slice(0, RC_MAX);
+  const first = L[0] || null, rest = L.slice(1);
+  const keep = rest.filter(r => r.id).map(r => r.id);
+  const old = (prev && Array.isArray(prev.rcMore)) ? prev.rcMore : [];
+  return { receiptImg: first ? first.url : '', rest, drop: old.filter(id => !keep.includes(id)) };
+}
+async function rcCommit(kind, id, plan){
+  const ids = [], made = []; let bad = 0, idx = 1;
+  for(const r of plan.rest){
+    idx++;
+    if(r.id){ ids.push(r.id); continue; }
+    try{
+      const ref = await addDoc(collection(db,'expenseReceipts'), { bldId: id, bldKind: kind, ledgerId: CUR.id, org: CUR.org||'daniel', idx, dataUrl: r.url,
+        createdByUid: CU.uid, createdByName: CU.name||'', createdAt: Timestamp.now() });
+      RC_CACHE[ref.id] = r.url; r.id = ref.id; ids.push(ref.id); made.push(ref.id);      // 번호를 적어 둔다 — 저장을 다시 눌러도 같은 장을 또 올리지 않게
+    }catch(_){ bad++; }
+  }
+  return { ids, bad, made };
+}
+/* 따로 둔 영수증 지우기 — 이 기록 것(bldId)이 맞을 때만 (번호가 잘못 적혀 있어도 남의 영수증은 건드리지 않는다) */
+async function rcDrop(ids, bldId){
+  for(const id of (ids || [])){
+    try{ const s = await getDoc(doc(db,'expenseReceipts',id)); if(!s.exists()){ delete RC_CACHE[id]; continue; }
+      if(!s.data().bldId || (bldId && s.data().bldId !== bldId)) continue;
+      await deleteDoc(doc(db,'expenseReceipts',id)); delete RC_CACHE[id]; }catch(_){ } }
+}
+async function rcSave(kind, col, list, id, data){
+  if(window.__rcWait){ throw new Error('영수증을 불러오는 중이에요 — 잠시 뒤 다시 눌러 주세요'); }
+  if(window.__rcMiss){ throw new Error('불러오지 못한 영수증이 있어요 — 닫고 다시 열어 주세요'); }
+  const prev = id ? list.find(x => x.id === id) : null;
+  const plan = rcPlan(prev);
+  data.receiptImg = plan.receiptImg;
+  let rid = id;
+  if(id){
+    const r = await rcCommit(kind, id, plan);              // 새 장을 먼저 올리고 → 기록을 고치고 → 뺀 장을 지운다 (중간에 끊겨도 기록이 가리키는 장은 늘 있음)
+    data.rcMore = r.ids;
+    try{ await updateDoc(doc(db,col,id), data); }
+    catch(e){ await rcDrop(r.made, id); (window.__imgs || []).forEach(x => { if(r.made.includes(x.id)) delete x.id; }); throw e; }      // 기록을 못 고쳤으면 방금 올린 장은 거둔다
+    Object.assign(prev, data);
+    await rcDrop(plan.drop, id);
+    return r.bad;
+  }
+  data.rcMore = [];
+  data.createdAt = Timestamp.now(); data.byUid = CU.uid; data.byName = CU.name||'';
+  const ref = await addDoc(collection(db,col), data); rid = ref.id;
+  const row = { id: rid, ...data }; list.push(row);
+  if(!plan.rest.length) return 0;
+  const r = await rcCommit(kind, rid, plan);
+  if(r.ids.length){ try{ await updateDoc(doc(db,col,rid), { rcMore: r.ids }); row.rcMore = r.ids; }catch(_){ await rcDrop(r.ids, rid); return plan.rest.length; } }
+  return r.bad;
+}
 window.savePre = async (id)=>{
   if(!canAdmin() || isLocked()) return;
   if(window.__imgBusy){ toast('사진을 다듬는 중이에요 — 잠시 뒤 다시 눌러 주세요','err'); return; }
@@ -352,25 +474,28 @@ window.savePre = async (id)=>{
   if(!src){ toast('출처를 적어주세요','err'); return; }
   if(amount<=0){ toast('금액을 넣어주세요','err'); return; }
   const data = { ledgerId:CUR.id, org:CUR.org||'daniel', ds, src, amount,
-    method:$I('pf-method').value, memo:$I('pf-memo').value.trim(), receiptImg:window.__img||'' };
+    method:$I('pf-method').value, memo:$I('pf-memo').value.trim() };
+  if(window.__saving) return; window.__saving = true; const tk = window.__rcTok;
   try{
-    if(id){ await updateDoc(doc(db,'bldPrepays',id), data); Object.assign(PRE.find(x=>x.id===id), data); }
-    else { data.createdAt=Timestamp.now(); data.byUid=CU.uid; data.byName=CU.name||'';
-      const ref = await addDoc(collection(db,'bldPrepays'), data); PRE.push({id:ref.id, ...data}); }
-    closeModal(); renderDetail(); toast('저장했습니다');
+    const bad = await rcSave('pre', 'bldPrepays', PRE, id, data);
+    if(tk === window.__rcTok) closeModal(); renderDetail(); bad ? toast(`저장했지만 증빙 ${bad}장은 올리지 못했어요 — 다시 열어 더해 주세요`, 'err') : toast('저장했습니다');
   }catch(e){ toast('저장 실패: '+(e.code==='permission-denied'?'보안 규칙(bldPrepays) 게시가 필요합니다':(e.message||'')),'err'); }
+  finally{ window.__saving = false; }
 };
 window.delPre = async id=>{
   if(!canAdmin() || isLocked()) return;
   const p = PRE.find(x=>x.id===id); if(!p) return;
   if(!confirm(`${p.src} ${fmt(p.amount)}원 선입금 기록을 지울까요?`)) return;
-  try{ await deleteDoc(doc(db,'bldPrepays',id)); PRE = PRE.filter(x=>x.id!==id); renderDetail(); toast('지웠습니다'); }
+  try{ await deleteDoc(doc(db,'bldPrepays',id)); await rcDrop(p.rcMore, id); PRE = PRE.filter(x=>x.id!==id); renderDetail(); toast('지웠습니다'); }
   catch(e){ toast('삭제 실패','err'); }
 };
-window.viewImg = (id, kind)=>{
-  const src = (kind==='pre'?PRE:EXP).find(x=>x.id===id)?.receiptImg; if(!src) return;
-  openModal(`<div class="mtitle">📎 증빙</div><img src="${src}" style="width:100%;border-radius:10px">
+window.viewImg = async (id, kind)=>{
+  const x = (kind==='pre'?PRE:EXP).find(x=>x.id===id); if(!x || !x.receiptImg) return;
+  const n = rcN(x), vt = window.__viTok = (window.__viTok || 0) + 1;
+  const body = l => l.map((r, i) => `${n > 1 ? `<div class="tiny" style="margin:${i ? 12 : 0}px 0 4px;font-weight:800">${i+1} / ${n}</div>` : ''}<img src="${esc(r.url)}" style="width:100%;border-radius:10px">`).join('');
+  openModal(`<div class="mtitle">📎 증빙${n > 1 ? ` ${n}장` : ''}</div><div id="vi-body">${body([{ url: x.receiptImg }])}${n > 1 ? '<div class="tiny" style="margin-top:10px">나머지를 불러오는 중…</div>' : ''}</div>
     <div class="mfoot"><button class="btn gray" onclick="closeModal()">닫기</button></div>`, true);
+  if(n > 1){ const l = await rcAll(x); const b = $I('vi-body'); if(b && vt === window.__viTok) b.innerHTML = body(l) + (l.length < n ? `<div class="tiny" style="margin-top:10px">${n - l.length}장은 불러오지 못했어요</div>` : ''); }
 };
 
 /* ── 🧾 집행 ── */
@@ -398,7 +523,7 @@ function expTabHTML(mgr){
         <td class="c"><span class="chip ${e.method||'card'}">${METHOD_L[e.method]||'카드'}</span></td>
         <td class="r"><b>${fmt(e.subtotal ?? e.amount)}</b></td>
         <td class="c">${e.claim?(e.claimedAt?'<span class="chip acct">청구 완료</span>':'<span class="chip" style="background:var(--blup);color:var(--blu)">예정</span>'):'<span class="tiny">—</span>'}</td>
-        <td class="c">${e.receiptImg?`<span class="rcpt" onclick="viewImg('${e.id}','exp')" style="cursor:pointer">📎</span>`:'<span class="rcpt no">없음</span>'}</td>
+        <td class="c">${e.receiptImg?`<span class="rcpt" onclick="viewImg('${e.id}','exp')" style="cursor:pointer">📎${rcN(e)>1?` ${rcN(e)}`:''}</span>`:'<span class="rcpt no">없음</span>'}</td>
         <td class="tiny">${esc(e.byName||'')}</td>
         ${canEdit?`<td class="c"><button class="btn gray sm" onclick="openExpForm('${e.id}')">고침</button>
           <button class="btn red sm" onclick="delExp('${e.id}')">삭제</button></td>`:''}
@@ -429,13 +554,13 @@ window.openExpForm = (id)=>{
         ${e?.claim?`<label class="tiny" style="display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:800;margin-left:10px">
           <input type="checkbox" id="ef-claimed" ${e.claimedAt?'checked':''} style="width:16px;height:16px"> 청구 완료</label>`:''}
       </div>
-      <div class="drop" onclick="document.getElementById('ef-img').click()" id="ef-drop">${e?.receiptImg?'📎 영수증 있음 — 눌러서 교체':'📎 영수증 사진 올리기'}</div>
-      <input type="file" id="ef-img" accept="image/*" style="display:none" onchange="pickImg(this,'ef')">
+      <div class="rcbox" id="ef-drop"></div>
+      <input type="file" id="ef-img" accept="image/*" multiple style="display:none" onchange="pickImg(this,'ef')">
     </div>
     <div class="mfoot"><button class="btn gray" onclick="closeModal()">취소</button>
       <button class="btn" onclick="saveExp('${id||''}')">저장</button></div>`);
-  window.__img = e?.receiptImg || '';
-  window.__imgTok = (window.__imgTok||0) + 1; window.__imgBusy = false;   // v125 앞 창에서 다듬던 사진이 이 기록에 끼지 않게
+  window.__imgTok = (window.__imgTok||0) + 1; window.__imgBusy = false;
+  rcOpen(e, 'ef');   // v125 앞 창에서 다듬던 사진이 이 기록에 끼지 않게
 };
 window.saveExp = async (id)=>{
   if(!canMgr(CUR) || isLocked()) return;
@@ -448,20 +573,19 @@ window.saveExp = async (id)=>{
   const data = { ledgerId:CUR.id, org:CUR.org||'daniel', ds:$I('ef-ds').value, item,
     vendor:$I('ef-vendor').value.trim(), cat:$I('ef-cat').value, detail:$I('ef-detail').value.trim(),
     amount, subtotal:amount, method:$I('ef-method').value, claim,
-    claimedAt: (claim && claimedEl && claimedEl.checked) ? Timestamp.now() : null,
-    receiptImg: window.__img||'' };
+    claimedAt: (claim && claimedEl && claimedEl.checked) ? Timestamp.now() : null };
+  if(window.__saving) return; window.__saving = true; const tk = window.__rcTok;
   try{
-    if(id){ await updateDoc(doc(db,'bldExpenses',id), data); Object.assign(EXP.find(x=>x.id===id), data); }
-    else { data.createdAt=Timestamp.now(); data.byUid=CU.uid; data.byName=CU.name||'';
-      const ref = await addDoc(collection(db,'bldExpenses'), data); EXP.push({id:ref.id, ...data}); }
-    closeModal(); renderDetail(); toast('저장했습니다');
+    const bad = await rcSave('exp', 'bldExpenses', EXP, id, data);
+    if(tk === window.__rcTok) closeModal(); renderDetail(); bad ? toast(`저장했지만 영수증 ${bad}장은 올리지 못했어요 — 다시 열어 더해 주세요`, 'err') : toast('저장했습니다');
   }catch(e){ toast('저장 실패: '+(e.code==='permission-denied'?'보안 규칙(bldExpenses) 게시가 필요합니다':(e.message||'')),'err'); }
+  finally{ window.__saving = false; }
 };
 window.delExp = async id=>{
   if(!canMgr(CUR) || isLocked()) return;
   const e = EXP.find(x=>x.id===id); if(!e) return;
   if(!confirm(`${e.item} ${fmt(e.subtotal ?? e.amount)}원 집행 기록을 지울까요?`)) return;
-  try{ await deleteDoc(doc(db,'bldExpenses',id)); EXP = EXP.filter(x=>x.id!==id); renderDetail(); toast('지웠습니다'); }
+  try{ await deleteDoc(doc(db,'bldExpenses',id)); await rcDrop(e.rcMore, id); EXP = EXP.filter(x=>x.id!==id); renderDetail(); toast('지웠습니다'); }
   catch(e){ toast('삭제 실패','err'); }
 };
 
@@ -539,16 +663,20 @@ window.printReceipts = async ()=>{
     const holder = document.createElement('div');
     holder.style.cssText='position:fixed;left:-99999px;top:0;color-scheme:light;--wh:#FFFFFF;--iv:#F2F0EB;--gp:#E8F3EF;';
     const noR = list.filter(e=>!e.receiptImg);
+    for(const e of withR) e.imgs = await rcAll(e);      // v250 한 건에 여러 장
+    const short = withR.filter(e => e.imgs.length < rcN(e)).length;
+    if(short){ window.hideLoading && hideLoading(); toast(`영수증을 모두 불러오지 못했어요 (${short}건) — 인터넷을 확인하고 다시 눌러 주세요`, 'err'); return; }
+    const rcTot = withR.reduce((n, e) => n + e.imgs.length, 0);
     holder.innerHTML = `<style>${window.RCCOL_CSS}</style>
       <div class="rc-doc">
         <div class="rc-head"><div class="rc-title">🏗 ${esc(CUR.name||'')} — 영수증 모음</div>
           <div class="rc-sub">${ORGS[CUR.org]||CUR.org||''} · ${CUR.startDs||''}${CUR.endDs?` ~ ${CUR.endDs}`:''} · 출력 ${todayDs()} · ${esc(CU.name||'')}
-            <br>선입금 ${fmt(preSum(CUR.id))}원 · 집행 ${fmt(expSum(CUR.id))}원 · 잔액 ${fmt(preSum(CUR.id)-expSum(CUR.id))}원 · 영수증 ${withR.length}장</div></div>
+            <br>선입금 ${fmt(preSum(CUR.id))}원 · 집행 ${fmt(expSum(CUR.id))}원 · 잔액 ${fmt(preSum(CUR.id)-expSum(CUR.id))}원 · 영수증 ${rcTot}장</div></div>
         ${withR.map(e=>`<div class="rc-card">
           <div class="rc-chd"><span class="rc-seq">${e.seq}</span><span class="rc-subj">${esc(e.item||'')}</span>
             <span class="rc-meta">${e.ds||''} · ${esc(e.vendor||'')} · ${esc(e.cat||'')} · ${METHOD_L[e.method]||''} · <b>${fmt(e.subtotal ?? e.amount)}원</b> · ${esc(e.byName||'')}</span></div>
-          <div class="rc-grid"><div class="rc-cell wide"><span class="rc-no">${e.seq}</span>
-            <img src="${e.receiptImg}"></div></div></div>`).join('')}
+          <div class="rc-grid">${e.imgs.map((r, k) => `<div class="rc-cell${e.imgs.length === 1 ? ' wide' : ''}"><span class="rc-no">${e.seq}${e.imgs.length > 1 ? '-' + (k+1) : ''}</span>
+            <img src="${esc(r.url)}"${e.imgs.length > 1 ? ' style="max-height:300px"' : ''}></div>`).join('')}</div></div>`).join('')}
         ${noR.length?`<div class="rc-card"><div class="rc-chd"><span class="rc-seq">!</span>
           <span class="rc-subj">영수증 미첨부 ${noR.length}건</span></div>
           <div style="padding:10px 12px;font-size:11.5px;line-height:1.9">${noR.map(e=>
