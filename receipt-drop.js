@@ -8,6 +8,7 @@ function put(input, files, say){
   if(!imgs.length){ if(files.length && say) say('사진 파일만 넣을 수 있어요', 'err'); return false; }
   if(!input || !input.isConnected || input.disabled) return false;
   const pick = input.multiple ? imgs : imgs.slice(0, 1);
+  if(!input.multiple && imgs.length > 1 && say) say('여기는 한 장만 넣을 수 있어 첫 장만 넣었어요');
   try{
     const dt = new DataTransfer(); pick.forEach((f, i) => dt.items.add(f.name ? f : new File([f], `붙여넣은 영수증-${i + 1}.png`, { type: f.type || 'image/png' })));
     input.files = dt.files;
@@ -27,6 +28,13 @@ document.addEventListener('paste', e => {
   e.preventDefault();
   put(P.input, files, P.say);
 });
+/* 칸을 벗어나 떨어뜨려도 브라우저가 사진을 열어 쓰던 창이 날아가지 않게 (영수증 창이 열린 동안만) */
+const hasFiles = e => [...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files');
+['dragover', 'drop'].forEach(t => document.addEventListener(t, e => {
+  if(!PASTE || !PASTE.input.isConnected || !hasFiles(e)) return;
+  if(e.defaultPrevented) return; e.preventDefault();
+  if(t === 'drop' && PASTE.say) PASTE.say('영수증 칸 안에 놓아 주세요', 'err');
+}));
 /* zone: 사진을 놓을 곳 · input: 파일 고르기 칸 · opt.say(msg, type): 알림 · opt.hint: 안내 줄을 zone 아래에 붙일지 (기본 true) */
 export function attach(zone, input, opt){
   opt = opt || {};
