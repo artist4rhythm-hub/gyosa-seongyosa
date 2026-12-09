@@ -820,7 +820,7 @@ function draw0(){
     <div class="nh-warn" id="ej-stash" style="display:none"></div>
     <div class="stp2" id="ej-steps" role="group" aria-label="이 칸의 단계 — 누르면 그 화면으로"></div>
     <div class="sj-bar v2"><div class="sj-tabs"><button data-tab="log" class="${TAB === 'log' ? 'on' : ''}" title="검토 의견 · 넘긴 기록 보기">🗒 기록 · 코멘트${nLog ? ` <b class="sj-n">${nLog}</b>` : ''}</button></div>
-      <div class="sj-hist"><button class="nh-btn sm" id="ej-undo" data-ej="undo" title="방금 넣은 것 되돌리기 (Ctrl+Z)" disabled>↩ 되돌리기</button><button class="nh-btn sm" id="ej-again" data-ej="again" title="되돌린 것 다시 하기 (Ctrl+Y)" disabled>↪ 다시</button><button class="nh-btn sm" data-ej="tm" title="이 칸의 지난 모습 보기 · 되살리기">⏱ 타임머신</button>${dwCan() ? '<button class="nh-btn sm g" data-ej="drawer" title="내 다른 반 · 다른 선생님 · 지난 학기에 쓴 것 가져오기 · 자주 쓰는 문장 모음">🗄 가져오기 서랍</button>' : ''}</div></div>
+      <div class="sj-hist"><button class="nh-btn sm" id="ej-undo" data-ej="undo" title="방금 넣은 것 되돌리기 (Ctrl+Z)" disabled>↩ 되돌리기</button><button class="nh-btn sm" id="ej-again" data-ej="again" title="되돌린 것 다시 하기 (Ctrl+Y)" disabled>↪ 다시</button><button class="nh-btn sm" data-ej="tm" title="이 칸의 지난 모습 보기 · 되살리기">⏱ 타임머신</button>${A.canReviewPrint && A.canReviewPrint(SUB) ? '<button class="nh-btn sm" data-ej="rvp" title="이 칸만 «검토용»으로 출력 · PDF (다른 선생님 칸은 나오지 않음)">🖨 검토용 출력</button>' : ''}${dwCan() ? '<button class="nh-btn sm g" data-ej="drawer" title="내 다른 반 · 다른 선생님 · 지난 학기에 쓴 것 가져오기 · 자주 쓰는 문장 모음">🗄 가져오기 서랍</button>' : ''}</div></div>
     <div id="ej-body"></div>`;
   EL.onclick = onClick; EL.onchange = onChange; EL.oninput = onInput; EL.onkeydown = onKey;
   EL.onpointerdown = onGrip;
@@ -2175,6 +2175,11 @@ async function onClick(e){
   if(a === 'undo') return undoRedo(false);
   if(a === 'again') return undoRedo(true);
   if(a === 'tm') return tmOpen();
+  if(a === 'rvp'){      // 🖨 v255 이 칸만 검토용 출력 — 저장 대기 중인 입력을 먼저 보내고, 화면의 입력 그대로 (새로 읽어 덮지 않음)
+    try{ await Promise.race([flush(), new Promise(r => setTimeout(r, 4000))]); }catch(e){}
+    if(hasPend()) A.toast('아직 저장되지 않은 입력이 있어요 — 출력에는 화면에 보이는 대로 들어가요.', 'warn');
+    return A.reviewPrint({ only: [SUB.id], keep: [SUB.id] });
+  }
   if(a === 'drawer') return dwOpen();
   if(a === 'backgo'){ TAB = 'in'; const i = Number(d.i); if(i >= 0 && ['subj', 'hr', 'vision', 'camp'].includes(SUB.kind)){ VIEWMODE = 'one'; CUR = Math.max(0, Math.min(SIDS.length - 1, i)); } draw(); const b = document.getElementById('ej-body'); if(b) b.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
   if(a === 'avgopen'){ AVG_OPEN = true; drawBody(); return; }

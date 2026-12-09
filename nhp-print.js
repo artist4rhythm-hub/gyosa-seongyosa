@@ -12,7 +12,7 @@
        - «교과 학습활동» 같은 큰 제목은 다음 칸과 함께 쪽을 넘김 (쪽 끝에 홀로 남지 않게)
        - 브라우저 인쇄에서 쪽 높이를 A4보다 아주 조금 작게 — 쪽 끝이 다음 장 맨 위로 밀려 잘리지 않게
    ═══════════════════════════════════════════════════════════ */
-import * as C from './nhp-core.js?v=248';
+import * as C from './nhp-core.js?v=255';
 const TH = C.TH;
 
 export const PAGE = { w: 794, h: 1123, m: 57, foot: 22 };   // A4 · 여백 15mm
@@ -41,6 +41,8 @@ export const PAGE_CSS = `
   #np-print-root .np:last-child{page-break-after:auto;break-after:auto}
 }
 #np-print-root{display:none}
+.np .np-mk{position:absolute;left:-60px;right:-60px;top:44%;text-align:center;transform:rotate(-26deg);font:800 96px/1 'Noto Sans KR','Malgun Gothic',sans-serif;letter-spacing:14px;color:rgba(192,57,43,.11);pointer-events:none;z-index:4}
+.np .np-mkb{position:absolute;right:${PAGE.m}px;top:${PAGE.m - 34}px;font:700 10px/18px 'Noto Sans KR','Malgun Gothic',sans-serif;color:#B03A2E;background:#FDEDEC;border:1px solid #E6B0AA;border-radius:4px;padding:0 8px;z-index:5}
 ` + TH.CHROME_CSS + TH.COVER_CSS;
 export function ensureCSS(){
   if(!document.getElementById('nr-css')){ const s = document.createElement('style'); s.id = 'nr-css'; s.textContent = C.REPORT_CSS; document.head.appendChild(s); }
@@ -127,7 +129,7 @@ function contHeadHTML(b, lang, no, theme){
 }
 
 /* ═══ 쪽 나누기 — 문서 하나 → 쪽 요소들 ═══
-   opt = { cover:true|false, coverKey:'cc1'…'old', inner:'old'|'a'|'c', shade:'0'|'1'|'2' (v145 음영), sign:{on,…}, draft, coverImg, logoImg, footL, footR(예전 모양) } */
+   opt = { cover:true|false, coverKey:'cc1'…'old', inner:'old'|'a'|'c', shade:'0'|'1'|'2' (v145 음영), sign:{on,…}, draft, coverImg, logoImg, footL, footR(예전 모양), noStrip · mark · markBand (v255 검토용) } */
 export async function paginate(doc, opt){
   doc = C.polish(doc);      // 🗂 v221 옮겨 온 원본은 그릴 때만 다듬음 (머리 줄 · 목록 제목 가운데 · 긴 서술 줄 나눔)
   opt = opt || {};
@@ -178,7 +180,7 @@ export async function paginate(doc, opt){
   }
   THEME = theme;                    // v184 마지막 기다림 뒤에 — 두 번 겹쳐 그려도 속지 모양이 섞이지 않게 (여기부터 끝까지 기다림 없음)
   let inner = newPage();
-  if(theme !== 'old') inner.appendChild(el(TH.infoStripHTML(doc, theme)));     // 첫 쪽 학생 정보 줄
+  if(theme !== 'old' && !opt.noStrip) inner.appendChild(el(TH.infoStripHTML(doc, theme)));     // 🖨 v255 검토용 «칸마다» 출력은 학생 정보 줄 없음     // 첫 쪽 학생 정보 줄
   const nos = C.numbersFor(doc, theme);
   const blocks = doc.blocks || [];
   for(const b of blocks){
@@ -335,6 +337,8 @@ export async function paginate(doc, opt){
     if(f[0]) f[0].textContent = opt.footL || '';
     if(f[1]) f[1].textContent = `${opt.footR ? opt.footR + '  ·  ' : ''}${i + 1} / ${body.length}`;
   });
+  // 🖨 v255 검토용 출력 — 쪽마다 흐린 «검토용» 글씨 + 위 오른쪽 띠 (학부모 원본과 섞이지 않게)
+  if(opt.mark) body.forEach(p => { p.appendChild(el(`<div class="np-mk">${C.esc(opt.mark)}</div>`)); p.appendChild(el(`<div class="np-mkb">${C.esc(opt.markBand || opt.mark)}</div>`)); });
   if(theme !== 'old') stripe(host);
   host.remove();
   pages.forEach(p => p.remove());
