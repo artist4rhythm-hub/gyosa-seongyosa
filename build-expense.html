@@ -129,12 +129,15 @@ table.tb tr:nth-child(even) td{background:#FBFAF6}
 import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 import { getFirestore, initializeFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc,
-  collection, getDocs, query, where, Timestamp, arrayRemove }
+  collection, getDocs, query, where, Timestamp, arrayRemove, deleteField }
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { cachedCol, dropLists } from './listcache.js?v=137';   // 📉 v137 명단을 같은 탭에서 잠깐 기억
 // 🧾 영수증 · 증빙 사진 — 글자 보존 · 문서 1MB 안 (v125) · 따로 불러온다: 이 파일이 없거나 늦게 와도 화면은 그대로 열리게
 let RI = null;
 const RI_P = import('./receipt-image.js?v=125').then(m => (RI = m)).catch(() => null);
+// 🧾 v254 영수증 끌어다 놓기 · 붙여넣기 — 따로 불러온다 (없어도 «사진 고르기»는 그대로)
+let RD = null; import('./receipt-drop.js?v=254').then(m => (RD = m)).catch(() => null);
+const rdAttach = pfx => { try{ const z = $I(pfx + '-drop'), i = $I(pfx + '-img'); if(RD && z && i) RD.attach(z, i, { say: (m, t) => toast(m, t) }); }catch(e){} };
 
 const __cfg = ({
   apiKey: "AIzaSyCtgr79jKqkec6HwqkxYNxSubWAhfEkM7g",
@@ -170,6 +173,7 @@ function openModal(html, wide){
 /* ═══ 상태 ═══ */
 let CU=null, IS_SUPER=false, BLD_ADMIN=false;
 let LEDGERS=[], CUR=null, PRE=[], EXP=[], STAFF=[];
+let PRE_DEL=[], EXP_DEL=[];   // 🗑 v254 지운 것 — 영수증까지 그대로 두었다가 «되살리기»
 let TAB='pre', VIEW='list';
 const MODE_L = { prepay:'선입금형', claim:'후청구형', mixed:'혼합' };
 const METHOD_L = { card:'카드', cash:'현금', acct:'계좌' };
@@ -198,9 +202,10 @@ async function loadLedgers(){
   // 목록 카드의 숫자를 위해 전체 하위 기록을 한 번에 (건수가 적은 원장이라 안전)
   try{
     const [ps, es] = await Promise.all([ getDocs(collection(db,'bldPrepays')), getDocs(collection(db,'bldExpenses')) ]);
-    PRE = ps.docs.map(d=>({id:d.id, ...d.data()})).filter(x=>!x.deleted);
-    EXP = es.docs.map(d=>({id:d.id, ...d.data()})).filter(x=>!x.deleted);
-  }catch(e){ PRE=[]; EXP=[]; }
+    const P0 = ps.docs.map(d=>({id:d.id, ...d.data()})), E0 = es.docs.map(d=>({id:d.id, ...d.data()}));
+    PRE = P0.filter(x=>!x.deleted); EXP = E0.filter(x=>!x.deleted);
+    PRE_DEL = P0.filter(x=>x.deleted); EXP_DEL = E0.filter(x=>x.deleted);
+  }catch(e){ PRE=[]; EXP=[]; PRE_DEL=[]; EXP_DEL=[]; }
 }
 async function loadStaff(){
   if(STAFF.length) return STAFF;
@@ -293,7 +298,7 @@ function preTabHTML(){
   const tot = list.reduce((s,p)=>s+(Number(p.amount)||0),0);
   const canEdit = canAdmin() && !isLocked();
   return `<div class="ptitle">💵 선입금 <span class="pdesc" style="margin:0 0 0 6px">어디서 · 얼마를 받았는지</span>
-      ${canEdit?`<button class="btn sm" style="margin-left:auto" onclick="openPreForm()">＋ 선입금 기록</button>`:''}</div>
+      <span style="margin-left:auto;display:flex;gap:6px">${trashBtn('pre')}${canEdit?`<button class="btn sm" onclick="openPreForm()">＋ 선입금 기록</button>`:''}</span></div>
     <div class="pdesc" style="margin-bottom:10px">${canAdmin()?'선입금은 총괄 담당자만 입력·수정합니다.':'선입금은 총괄 담당자가 관리합니다 — 보기 전용이에요.'}</div>
     <div class="tblwrap"><table class="tb">
       <tr><th>받은 날</th><th>출처</th><th class="c">방법</th><th class="r">금액</th><th>메모</th><th class="c">증빙</th>${canEdit?'<th class="c">관리</th>':''}</tr>
@@ -327,6 +332,7 @@ window.openPreForm = (id)=>{
       <button class="btn" onclick="savePre('${id||''}')">저장</button></div>`);
   window.__imgTok = (window.__imgTok||0) + 1; window.__imgBusy = false;
   rcOpen(p, 'pf');   // v125 앞 창에서 다듬던 사진이 이 기록에 끼지 않게
+  rdAttach('pf');
 };
 /* 🧾 v250 영수증 · 증빙 여러 장 (한 건에 10장까지)
    · 첫 장은 예전처럼 기록 문서 안(receiptImg) — 예전 기록 · 목록 · 통계가 그대로
@@ -384,6 +390,7 @@ window.rcZoom = i => { const r = (window.__imgs || [])[i]; if(!r) return; const 
 window.pickImg = async (input, pfx)=>{
   let files = [...(input.files || [])]; input.value = '';
   if(!files.length || window.__imgBusy) return;
+  if(window.__rcWait){ toast('붙인 영수증을 불러오는 중이에요 — 잠시 뒤 다시 넣어 주세요', 'err'); return; }      // v254 끌어다 놓기 · 붙여넣기도 불러오는 동안은 기다림
   const room = RC_MAX - (window.__imgs || []).length;
   if(files.length > room){ toast(`한 건에 ${RC_MAX}장까지예요 — 앞의 ${Math.max(0, room)}장만 넣어요`, 'err'); files = files.slice(0, Math.max(0, room)); }
   if(!files.length) return;
@@ -485,8 +492,8 @@ window.savePre = async (id)=>{
 window.delPre = async id=>{
   if(!canAdmin() || isLocked()) return;
   const p = PRE.find(x=>x.id===id); if(!p) return;
-  if(!confirm(`${p.src} ${fmt(p.amount)}원 선입금 기록을 지울까요?`)) return;
-  try{ await deleteDoc(doc(db,'bldPrepays',id)); await rcDrop(p.rcMore, id); PRE = PRE.filter(x=>x.id!==id); renderDetail(); toast('지웠습니다'); }
+  if(!confirm(`${p.src} ${fmt(p.amount)}원 선입금 기록을 지울까요?\n(증빙 사진까지 «🗑 지운 것»에 보관돼 언제든 되살릴 수 있어요)`)) return;
+  try{ await softDel('pre', p); toast('지웠어요 — «🗑 지운 것»에서 되살릴 수 있어요'); }
   catch(e){ toast('삭제 실패','err'); }
 };
 window.viewImg = async (id, kind)=>{
@@ -505,7 +512,7 @@ function expTabHTML(mgr){
   const canEdit = mgr && !isLocked();
   const byM = m => list.filter(e=>(e.method||'card')===m).length;
   return `<div class="ptitle">🧾 집행 <span class="pdesc" style="margin:0 0 0 6px">영수증 한 건에 한 줄</span>
-      ${canEdit?`<button class="btn sm" style="margin-left:auto" onclick="openExpForm()">＋ 집행 기록</button>`:''}</div>
+      <span style="margin-left:auto;display:flex;gap:6px">${trashBtn('exp')}${canEdit?`<button class="btn sm" onclick="openExpForm()">＋ 집행 기록</button>`:''}</span></div>
     <div class="row" style="margin:8px 0 10px">
       <span class="chip">전체 ${list.length}</span>
       <span class="chip card">카드 ${byM('card')}</span><span class="chip cash">현금 ${byM('cash')}</span>
@@ -561,6 +568,7 @@ window.openExpForm = (id)=>{
       <button class="btn" onclick="saveExp('${id||''}')">저장</button></div>`);
   window.__imgTok = (window.__imgTok||0) + 1; window.__imgBusy = false;
   rcOpen(e, 'ef');   // v125 앞 창에서 다듬던 사진이 이 기록에 끼지 않게
+  rdAttach('ef');
 };
 window.saveExp = async (id)=>{
   if(!canMgr(CUR) || isLocked()) return;
@@ -584,9 +592,65 @@ window.saveExp = async (id)=>{
 window.delExp = async id=>{
   if(!canMgr(CUR) || isLocked()) return;
   const e = EXP.find(x=>x.id===id); if(!e) return;
-  if(!confirm(`${e.item} ${fmt(e.subtotal ?? e.amount)}원 집행 기록을 지울까요?`)) return;
-  try{ await deleteDoc(doc(db,'bldExpenses',id)); await rcDrop(e.rcMore, id); EXP = EXP.filter(x=>x.id!==id); renderDetail(); toast('지웠습니다'); }
+  if(!confirm(`${e.item} ${fmt(e.subtotal ?? e.amount)}원 집행 기록을 지울까요?\n(영수증까지 «🗑 지운 것»에 보관돼 언제든 되살릴 수 있어요)`)) return;
+  try{ await softDel('exp', e); toast('지웠어요 — «🗑 지운 것»에서 되살릴 수 있어요'); }
   catch(e){ toast('삭제 실패','err'); }
+};
+
+/* ── 🗑 v254 지운 것 — 지우면 기록에 «지움» 표시만 (영수증 · 증빙 사진 그대로). 되살리기 = 표시만 뗌 · 영구 삭제 = 총괄 담당자만 ── */
+const TR = { pre: { col: 'bldPrepays', L: () => PRE, D: () => PRE_DEL, set: (a, d) => { PRE = a; PRE_DEL = d; }, name: x => `${x.src||''}`, amt: x => x.amount, can: () => canAdmin() },
+             exp: { col: 'bldExpenses', L: () => EXP, D: () => EXP_DEL, set: (a, d) => { EXP = a; EXP_DEL = d; }, name: x => `${x.item||''}`, amt: x => (x.subtotal ?? x.amount), can: () => canMgr(CUR) } };
+function trashBtn(kind){
+  const n = TR[kind].D().filter(x=>x.ledgerId===CUR.id).length;
+  return n ? `<button class="btn gray sm" onclick="openTrash('${kind}')" title="지운 기록 — 영수증까지 그대로 보관돼 있어요">🗑 지운 것 ${n}</button>` : '';
+}
+async function softDel(kind, x){
+  const T = TR[kind]; const by = { deleted:true, deletedAt:Date.now(), deletedByUid:CU.uid, deletedByName:CU.name||'' };
+  const s = await getDoc(doc(db, T.col, x.id));      // 지금 모습으로 — 그새 다른 분이 지웠으면 그 표시를 덮지 않음
+  if(!s.exists() || s.data().deleted){ toast('이미 지워진 기록이에요 — 화면을 새로 맞춰요', 'err'); await reloadTr(); return; }
+  await updateDoc(doc(db, T.col, x.id), by);
+  T.set(T.L().filter(y=>y.id!==x.id), T.D().concat([{ ...x, ...by }])); renderDetail();
+}
+async function reloadTr(){      // 지운 것 · 기록을 다시 읽어 맞춤 (다른 분이 함께 고친 때)
+  try{ const [ps, es] = await Promise.all([ getDocs(collection(db,'bldPrepays')), getDocs(collection(db,'bldExpenses')) ]);
+    const P0 = ps.docs.map(d=>({id:d.id, ...d.data()})), E0 = es.docs.map(d=>({id:d.id, ...d.data()}));
+    PRE = P0.filter(x=>!x.deleted); EXP = E0.filter(x=>!x.deleted); PRE_DEL = P0.filter(x=>x.deleted); EXP_DEL = E0.filter(x=>x.deleted); }catch(e){ console.warn(e); }
+  renderDetail();
+}
+window.openTrash = kind=>{
+  const T = TR[kind]; const L = T.D().filter(x=>x.ledgerId===CUR.id).sort((a,b)=>(Number(b.deletedAt)||0)-(Number(a.deletedAt)||0));
+  const can = T.can() && !isLocked(); const adm = canAdmin() && !isLocked();
+  const when = t => { const d = new Date(Number(t)||0); return t ? `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}` : ''; };
+  openModal(`<div class="mtitle">🗑 지운 ${kind==='pre'?'선입금':'집행'} 기록</div>
+    <div class="msub">지운 기록은 영수증 · 증빙 사진까지 그대로 보관돼 있어요. «되살리기»를 누르면 원래 자리로 돌아오고 합계에도 다시 들어가요.${isLocked()?' — 잠긴 공사라 되살릴 수 없어요.':''}</div>
+    <div class="tblwrap"><table class="tb">
+      <tr><th>날짜</th><th>${kind==='pre'?'출처':'항목'}</th><th class="r">금액</th><th>지운 분 · 때</th><th class="c">사진</th>${can||adm?'<th class="c">관리</th>':''}</tr>
+      ${L.length ? L.map(x=>`<tr><td>${esc(mmdd(x.ds))}</td><td><b>${esc(T.name(x))}</b></td><td class="r">${fmt(T.amt(x))}</td>
+        <td class="tiny">${esc(x.deletedByName||'')} · ${when(x.deletedAt)}</td><td class="c">${x.receiptImg?`${rcN(x)}장`:'—'}</td>
+        ${can||adm?`<td class="c">${can?`<button class="btn sm" onclick="restoreDel('${kind}','${x.id}')">↩ 되살리기</button>`:''}${adm?` <button class="btn red sm" onclick="purgeDel('${kind}','${x.id}')" title="영수증까지 완전히 지워요 — 되돌릴 수 없어요">영구 삭제</button>`:''}</td>`:''}</tr>`).join('')
+        : `<tr><td colspan="${can||adm?6:5}" class="c tiny" style="padding:18px">지운 기록이 없어요.</td></tr>`}
+    </table></div>
+    <div class="mfoot"><button class="btn gray" onclick="closeModal()">닫기</button></div>`, true);
+};
+window.restoreDel = async (kind, id)=>{
+  const T = TR[kind]; if(!T.can() || isLocked()) return;
+  const x = T.D().find(y=>y.id===id); if(!x) return;
+  try{ const s = await getDoc(doc(db, T.col, id));
+    if(!s.exists() || !s.data().deleted){ toast('그새 되살렸거나 완전히 지워진 기록이에요', 'err'); closeModal(); await reloadTr(); return; }
+    await updateDoc(doc(db, T.col, id), { deleted:false, deletedAt:deleteField(), deletedByUid:deleteField(), deletedByName:deleteField() });
+    const y = { ...x, deleted:false }; delete y.deletedAt; delete y.deletedByUid; delete y.deletedByName;
+    T.set(T.L().concat([y]), T.D().filter(z=>z.id!==id)); closeModal(); renderDetail(); toast('되살렸어요 ✓'); }
+  catch(e){ toast('되살리지 못했어요 — '+(e.message||''),'err'); }
+};
+window.purgeDel = async (kind, id)=>{
+  const T = TR[kind]; if(!canAdmin() || isLocked()) return;
+  const x = T.D().find(y=>y.id===id); if(!x) return;
+  if(!confirm(`«${T.name(x)}» ${fmt(T.amt(x))}원 기록을 영수증까지 완전히 지울까요?\n이건 되돌릴 수 없어요.`)) return;
+  try{ const s = await getDoc(doc(db, T.col, id));      // 지금 모습으로 — 그새 누가 되살렸으면 지우지 않음
+    if(!s.exists() || !s.data().deleted){ toast('그새 되살렸거나 이미 지워진 기록이에요 — 지우지 않았어요', 'err'); closeModal(); await reloadTr(); return; }
+    const rc = Array.isArray(s.data().rcMore) ? s.data().rcMore : [];
+    await deleteDoc(doc(db, T.col, id)); await rcDrop(rc, id); T.set(T.L(), T.D().filter(z=>z.id!==id)); closeModal(); renderDetail(); toast('완전히 지웠어요'); }
+  catch(e){ toast('지우지 못했어요 — '+(e.message||''),'err'); }
 };
 
 /* ── 📊 정산 보고 ── */

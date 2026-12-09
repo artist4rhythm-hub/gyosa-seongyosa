@@ -190,6 +190,8 @@ import { cachedCol, dropLists } from './listcache.js?v=137';   // 📉 v137 명�
 // 🧾 영수증 사진 — 글자 보존 (v125) · 따로 불러온다: 이 파일이 없거나 늦게 와도 화면은 그대로 열리게
 let RI = null;
 const RI_P = import('./receipt-image.js?v=125').then(m => (RI = m)).catch(() => null);
+// 🧾 v254 영수증 끌어다 놓기 · 붙여넣기 (없어도 «파일 선택»은 그대로)
+let RD = null; import('./receipt-drop.js?v=254').then(m => (RD = m)).catch(() => null);
 
 const firebaseConfig = {
   apiKey: "AIzaSyCtgr79jKqkec6HwqkxYNxSubWAhfEkM7g",
@@ -940,10 +942,14 @@ function showExpPhoto(){
   if(EF_PHOTO){ box.style.display = 'flex'; box.querySelector('img').src = EF_PHOTO; const d = $I('ef-photo-del'); if(d) d.checked = false; }
   else box.style.display = 'none';
 }
+let EF_BUSY = false;      // v254 편집 화면이 열린 동안 또 붙여넣어도 겹쳐 열지 않음
 window.pickExpPhoto = async function(inp){
   const f = inp.files && inp.files[0]; if(!f) return;
+  if(EF_BUSY) return;
   let u;
+  EF_BUSY = true;
   try{ u = await openCrop(f); }catch(err){ toast(err.message || '사진을 열지 못했어요','err'); inp.value = ''; return; }
+  finally{ EF_BUSY = false; }
   if(u === undefined) return;                          // 편집 화면 없이 — 저장할 때 예전처럼 줄임
   if(u === null){ inp.value = ''; return; }            // 취소 — 사진을 고르지 않은 것으로 (이미 다듬은 것은 그대로)
   EF_PHOTO = u; EF_FILE = f; inp.value = ''; showExpPhoto();
@@ -1377,6 +1383,7 @@ window.openExpForm = function(id, mode){
     </div>`);
   initExpRows(e);
   EF_PHOTO = null; EF_FILE = null;                    // 새 입력 창마다 비움
+  try{ const i = $I('ef-photo'); if(RD && i) RD.attach(i.closest('.frow') || i.parentElement, i, { say: (m, t) => toast(m, t) }); }catch(e){}
   EF_EDIT = e || null;
   if($I('ef-pay') && !(e && e.payTo) && (!e || e.requesterUid === CU.uid)) fillMyPayTo();   // 💳 내 신청일 때만 내가 지난번에 쓴 계좌 불러오기
   if(e && e.payTo && e.payTo.none) payNoneTgl(true);
