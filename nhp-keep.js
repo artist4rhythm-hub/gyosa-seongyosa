@@ -127,7 +127,7 @@ export async function openKeep(a, h){
         }
         if(same(d[k], A.TERM[k])) return;
         if(k === 'review') wide['t:' + k] = '검토 순서가 바뀌면 칸마다 검토하는 분이 달라져요'; else if(k === 'due') wide['t:' + k] = '모든 선생님의 마감 표시가 바뀌어요';
-        if(k === 'hr'){ rows.push(rowHTML(TERM_L[k], show(d[k], k), show(A.TERM[k], k), '<br><small>담임평가 항목은 칸마다의 틀과 묶여 있어 여기서 돌리지 않아요 — «담임평가 서랍»이나 그 칸의 ⏱ 타임머신에서 되살리세요.</small>')); return; }
+        if(k === 'hr'){ rows.push(rowHTML(TERM_L[k], show(d[k], k), show(A.TERM[k], k), '<br><small>담임평가 항목은 칸마다의 틀과 묶여 있어 여기서 돌리지 않아요 — «🧩 칸 › 🗂 담임 칸 · 공통 › 항목 이름 ✏️»이나 그 칸의 ⏱ 타임머신에서 되살리세요.</small>')); return; }
         acts['t:' + k] = k === 'review' ? () => { if(d[k] == null) return false; return H.saveReview(clone(d[k])); }
           : async () => { const nul = d[k] == null; const r = await H.saveTerm({ [k]: nul ? FS.deleteField() : clone(d[k]) }); if(r && nul) delete A.TERM[k]; return r; };      // 그때 없던 값은 칸을 지움
         rows.push(rowHTML(TERM_L[k] || k, show(d[k], k), show(A.TERM[k], k), d[k] == null && k === 'review' ? '' : btn('t:' + k)));
