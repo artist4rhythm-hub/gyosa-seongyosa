@@ -98,6 +98,19 @@ table.tb tr:nth-child(even) td{background:#FBFAF6}
 .rcz{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.82);display:grid;place-items:center;padding:16px;cursor:zoom-out}
 .rcz img{max-width:100%;max-height:100%;border-radius:8px}
 .thumb{max-height:70px;border-radius:8px;border:1px solid var(--ivd)}
+/* 🧾 v257 집행 여러 줄 — 항목 · 분류 · 금액 · 영수증 번호 */
+.blh{font-size:11.5px;font-weight:800;color:var(--ts);margin:4px 0 6px}
+.bl{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,.9fr) minmax(0,1fr) minmax(0,.85fr) 32px;gap:5px;margin-bottom:5px;align-items:center}
+.bl .fin{min-width:0;width:100%;box-sizing:border-box;padding:7px 8px}
+.bl-x{border:0;border-radius:8px;background:var(--redp);color:var(--red);font-weight:900;height:32px;cursor:pointer;padding:0}
+#ef-rows.norc .bl{grid-template-columns:minmax(0,1.9fr) minmax(0,.9fr) minmax(0,1.1fr) 32px}
+#ef-rows.norc .bl-rc{display:none}
+.bl-add{border:1.5px dashed var(--ivd);background:var(--wh);color:var(--gd);border-radius:9px;padding:6px 11px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit}
+.bl-sum{display:flex;justify-content:space-between;align-items:center;background:var(--gp);border-radius:10px;padding:8px 12px;margin:8px 0 10px;font-weight:900;color:var(--gd);font-size:12.5px}
+.bl-sum b{color:var(--amber);font-size:15px;font-variant-numeric:tabular-nums}
+.bl-lines{font-size:10.5px;color:var(--tl);font-weight:600;line-height:1.55;margin-top:2px}
+@media(max-width:560px){.bl{grid-template-columns:minmax(0,.9fr) minmax(0,1.25fr) minmax(0,.85fr) 32px}.bl .bl-name{grid-column:1/-1}
+  #ef-rows.norc .bl{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 32px}.bl{padding-bottom:6px;border-bottom:1px dashed var(--ivd)}}
 /* 요약 */
 .sumgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px}
 .sbox{background:var(--wh);border:1px solid var(--ivd);border-radius:12px;padding:11px 8px;text-align:center}
@@ -368,6 +381,10 @@ function rcOpen(x, pfx){
     const l = await rcLoad(more, info);
     if(tok !== window.__rcTok) return;
     window.__imgs = (x.receiptImg ? [{ url: x.receiptImg }] : []).concat(l);
+    if(pfx !== 'pf' && info.gone.length){      // v257 그사이 지워진 장 — 그 뒤 줄 번호를 당겨 맞춤 (뒤에서부터)
+      const off = x.receiptImg ? 1 : 0;
+      info.gone.map(id => more.indexOf(id)).filter(k => k >= 0).sort((a, b) => b - a).forEach(k => blRcShift(k + off));
+    }
     window.__rcWait = false; window.__rcMiss = info.bad > 0; rcPaint();
     if(info.bad) toast('영수증을 모두 불러오지 못했어요 — 닫고 다시 열어 주세요 (이대로는 저장되지 않아요)', 'err');
     else if(info.gone.length) toast(`영수증 ${info.gone.length}장은 이미 지워져 있어 목록에서 뺐어요`, '');
@@ -377,13 +394,15 @@ function rcPaint(){
   const d = $I((window.__rcPfx || 'ef') + '-drop'); if(!d) return;
   const pf = window.__rcPfx === 'pf', L = window.__imgs || [];
   window.__img = L[0] ? L[0].url : '';
-  d.innerHTML = L.map((r, i) => `<div class="rct"><img class="thumb" src="${esc(r.url)}" onclick="rcZoom(${i})" alt="${pf?'증빙':'영수증'} ${i+1}"><span class="rcn">${i+1}</span><button type="button" class="rcx" onclick="rcDel(${i})" aria-label="빼기">✕</button></div>`).join('')
+  d.innerHTML = L.map((r, i) => `<div class="rct"><img class="thumb" src="${esc(r.url)}" onclick="rcZoom(${i})" alt="${pf?'증빙':'영수증'} ${i+1}"><span class="rcn">${i+1}</span>${window.__rcWait ? '' : `<button type="button" class="rcx" onclick="rcDel(${i})" aria-label="${i+1}번 빼기">✕</button>`}</div>`).join('')
     + (window.__rcWait ? '<div class="rct add" style="cursor:default">⏳<small>불러오는 중…</small></div>' : '')
     + (window.__imgBusy ? '<div class="rct add" style="cursor:default">⏳<small>사진 다듬는 중…</small></div>'
       : (L.length < RC_MAX && !window.__rcWait ? `<div class="rct add" onclick="document.getElementById('${pf?'pf':'ef'}-img').click()">＋<small>${L.length ? '더 올리기' : (pf ? '입금 증빙 올리기 (선택)' : '영수증 사진 올리기')}</small></div>` : ''))
     + `<div class="rcc">${L.length ? `${L.length}장 · 최대 ${RC_MAX}장 · 한 번에 여러 장을 골라도 돼요` : `한 건에 ${RC_MAX}장까지 · 한 번에 여러 장을 골라도 돼요`}</div>`;
+  if(!pf) blRcSync();
 }
-window.rcDel = i => { if(window.__imgBusy) return; (window.__imgs || []).splice(i, 1); rcPaint(); };
+window.rcDel = i => { if(window.__imgBusy || window.__rcWait) return;      // v257 불러오는 중에 빼면 줄의 영수증 번호가 어긋나니 기다림
+  (window.__imgs || []).splice(i, 1); if(window.__rcPfx !== 'pf') blRcShift(i); rcPaint(); };
 window.rcZoom = i => { const r = (window.__imgs || [])[i]; if(!r) return; const w = document.createElement('div'); w.className = 'rcz'; w.onclick = () => w.remove(); w.innerHTML = `<img src="${esc(r.url)}" alt="">`; document.body.appendChild(w); };
 // v125: 예전에는 사진을 줄이지 않고 그대로 담아 (폰 사진 1MB↑) 저장이 실패할 수 있었다
 //       → receipt-image.js 가 글자가 읽히는 해상도를 지키며 480KB 안으로 맞춘다 (목록을 열 때 모두 내려받으므로 가볍게)
@@ -430,17 +449,22 @@ function rcPlan(prev){
   return { receiptImg: first ? first.url : '', rest, drop: old.filter(id => !keep.includes(id)) };
 }
 async function rcCommit(kind, id, plan){
-  const ids = [], made = []; let bad = 0, idx = 1;
+  const ids = [], made = [], pos = {}; let bad = 0, idx = 1;      // pos: 고를 때 번호(2부터) → 실제로 남은 번호 (못 올린 장은 없음)
   for(const r of plan.rest){
     idx++;
-    if(r.id){ ids.push(r.id); continue; }
+    if(r.id){ ids.push(r.id); pos[idx] = ids.length + 1; continue; }
     try{
       const ref = await addDoc(collection(db,'expenseReceipts'), { bldId: id, bldKind: kind, ledgerId: CUR.id, org: CUR.org||'daniel', idx, dataUrl: r.url,
         createdByUid: CU.uid, createdByName: CU.name||'', createdAt: Timestamp.now() });
-      RC_CACHE[ref.id] = r.url; r.id = ref.id; ids.push(ref.id); made.push(ref.id);      // 번호를 적어 둔다 — 저장을 다시 눌러도 같은 장을 또 올리지 않게
+      RC_CACHE[ref.id] = r.url; r.id = ref.id; ids.push(ref.id); made.push(ref.id); pos[idx] = ids.length + 1;      // 번호를 적어 둔다 — 저장을 다시 눌러도 같은 장을 또 올리지 않게
     }catch(_){ bad++; }
   }
-  return { ids, bad, made };
+  return { ids, bad, made, pos };
+}
+/* v257 줄의 영수증 번호를 실제로 저장된 장에 맞춤 — 올리지 못한 장을 가리키던 줄은 «없음», 뒤 번호는 당김 */
+function rcRenum(items, pos, hasFirst){
+  if(!Array.isArray(items)) return items;
+  return items.map(r => { const v = Number(r.rc)||0; return { ...r, rc: v === 1 ? (hasFirst ? 1 : 0) : v > 1 ? (pos[v] || 0) : 0 }; });
 }
 /* 따로 둔 영수증 지우기 — 이 기록 것(bldId)이 맞을 때만 (번호가 잘못 적혀 있어도 남의 영수증은 건드리지 않는다) */
 async function rcDrop(ids, bldId){
@@ -459,6 +483,7 @@ async function rcSave(kind, col, list, id, data){
   if(id){
     const r = await rcCommit(kind, id, plan);              // 새 장을 먼저 올리고 → 기록을 고치고 → 뺀 장을 지운다 (중간에 끊겨도 기록이 가리키는 장은 늘 있음)
     data.rcMore = r.ids;
+    if(data.items) data.items = rcRenum(data.items, r.pos, !!data.receiptImg);
     try{ await updateDoc(doc(db,col,id), data); }
     catch(e){ await rcDrop(r.made, id); (window.__imgs || []).forEach(x => { if(r.made.includes(x.id)) delete x.id; }); throw e; }      // 기록을 못 고쳤으면 방금 올린 장은 거둔다
     Object.assign(prev, data);
@@ -471,7 +496,9 @@ async function rcSave(kind, col, list, id, data){
   const row = { id: rid, ...data }; list.push(row);
   if(!plan.rest.length) return 0;
   const r = await rcCommit(kind, rid, plan);
-  if(r.ids.length){ try{ await updateDoc(doc(db,col,rid), { rcMore: r.ids }); row.rcMore = r.ids; }catch(_){ await rcDrop(r.ids, rid); return plan.rest.length; } }
+  const fix = data.items ? { items: rcRenum(data.items, r.pos, !!data.receiptImg) } : {};
+  if(r.ids.length || (r.bad && data.items)){ try{ await updateDoc(doc(db,col,rid), { rcMore: r.ids, ...fix }); row.rcMore = r.ids; Object.assign(row, fix); }
+    catch(_){ await rcDrop(r.ids, rid); if(data.items){ const z = { items: rcRenum(data.items, {}, !!data.receiptImg) }; try{ await updateDoc(doc(db,col,rid), z); Object.assign(row, z); }catch(__){} } return plan.rest.length; } }
   return r.bad;
 }
 window.savePre = async (id)=>{
@@ -524,9 +551,9 @@ function expTabHTML(mgr){
       <tr><th class="c">#</th><th>날짜</th><th>항목</th><th>업체</th><th class="c">분류</th><th class="c">결제</th>
         <th class="r">금액</th><th class="c">청구</th><th class="c">증빙</th><th>담당</th>${canEdit?'<th class="c">관리</th>':''}</tr>
       ${list.length ? list.map((e,i)=>`<tr>
-        <td class="c tiny">${i+1}</td><td>${mmdd(e.ds)}</td><td><b>${esc(e.item||'')}</b>${e.detail?`<div class="tiny">${esc(e.detail)}</div>`:''}</td>
+        <td class="c tiny">${i+1}</td><td>${mmdd(e.ds)}</td><td><b>${esc(e.item||'')}</b>${blLines(e)}${e.detail?`<div class="tiny">${esc(e.detail)}</div>`:''}</td>
         <td class="tiny">${esc(e.vendor||'')}</td>
-        <td class="c"><span class="chip">${esc(e.cat||'기타')}</span></td>
+        <td class="c"><span class="chip">${esc(blCatL(e))}</span></td>
         <td class="c"><span class="chip ${e.method||'card'}">${METHOD_L[e.method]||'카드'}</span></td>
         <td class="r"><b>${fmt(e.subtotal ?? e.amount)}</b></td>
         <td class="c">${e.claim?(e.claimedAt?'<span class="chip acct">청구 완료</span>':'<span class="chip" style="background:var(--blup);color:var(--blu)">예정</span>'):'<span class="tiny">—</span>'}</td>
@@ -539,6 +566,92 @@ function expTabHTML(mgr){
         <td class="r" style="font-weight:900;color:var(--amber)">${fmt(tot)}</td><td colspan="${canEdit?4:3}"></td></tr>`:''}
     </table></div>`;
 }
+/* 🧾 v257 집행 여러 줄 — 영수증 한 장에 여러 항목 · 여러 영수증을 한 번에. 합계가 기록의 금액(amount · subtotal)
+   · items: [{ name, cat, amount, rc }] — rc = 몇 번째 영수증(1부터) · 0 = 영수증 없음
+   · 예전 한 줄 기록(items 없음)은 그대로 보이고, 고칠 때 한 줄로 열려 줄을 더할 수 있다 */
+let BL_CATS = [];
+const blItems = e => (e && Array.isArray(e.items) && e.items.length) ? e.items : null;
+const RCN = ['','①','②','③','④','⑤','⑥','⑦','⑧','⑨','⑩'];
+function blCatL(e){
+  const L = blItems(e); if(!L) return e.cat || '기타';
+  const u = [...new Set(L.map(r => r.cat || '기타'))];
+  return u.length > 1 ? `${u[0]} 외 ${u.length-1}` : u[0];
+}
+function blLines(e){
+  const L = blItems(e); if(!L || L.length < 2) return '';
+  const many = rcN(e) > 1;
+  return `<div class="bl-lines">${L.map(r => `${many && r.rc ? RCN[r.rc] || '' : ''}${esc(r.name||'')} ${fmt(r.amount)}`).join(' · ')}</div>`;
+}
+function blRowHTML(r){
+  r = r || {};
+  const cats = BL_CATS.includes(r.cat) || !r.cat ? BL_CATS : BL_CATS.concat([r.cat]);      // 설정에서 뺀 분류도 이 기록에는 그대로
+  return `<div class="bl">
+    <input class="fin bl-name" placeholder="항목 (예: 바닥 타일)" value="${esc(r.name||'')}" aria-label="항목">
+    <select class="fin bl-cat" aria-label="분류">${cats.map(c=>`<option${(r.cat||cats[0])===c?' selected':''}>${esc(c)}</option>`).join('')}</select>
+    <input class="fin num bl-amt" type="number" inputmode="numeric" placeholder="금액" value="${r.amount!=null&&r.amount!==''?Number(r.amount):''}" oninput="blSum()" aria-label="금액">
+    <select class="fin bl-rc" data-v="${Number(r.rc)||0}" onchange="this.dataset.v=this.value" aria-label="영수증 번호"></select>
+    <button type="button" class="bl-x" onclick="blDel(this)" aria-label="이 줄 빼기">✕</button></div>`;
+}
+function blInit(e){
+  const box = $I('ef-rows'); if(!box) return;
+  let rows = blItems(e);
+  if(!rows) rows = e ? [{ name: e.item||'', cat: e.cat||BL_CATS[0], amount: Number(e.subtotal ?? e.amount)||'', rc: rcN(e) ? 1 : 0 }] : [{ rc: 1 }];
+  box.innerHTML = rows.map(blRowHTML).join('');
+  blRcSync(); blSum();
+}
+window.blAdd = () => {
+  const box = $I('ef-rows'); if(!box) return;
+  const last = box.querySelector('.bl:last-child');
+  box.insertAdjacentHTML('beforeend', blRowHTML({ cat: last ? last.querySelector('.bl-cat').value : '', rc: last ? (Number(last.querySelector('.bl-rc').dataset.v) || 0) : 1 }));
+  blRcSync(); blSum();
+  const n = box.querySelector('.bl:last-child .bl-name'); if(n) n.focus();
+};
+window.blDel = b => {
+  const box = $I('ef-rows'); const row = b.closest('.bl');
+  if(box.querySelectorAll('.bl').length <= 1){ row.querySelectorAll('input').forEach(i => i.value = ''); }      // 마지막 한 줄은 비우기만
+  else row.remove();
+  blSum();
+};
+window.blSum = () => {
+  let s = 0, n = 0;
+  document.querySelectorAll('#ef-rows .bl').forEach((r, k) => { [['bl-name','항목'],['bl-cat','분류'],['bl-amt','금액'],['bl-rc','영수증 번호'],['bl-x','줄 빼기']].forEach(([c, t]) => { const el = r.querySelector('.' + c); if(el) el.setAttribute('aria-label', `${k+1}번째 줄 ${t}`); });
+    const a = Math.round(Number(r.querySelector('.bl-amt').value)||0); if(a || r.querySelector('.bl-name').value.trim()){ s += a; n++; } });
+  if($I('ef-sum')) $I('ef-sum').textContent = fmt(s) + ' 원';
+  if($I('ef-sumn')) $I('ef-sumn').textContent = n > 1 ? `합계 ${n}줄` : '합계';
+};
+/* 영수증 장 수가 바뀌면 줄마다 «영수증 번호» 칸을 다시 채움 (고른 번호는 그대로) · 한 장 이하면 칸을 숨김 */
+function blRcSync(){
+  const box = $I('ef-rows'); if(!box) return;
+  const N = (window.__imgs || []).length;
+  box.classList.toggle('norc', N <= 1);
+  const h = document.querySelector('.bl-rch'); if(h) h.style.display = N <= 1 ? 'none' : '';
+  box.querySelectorAll('.bl-rc').forEach(sel => {
+    const v = Number(sel.dataset.v)||0;      // 고른 번호(data-v)는 그대로 두고 보이는 값만 맞춤 — 사진을 불러오는 중에 번호가 지워지지 않게
+    sel.innerHTML = '<option value="0">— 없음</option>' + Array.from({ length: N }, (_, i) => `<option value="${i+1}">${RCN[i+1]||i+1} 영수증</option>`).join('');      // 칸이 좁아도 번호가 먼저 보이게
+    sel.value = String(v <= N ? v : 0);
+  });
+}
+/* 영수증 한 장을 빼면 — 그 장을 가리키던 줄은 «없음», 뒤 번호는 하나씩 당김 */
+function blRcShift(i){
+  document.querySelectorAll('#ef-rows .bl-rc').forEach(sel => { const v = Number(sel.dataset.v)||0; sel.dataset.v = String(v === i+1 ? 0 : v > i+1 ? v-1 : v); });
+}
+function blCollect(){
+  const N = (window.__imgs || []).length, items = [];
+  const rows = [...document.querySelectorAll('#ef-rows .bl')];
+  for(let k = 0; k < rows.length; k++){
+    const r = rows[k];
+    const name = r.querySelector('.bl-name').value.trim(), raw = r.querySelector('.bl-amt').value;
+    const amount = Math.round(Number(raw)||0);
+    if(!name && !amount) continue;                              // 빈 줄은 건너뜀
+    if(!name) return { err: `${k+1}번째 줄의 항목을 적어 주세요` };
+    if(!amount) return { err: `${k+1}번째 줄(${name})의 금액을 넣어 주세요` };
+    let rc = Number(r.querySelector('.bl-rc').dataset.v)||0;
+    if(N === 1) rc = 1; else if(N === 0) rc = 0; else if(rc > N) rc = 0;
+    items.push({ name, cat: r.querySelector('.bl-cat').value, amount, rc });
+  }
+  if(!items.length) return { err: '지출 줄에 항목과 금액을 넣어 주세요' };
+  return { items };
+}
 window.openExpForm = (id)=>{
   const e = id ? EXP.find(x=>x.id===id) : null;
   const cats = (CUR.cats && CUR.cats.length) ? CUR.cats : ['자재','인건비','장비','기타'];
@@ -546,13 +659,14 @@ window.openExpForm = (id)=>{
   openModal(`<div class="mtitle">🧾 ${e?'집행 고치기':'집행 기록'}</div>
     <div class="msub">결재 없이 바로 기록됩니다. 카드로 먼저 쓰고 나중에 청구할 건이면 <b>「나중에 청구」</b>를 켜두세요.</div>
     <div class="form">
-      <div class="frow"><span class="flab">날짜</span><input type="date" id="ef-ds" class="fin w" value="${e?.ds||todayDs()}">
-        <span class="flab" style="width:auto">분류</span>
-        <select id="ef-cat" class="fin w">${cats.map(c=>`<option${(e?.cat||cats[0])===c?' selected':''}>${esc(c)}</option>`).join('')}</select></div>
-      <div class="frow"><span class="flab">항목</span><input id="ef-item" class="fin" value="${esc(e?.item||'')}" placeholder="예: 타일 자재"></div>
+      <div class="frow"><span class="flab">날짜</span><input type="date" id="ef-ds" class="fin w" value="${e?.ds||todayDs()}"></div>
+      <div class="frow"><span class="flab">대표 이름</span><input id="ef-item" class="fin" value="${esc(e ? (Array.isArray(e.items) && e.items.length ? (e.head||'') : '') : '')}" placeholder="비우면 첫 줄 항목으로 (예: 타일 외 2건)"></div>
       <div class="frow"><span class="flab">업체</span><input id="ef-vendor" class="fin" value="${esc(e?.vendor||'')}" placeholder="예: 대성타일"></div>
-      <div class="frow"><span class="flab">금액</span><input id="ef-amt" class="fin num w" type="number" value="${e?.subtotal ?? e?.amount ?? ''}" placeholder="0"><span class="tiny">원</span>
-        <span class="flab" style="width:auto">결제</span>
+      <div class="blh">지출 줄 — 항목 · 분류 · 금액<span class="bl-rch"> · 영수증 번호</span> (줄을 더해 한 번에 적어요)</div>
+      <div id="ef-rows"></div>
+      <button type="button" class="bl-add" onclick="blAdd()">＋ 줄 더하기</button>
+      <div class="bl-sum"><span id="ef-sumn">합계</span><b id="ef-sum">0 원</b></div>
+      <div class="frow"><span class="flab">결제</span>
         <select id="ef-method" class="fin w">${['card','cash','acct'].map(m=>`<option value="${m}"${(e?.method||'card')===m?' selected':''}>${METHOD_L[m]}</option>`).join('')}</select></div>
       <div class="frow"><span class="flab">메모</span><input id="ef-detail" class="fin" value="${esc(e?.detail||'')}" placeholder="수량·규격 등 (선택)"></div>
       <div class="frow"><span class="flab">청구</span>
@@ -567,20 +681,24 @@ window.openExpForm = (id)=>{
     <div class="mfoot"><button class="btn gray" onclick="closeModal()">취소</button>
       <button class="btn" onclick="saveExp('${id||''}')">저장</button></div>`);
   window.__imgTok = (window.__imgTok||0) + 1; window.__imgBusy = false;
+  BL_CATS = cats; blInit(e);
   rcOpen(e, 'ef');   // v125 앞 창에서 다듬던 사진이 이 기록에 끼지 않게
   rdAttach('ef');
 };
 window.saveExp = async (id)=>{
   if(!canMgr(CUR) || isLocked()) return;
   if(window.__imgBusy){ toast('사진을 다듬는 중이에요 — 잠시 뒤 다시 눌러 주세요','err'); return; }
-  const item=$I('ef-item').value.trim(), amount=Number($I('ef-amt').value)||0;
-  if(!item){ toast('항목을 적어주세요','err'); return; }
-  if(amount<=0){ toast('금액을 넣어주세요','err'); return; }
+  const B = blCollect();
+  if(B.err){ toast(B.err,'err'); return; }
+  const items = B.items, amount = items.reduce((n,r)=>n+r.amount, 0);
+  if(amount<=0){ toast('합계가 0원보다 커야 해요','err'); return; }
+  const head = $I('ef-item').value.trim();
+  const item = head || (items.length > 1 ? `${items[0].name} 외 ${items.length-1}건` : items[0].name);
   const claim = $I('ef-claim').checked;
   const claimedEl = $I('ef-claimed');
   const data = { ledgerId:CUR.id, org:CUR.org||'daniel', ds:$I('ef-ds').value, item,
-    vendor:$I('ef-vendor').value.trim(), cat:$I('ef-cat').value, detail:$I('ef-detail').value.trim(),
-    amount, subtotal:amount, method:$I('ef-method').value, claim,
+    vendor:$I('ef-vendor').value.trim(), cat:items[0].cat, detail:$I('ef-detail').value.trim(),
+    head, items, amount, subtotal:amount, method:$I('ef-method').value, claim,
     claimedAt: (claim && claimedEl && claimedEl.checked) ? Timestamp.now() : null };
   if(window.__saving) return; window.__saving = true; const tk = window.__rcTok;
   try{
@@ -657,8 +775,10 @@ window.purgeDel = async (kind, id)=>{
 function repTabHTML(){
   const list = EXP.filter(e=>e.ledgerId===CUR.id);
   const tot = list.reduce((s,e)=>s+(Number(e.subtotal ?? e.amount)||0),0);
-  const byCat = {}; list.forEach(e=>{ const c=e.cat||'기타';
-    (byCat[c]=byCat[c]||{n:0,sum:0}); byCat[c].n++; byCat[c].sum += Number(e.subtotal ?? e.amount)||0; });
+  const byCat = {}; list.forEach(e=>{      // v257 여러 줄 기록은 줄마다 제 분류로 · 건수는 기록 한 건을 한 번만
+    const L = blItems(e) || [{ cat: e.cat, amount: Number(e.subtotal ?? e.amount)||0 }];
+    const seen = new Set();
+    L.forEach(r=>{ const c = r.cat||'기타'; (byCat[c]=byCat[c]||{n:0,sum:0}); if(!seen.has(c)){ byCat[c].n++; seen.add(c); } byCat[c].sum += Number(r.amount)||0; }); });
   const pre = PRE.filter(p=>p.ledgerId===CUR.id);
   const bySrc = {}; pre.forEach(p=>{ const s=p.src||'기타'; bySrc[s]=(bySrc[s]||0)+(Number(p.amount)||0); });
   return `<div class="ptitle">📊 정산 보고</div>
@@ -704,11 +824,19 @@ window.exportCSV = ()=>{
   rows.push('');
   rows.push([q('■ 집행')].join(','));
   rows.push(['번호','날짜','항목','업체','분류','결제','금액','청구','영수증','담당','메모'].map(q).join(','));
-  list.forEach((e,i)=> rows.push([i+1, e.ds||'', e.item||'', e.vendor||'', e.cat||'', METHOD_L[e.method]||'',
+  list.forEach((e,i)=> rows.push([i+1, e.ds||'', e.item||'', e.vendor||'', blItems(e) ? [...new Set(blItems(e).map(r=>r.cat||'기타'))].join(' · ') : (e.cat||''), METHOD_L[e.method]||'',
     Number(e.subtotal ?? e.amount)||0, e.claim?(e.claimedAt?'청구 완료':'청구 예정'):'', e.receiptImg?'있음':'없음',
     e.byName||'', e.detail||''].map(q).join(',')));
   rows.push(['','','','','','집행 합계', expSum(CUR.id), '', '', '', ''].map(q).join(','));
   rows.push('');
+  const multi = list.map((e,i)=>({ e, i })).filter(x => blItems(x.e) && blItems(x.e).length > 1);
+  if(multi.length){      // v257 여러 줄로 적은 집행의 세부 줄 (합계는 위 집행 표에 이미 들어 있음)
+    rows.push([q('■ 집행 세부 줄 (여러 줄로 적은 건)')].join(','));
+    rows.push(['번호','날짜','항목','분류','금액','영수증'].map(q).join(','));
+    multi.forEach(({ e, i }) => { const n = rcN(e); blItems(e).forEach((r, k) => { const v = Number(r.rc)||0;
+      rows.push([`${i+1}번 ${k+1}줄`, e.ds||'', r.name||'', r.cat||'', Number(r.amount)||0, v > 0 && v <= n ? (n > 1 ? `${i+1}번 ${v}장` : `${i+1}번`) : '없음'].map(q).join(',')); }); });
+    rows.push('');
+  }
   rows.push([q('잔액'), q(preSum(CUR.id)-expSum(CUR.id)), q('청구 예정'), q(claimSum(CUR.id))].join(','));
   const blob = new Blob(['\uFEFF'+rows.join('\r\n')], {type:'text/csv;charset=utf-8'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
@@ -738,7 +866,8 @@ window.printReceipts = async ()=>{
             <br>선입금 ${fmt(preSum(CUR.id))}원 · 집행 ${fmt(expSum(CUR.id))}원 · 잔액 ${fmt(preSum(CUR.id)-expSum(CUR.id))}원 · 영수증 ${rcTot}장</div></div>
         ${withR.map(e=>`<div class="rc-card">
           <div class="rc-chd"><span class="rc-seq">${e.seq}</span><span class="rc-subj">${esc(e.item||'')}</span>
-            <span class="rc-meta">${e.ds||''} · ${esc(e.vendor||'')} · ${esc(e.cat||'')} · ${METHOD_L[e.method]||''} · <b>${fmt(e.subtotal ?? e.amount)}원</b> · ${esc(e.byName||'')}</span></div>
+            <span class="rc-meta">${e.ds||''} · ${esc(e.vendor||'')} · ${esc(blCatL(e))} · ${METHOD_L[e.method]||''} · <b>${fmt(e.subtotal ?? e.amount)}원</b> · ${esc(e.byName||'')}</span></div>
+          ${blItems(e) && blItems(e).length > 1 ? `<div style="padding:6px 12px 0;font-size:11px;line-height:1.7;color:#3d4a44">${blItems(e).map(r => `· ${esc(r.name||'')} (${esc(r.cat||'')}) — <b>${fmt(r.amount)}원</b>${(Number(r.rc)||0) > 0 && (Number(r.rc)||0) <= e.imgs.length ? (e.imgs.length > 1 ? ` <span style="color:#2d6a4f;font-weight:700">[${e.seq}-${Number(r.rc)}]</span>` : '') : ' <span style="color:#a33">[영수증 없음]</span>'}`).join('<br>')}</div>` : ''}
           <div class="rc-grid">${e.imgs.map((r, k) => `<div class="rc-cell${e.imgs.length === 1 ? ' wide' : ''}"><span class="rc-no">${e.seq}${e.imgs.length > 1 ? '-' + (k+1) : ''}</span>
             <img src="${esc(r.url)}"${e.imgs.length > 1 ? ' style="max-height:300px"' : ''}></div>`).join('')}</div></div>`).join('')}
         ${noR.length?`<div class="rc-card"><div class="rc-chd"><span class="rc-seq">!</span>
