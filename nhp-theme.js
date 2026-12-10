@@ -28,7 +28,7 @@ export const COVERS = [
   { k: 'old', g: 'o', ko: '예전 모양', fam: 'old', d: '예전 나학평 표지 (그림 + 글)' },
 ];
 export const INNERS = [
-  { k: 'c', ko: '모던', tag: '기본', d: '고딕 · 큰 초록 번호 · 세로선 없음 · 고른 단계는 초록 네모' },
+  { k: 'c', ko: '모던', tag: '기본', d: '고딕 · 큰 초록 번호 · 옅은 세로선 · 고른 단계는 초록 네모' },
   { k: 'a', ko: '클래식', d: '명조 제목 · 금선 · 가는 세로선 · 고른 단계는 초록 점' },
   { k: 'old', ko: '예전 모양', d: '예전 나학평 그대로 (파란 표 · O 표시)' },
 ];
@@ -78,6 +78,7 @@ const SIG = {
   '20,20,60': [L + 2 * U, 2 * U, 8 * U],
   '27,23,50': [L + 2 * U, 3 * U, 7 * U],
   '30,20,30,20': [L + 3 * U, 2 * U, 5 * U, 2 * U],
+  '60,40': [L + 6 * U, GRID.W - L - 6 * U],      // v265 도서 한 권
   '100': [GRID.W],
 };
 const sigOf = cols => (cols || []).map(x => String(Math.round(Number(x) * 100) / 100).replace(/\.0+$/, '')).join(',');
@@ -208,6 +209,14 @@ export const THEME_CSS = `
 .nr.th-a tr.hd + tr.hd td{padding-top:7px}.nr.th-c tr.hd + tr.hd td{padding-top:6px}
 .nr.th-a tr.hd + tr.hd td,.nr.th-c tr.hd + tr.hd td{border-top:0}
 .nr.th-a tr.hd:has(+ tr.hd) td,.nr.th-c tr.hd:has(+ tr.hd) td{border-bottom:1px solid #9DB5AA}
+/* ┆ v265 속지 «모던»에도 옅은 세로 줄 — 칸이 나뉘어 보이게 (선 1px 만큼 안쪽 여백을 줄여 글 자리는 그대로 · 쪽 나눔이 달라지지 않게) */
+.nr.th-c td:not(:last-child){border-right:1px solid #D9E3DD;padding-right:7px}
+.nr.th-c tr.hd td:not(:last-child){border-right-color:#A9BFB3;padding-right:2px}
+.nr.th-c td.mk:not(:last-child){padding-right:0}
+.nr.th-c td:last-child:not(:first-child){padding-left:7px}      /* 맨 오른쪽 칸도 왼쪽 이웃의 선만큼 — 긴 글 칸이 좁아지지 않게 */
+.nr.th-c tr.hd td:last-child:not(:first-child){padding-left:2px}
+.nr.th-c td.mk:last-child{padding-left:0}
+.nr.th-c table.att td:not(:last-child){padding-right:2px}.nr.th-c table.att td:last-child:not(:first-child){padding-left:2px}      /* 출결 표는 원래 옆 여백이 3px */
 /* ▏ v221 표 왼쪽 목록 제목 칸 — 모두 가운데 (가로 · 세로) */
 .nr.th-a td.gp,.nr.th-c td.gp,.nr.th-a td.lb,.nr.th-c td.lb{text-align:center;vertical-align:middle;text-wrap:balance}
 .nr.th-c td.gp{letter-spacing:.03em}

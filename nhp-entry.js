@@ -1745,6 +1745,12 @@ function setPvw(v, save){
   if(save){ try{ localStorage.setItem('nhp_pvw', String(PVW)); }catch(e){} }
   pvFit();
 }
+/* v265 시험 종류가 여럿일 때 — 여기 미리보기는 틀 확인용으로 모든 시험 표를 보여 주고, 실제 기록지에 나갈 시험을 글로 알려 줌 */
+function pvExamNote(){
+  const st = SUB.setup || {}; if(!C.examMany(st) || !['S', 'M'].includes(SUB.type || 'E')) return '';
+  const X = C.examsOf(st); const mine = X.map((x, i) => C.takes(st, row(PV_SID), x.id) ? `${EXL[i] || i + 1} ${C.examName(x, i)}` : '').filter(Boolean);
+  return `<div class="pv-exn" data-pvexn>📝 <b>틀 확인용</b>으로 시험 종류 ${X.length}개를 모두 보여 줘요. 실제 기록지에는 이 학생이 보는 시험만 나가요 — <b>${mine.length ? esc(mine.join(' · ')) : '아직 정하지 않음'}</b></div>`;
+}
 function pvPaneHTML(){
   const sids = SIDS; if(!sids.length) return '<div class="nh-desc">학생이 없어요.</div>';
   if(!PV_SID || !sids.includes(PV_SID)) PV_SID = sids.find(x => (ENT.rows || {})[x]) || sids[0];
@@ -1753,7 +1759,7 @@ function pvPaneHTML(){
       ${A.canDesign && !A.canDesign() ? '' : `<select class="nh-sel" data-pvth style="height:30px;font-size:12px" title="속지">${C.TH.listOptionsHTML(C.TH.INNERS, d.inner)}</select>`}
       <span class="pv-wb" title="미리보기 폭 — 가운데 손잡이(⋮)를 끌어도 돼요">${PVW_SET.map(([l, w]) => `<button type="button" data-pvw="${w}" class="${Math.abs(w - PVW) < 2 ? 'on' : ''}">${l}</button>`).join('')}</span></div>
     <div class="pv2-pg"><div class="pv2-fit"><div class="pv2-sc" id="ej-pv-sc">${pvPageHTML(d.inner)}</div></div></div>
-    <div class="nh-desc" style="margin:6px 0 0">고치면 바로 바뀌어요 · 실제 A4 종이(여백 15mm) 그대로 · 이 칸만 맨 위에 놓고 보여 줘요 — 쪽 나눔은 «👀 미리보기 › 전체»에서</div>`;
+    ${pvExamNote()}<div class="nh-desc" style="margin:6px 0 0">고치면 바로 바뀌어요 · 실제 A4 종이(여백 15mm) 그대로 · 이 칸만 맨 위에 놓고 보여 줘요 — 쪽 나눔은 «👀 미리보기 › 전체»에서</div>`;
 }
 /* v153 종이 한 장 — 실제 출력(👀 미리보기 › 전체)과 같은 A4 쪽: 794×1123 · 여백 57px(15mm) · 속지 A · C 는 쪽 머리 · 바닥 줄
    이 칸을 본문 맨 위에 놓는다 · 칸이 한 쪽보다 길면 종이가 아래로 길어짐 (쪽 나눔은 전체 미리보기에서) */
@@ -1770,7 +1776,7 @@ function pvPageHTML(theme){
   return `<div class="np pv2-np${th === 'old' ? '' : ' np-th'}">${head}<div class="pv2-in" style="${pad}">${pvBlockHTML(theme)}</div>${foot}</div>`;
 }
 function pvBlockHTML(theme){
-  const b = C.blockFor(SUB, { stu: { id: PV_SID, name: A.stuName(PV_SID) }, sec: SEC, entry: ENT, lists: A.LISTS, staffName: A.staffName, term: A.TERM, actGroup: A.actGroupOf, jointFor: () => JP });
+  const b = C.blockFor(SUB, { stu: { id: PV_SID, name: A.stuName(PV_SID) }, sec: SEC, entry: ENT, lists: A.LISTS, staffName: A.staffName, term: A.TERM, actGroup: A.actGroupOf, jointFor: () => JP, allExams: C.examMany(SUB.setup) });
   if(!b) return `<div class="nh-desc" style="padding:20px">이 학생은 이 칸이 출력되지 않아요 (비었거나 «출력에서 빼기»).</div>`;
   const peers = A.SUBS.filter(s => !s.removed && (SUB.grp ? s.secId === (((A.TERM.sections || []).find(x => (x.students || []).includes(PV_SID)) || {}).id) || (s.grp && (s.studentIds || []).includes(PV_SID)) : (s.secId === SUB.secId || (s.grp && (s.studentIds || []).includes(PV_SID)))));
   const ord = peers.sort((x, y) => (x.order || 0) - (y.order || 0));
@@ -1784,6 +1790,7 @@ function pvRefresh(){
     const sc = document.getElementById('ej-pv-sc'); if(!sc || TAB !== 'set') return;
     const th = (document.querySelector('[data-pvth]') || {}).value || A.design().inner;
     sc.innerHTML = pvPageHTML(th);
+    { const n = document.querySelector('[data-pvexn]'), h = pvExamNote(); if(n && h) n.outerHTML = h; else if(n) n.remove(); else if(h){ const pg = sc.closest('.pv2-pg'); if(pg) pg.insertAdjacentHTML('afterend', h); } }      // v265 시험 종류 안내도 함께
     pvFit();
   }, 220);
 }

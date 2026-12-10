@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=264';
+import * as TH from './nhp-theme.js?v=265';
 export { TH };
 
 export const ORG = 'daniel';
@@ -524,7 +524,7 @@ export function examsOf(st){
   return out;
 }
 export const examMany = st => examsOf(st).length > 1;
-export const examName = (x, i) => x.main ? (String(x.sc.sub || '').trim() || String(x.sc.title || '').trim() || '시험 1') : (String(x.sc.title || '').trim() || `시험 ${(i || 0) + 1}`);
+export const examName = (x, i) => x.main ? (String(x.sc.title || '').trim() || String(x.sc.sub || '').trim() || '시험 1') : (String(x.sc.title || '').trim() || `시험 ${(i || 0) + 1}`);
 export function takes(st, row, exId){
   if(!examMany(st)) return exId === EX_MAIN;
   const ex = row && row.ex; if(!Array.isArray(ex)) return exId === EX_MAIN;
@@ -857,7 +857,7 @@ export function blockFor(sub, ctx){
     if(t === 'E' || t === 'M'){ const x = evalTable(bid, sub, row); if(x) tables.push(x); }
     if(t === 'S' || t === 'M'){
       if(!examMany(st)){ const x = scoreTable(bid, sub, row, entry, subStudents(sub, ctx.sec), ctx.jointFor ? ctx.jointFor(sub) : null); if(x) tables.push(x); }
-      else examsOf(st).forEach(ex => { if(!takes(st, row, ex.id)) return;      // v264 이 학생이 보는 시험만
+      else examsOf(st).forEach(ex => { if(!ctx.allExams && !takes(st, row, ex.id)) return;      // v264 이 학생이 보는 시험만 (v265 «평가 틀» 미리보기는 틀 확인용으로 모두)
         const x = scoreTable(bid, sub, row, entry, subStudents(sub, ctx.sec), ex.main && ctx.jointFor ? ctx.jointFor(sub) : null, ex); if(x) tables.push(x); });
     }
     if(t === 'R'){
@@ -949,6 +949,10 @@ export function blockFor(sub, ctx){
     const no = row.no || {};
     const books = (st.books || []).filter(b => b && String(b.t || '').trim() && !no[b.id]);
     if(!books.length) return null;
+    if(books.length === 1){ const a = books[0];      // v265 한 권이면 «도서 · 출판사» 한 쌍만 (빈 쌍이 옆에 또 나오지 않게)
+      return { id: bid, k: 'book', h: { t: 'fixed', key: 'book', tid: bid + ':h' }, tables: [{ id: `${bid}:T`, cls: 'list', cols: [60, 40], rows: [
+        { id: `${bid}:hd`, hd: 1, cells: [C(`${bid}:hd:0`, '도서', Object.assign({ kd: 'lab' }, HD)), C(`${bid}:hd:1`, '출판사', Object.assign({ kd: 'lab' }, HD))] },
+        { id: `${bid}:b:${a.id}`, cells: [C(`${bid}:b:${a.id}:t`, a.t, { al: 'c', kd: 'tx' }), C(`${bid}:b:${a.id}:p`, a.p || '', { al: 'c', kd: 'tx' })] }] }] }; }
     const rows = [{ id: `${bid}:hd`, hd: 1, cells: [C(`${bid}:hd:0`, '도서', Object.assign({ kd: 'lab' }, HD)), C(`${bid}:hd:1`, '출판사', Object.assign({ kd: 'lab' }, HD)),
       C(`${bid}:hd:2`, '도서', Object.assign({ kd: 'lab' }, HD)), C(`${bid}:hd:3`, '출판사', Object.assign({ kd: 'lab' }, HD))] }];
     for(let i = 0; i < books.length; i += 2){
