@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=263';
+import * as TH from './nhp-theme.js?v=264';
 export { TH };
 
 export const ORG = 'daniel';
@@ -188,7 +188,7 @@ export function setupForType(prevSetup, type){
   const p = prevSetup || {};
   // 방식을 바꿔도 이미 만든 항목 · 서술 칸은 남긴다 (화면에서 안 보일 뿐)
   return Object.assign(base, p.items && p.items.length ? { items: p.items } : {},
-    p.narr && p.narr.length ? { narr: p.narr } : {}, p.score ? { score: p.score } : {}, p.a ? { a: p.a } : {}, p.r ? { r: p.r } : {}, p.noT ? { noT: true } : {}, p.tn ? { tn: p.tn } : {}, p.narrGone && p.narrGone.length ? { narrGone: p.narrGone } : {});      // noT: 출력에 선생님 이름을 넣지 않음 (v216)
+    p.narr && p.narr.length ? { narr: p.narr } : {}, p.score ? { score: p.score } : {}, Array.isArray(p.exams) && p.exams.length ? { exams: p.exams } : {}, p.a ? { a: p.a } : {}, p.r ? { r: p.r } : {}, p.noT ? { noT: true } : {}, p.tn ? { tn: p.tn } : {}, p.narrGone && p.narrGone.length ? { narrGone: p.narrGone } : {});      // noT: 출력에 선생님 이름을 넣지 않음 (v216)
 }
 
 /* ═══ v144 평가 틀 양식 (평가 틀 › ① 양식) — 고른 뒤에도 칸 · 항목은 자유롭게 ═══ */
@@ -313,8 +313,10 @@ export function mapRow(row, from, to){
     out.ix = Object.assign({}, out.ix, { ren, off }); }
   const nm = byText(from.narr, to.narr, x => x.t || '');
   if(out.n){ const n = {}; Object.keys(out.n).forEach(k => { if(/^c[123]$/.test(k)) n[k] = out.n[k]; else if(nm[k]) n[nm[k]] = out.n[k]; }); out.n = n; }
-  const cm = byText((from.score || {}).cols, (to.score || {}).cols, x => x.t || '');
-  if(out.s){ const sc = {}; Object.keys(out.s).forEach(k => { if(k === '__tot') sc[k] = out.s[k]; else if(cm[k]) sc[cm[k]] = out.s[k]; }); out.s = sc; }
+  const cm = examMany(from) || examMany(to) ? examsOf(from).reduce((m, x) => { const y = examsOf(to).find(z => z.id === x.id); return y ? Object.assign(m, byText(x.sc.cols, y.sc.cols, c => c.t || '')) : m; }, {}) : byText((from.score || {}).cols, (to.score || {}).cols, x => x.t || '');      // 같은 시험끼리만 (다른 시험의 같은 이름 항목으로 점수가 넘어가지 않게)
+  const toEx = new Set(examsOf(to).map(x => x.id));
+  if(out.s){ const sc = {}; Object.keys(out.s).forEach(k => { if(k === '__tot') sc[k] = out.s[k]; else if(/^__tot_/.test(k)){ if(toEx.has(k.slice(6))) sc[k] = out.s[k]; } else if(cm[k]) sc[cm[k]] = out.s[k]; }); out.s = sc; }
+  if(Array.isArray(out.ex)){ const ex = out.ex.filter(id => toEx.has(id)); if(examMany(to) && (ex.length || !out.ex.length)) out.ex = ex; else delete out.ex; }      // 옮겨 간 틀에 없는 시험 표시는 내려놓음
   return out;
 }
 export const stageKeyOf = d => d.state === 'final' ? 'fin' : 'r' + ((d.stage || 0) + 1);
@@ -442,7 +444,9 @@ export function leafLabel(sub, k, hrItems){
   if(h === 'e') return '5단계 · ' + (f(st.items, 't') || (/^x[a-z0-9]{6,}$/i.test(id || '') ? '이 학생만 더한 항목' : '(지금 틀에 없는 항목)'));
   if(h === 'ix') return '이 학생만 평가 항목';
   if(h === 'n') return '서술 · ' + (f(st.narr, 't') || f(hrItems, 't') || '글');
-  if(h === 's') return '점수 · ' + (id === '__tot' ? '총 점수' : (f((st.score || {}).cols, 't') || '시험'));
+  if(h === 's'){ if(/^__tot/.test(id || '')) return '점수 · 총 점수';
+    const cs = examsOf(st).reduce((a, x) => a.concat(x.sc.cols || []), []); return '점수 · ' + (f(cs.length ? cs : (st.score || {}).cols, 't') || '시험'); }
+  if(h === 'ex') return '보는 시험';
   if(h === 'a') return '출결'; if(h === 'list') return '봉사 · 수상 목록'; if(h === 'off') return '이 학생 빼기';
   if(h === 'p') return '부모교육' + (w ? ' · ' + w : ''); if(h === 'no' || h === 'yes') return '참여 표시'; if(h === 'r') return '암송 · 읽기';
   return h;
@@ -508,6 +512,36 @@ export function scoreAvgJ(score, rows, sids, colId, partners){
   partners.forEach(p => take(p.score || {}, p.rows, p.sids, jointCol(p.score, score, colId)));
   return vs.length ? fmt1(vs.reduce((a, b) => a + b, 0) / vs.length) : '';
 }
+/* 📝 v264 시험 종류 여러 개 — 한 과목에서 학생마다 보는 시험이 다를 때 (개별 학습)
+   · 첫 시험은 예전 그대로 setup.score (id 'main') · 더한 시험은 setup.exams = [{ id, title, sub, cols:[{id,t,w}], tot:{on,t}, r1, r2, avgOn, avg }] — 성적 틀과 같은 모양
+   · 점수는 예전 자리 rows.<학생>.s.<항목 id> (항목 id 가 시험마다 달라 섞이지 않음) · 더한 시험의 «직접 넣는 총 점수»는 s.__tot_<시험 id>
+   · 학생이 보는 시험: rows.<학생>.ex = [시험 id…] — 이 칸이 없으면 «첫 시험만» → 시험 종류를 더해도 정해 주기 전에는 어느 학생의 기록지도 바뀌지 않는다
+   · 체크를 풀어도 점수는 지우지 않는다 · 시험 종류가 하나뿐이면(setup.exams 없음) 예전과 한 글자도 다르지 않다 */
+export const EX_MAIN = 'main';
+export function examsOf(st){
+  st = st || {}; const out = []; if(st.score) out.push({ id: EX_MAIN, sc: st.score, main: true });
+  if(st.score) (Array.isArray(st.exams) ? st.exams : []).forEach(x => { if(x && x.id && x.id !== EX_MAIN && !out.some(y => y.id === x.id)) out.push({ id: String(x.id), sc: x, main: false }); });
+  return out;
+}
+export const examMany = st => examsOf(st).length > 1;
+export const examName = (x, i) => x.main ? (String(x.sc.sub || '').trim() || String(x.sc.title || '').trim() || '시험 1') : (String(x.sc.title || '').trim() || `시험 ${(i || 0) + 1}`);
+export function takes(st, row, exId){
+  if(!examMany(st)) return exId === EX_MAIN;
+  const ex = row && row.ex; if(!Array.isArray(ex)) return exId === EX_MAIN;
+  if(ex.length && !examsOf(st).some(x => ex.includes(x.id))) return exId === EX_MAIN;      // 지워진 시험만 가리키면 처음 모습(첫 시험)으로
+  return ex.includes(exId);
+}
+export const exTotKey = x => x.main ? '__tot' : '__tot_' + x.id;
+export const exVals = (x, vals) => x.main ? (vals || {}) : Object.assign({}, vals || {}, { __tot: (vals || {})['__tot_' + x.id] });
+export const exSids = (st, rows, sids, exId) => examMany(st) ? (sids || []).filter(sid => takes(st, (rows || {})[sid], exId)) : (sids || []);
+export const exTotal = (x, vals) => scoreTotal(x.sc, exVals(x, vals));
+/* 그 시험을 본 학생끼리의 평균 (첫 시험은 합반 평균 설정 그대로) */
+export function exAvg(st, x, rows, sids, colId, partners){
+  const ids = exSids(st, rows, sids, x.id);
+  if(x.main) return scoreAvgJ(x.sc, rows, ids, colId, partners);
+  const rv = {}; ids.forEach(sid => { const r = (rows || {})[sid]; if(r) rv[sid] = { s: exVals(x, r.s) }; });
+  return scoreAvg(x.sc, rv, ids, colId);
+}
 /* 합반 평균에 든 반 · 학생 수 (화면 안내용) */
 export function jointInfo(sids, partners){
   const all = new Set(sids || []); (partners || []).forEach(p => (p.sids || []).forEach(x => all.add(x)));
@@ -552,7 +586,8 @@ export function rowFilled(sub, row){
   if(sub.kind === 'subj'){
     const t = sub.type || 'E';
     const eOk = !(t === 'E' || t === 'M') || itemsFor(st, row).every(it => levelOf((row.e || {})[it.id]));
-    const sOk = !(t === 'S' || t === 'M') || scoreCols(st.score).every(c => String((row.s || {})[c.id] ?? '').trim() !== '');
+    const X = examMany(st) ? examsOf(st).filter(x => takes(st, row, x.id)) : null;      // v264 시험 종류가 여럿이면 이 학생이 보는 시험만 (하나도 안 정했으면 덜 채움)
+    const sOk = !(t === 'S' || t === 'M') || (X ? (X.length > 0 && X.every(x => scoreCols(x.sc).every(c => String((row.s || {})[c.id] ?? '').trim() !== ''))) : scoreCols(st.score).every(c => String((row.s || {})[c.id] ?? '').trim() !== ''));
     if(t === 'R'){ const n = Math.max(1, Math.min(3, Number((st.r || {}).n) || 1)); return [1, 2, 3].slice(0, n).every(i => String((row.n || {})['c' + i] || '').trim()); }
     return eOk && sOk && nOk;
   }
@@ -742,10 +777,12 @@ function evalTable(bid, sub, row){
   const w = evalCols(st, groups, subOn);
   return { id: `${bid}:E`, cls: 'eval', cols: w.cols, g: w.g, rows };
 }
-function scoreTable(bid, sub, row, entry, sids0, partners){
-  const sc = (sub.setup || {}).score;
-  const sids = sids0 || sub.studentIds || [];
+function scoreTable(bid0, sub, row, entry, sids0, partners, x){
+  const st = sub.setup || {};
+  x = x || { id: EX_MAIN, sc: st.score, main: true };      // v264 x = 그릴 시험 (없으면 첫 시험 — 예전 그대로)
+  const sc = x.sc; const bid = x.main ? bid0 : `${bid0}:x${x.id}`;
   const rs = (entry && entry.rows) || {};
+  const sids = exSids(st, rs, sids0 || sub.studentIds || [], x.id);
   if(!sc || !scoreCols(sc, rs, sids).length) return null;
   const cols = scoreCols(sc, rs, sids), tot = sc.tot && sc.tot.on;
   const nCol = cols.length + (tot ? 1 : 0);
@@ -753,15 +790,15 @@ function scoreTable(bid, sub, row, entry, sids0, partners){
     C(`${bid}:sh:s`, sc.sub || '', Object.assign({ kd: 'lab' }, HD)),
     ...cols.map(c => C(`${bid}:sh:${c.id}`, c.t + (Number(c.w) > 0 && !/%/.test(c.t) ? `\n(${c.w}%)` : ''), Object.assign({ kd: 'lab' }, HD)))];
   if(tot) head.push(C(`${bid}:sh:__tot`, sc.tot.t || '총 점수', Object.assign({ kd: 'lab' }, HD)));
-  const vals = row.s || {};
+  const vals = exVals(x, row.s);
   const me = [C(`${bid}:sr:l`, sc.r1 || '개인점수', { b: 1, al: 'c', kd: 'lab' }),
     ...cols.map(c => C(`${bid}:sr:${c.id}`, vals[c.id] ?? '', { al: 'c', kd: 'num' }))];
   if(tot) me.push(C(`${bid}:sr:__tot`, scoreTotal(sc, vals), { al: 'c', b: 1, kd: 'num' }));
   const rows = [{ id: `${bid}:sh`, hd: 1, cells: head }, { id: `${bid}:sr`, cells: me }];
   if(sc.avgOn !== false){
     const av = [C(`${bid}:sa:l`, avgLabel(sc, !!(jointOn(sc) && partners && partners.length)), { b: 1, al: 'c', kd: 'lab' }),
-      ...cols.map(c => C(`${bid}:sa:${c.id}`, scoreAvgJ(sc, rs, sids, c.id, partners), { al: 'c', kd: 'num' }))];
-    if(tot) av.push(C(`${bid}:sa:__tot`, scoreAvgJ(sc, rs, sids, '__tot', partners), { al: 'c', kd: 'num' }));
+      ...cols.map(c => C(`${bid}:sa:${c.id}`, x.main ? scoreAvgJ(sc, rs, sids, c.id, partners) : exAvg(st, x, rs, sids, c.id), { al: 'c', kd: 'num' }))];
+    if(tot) av.push(C(`${bid}:sa:__tot`, x.main ? scoreAvgJ(sc, rs, sids, '__tot', partners) : exAvg(st, x, rs, sids, '__tot'), { al: 'c', kd: 'num' }));
     rows.push({ id: `${bid}:sa`, cells: av });
   }
   const w = Math.max(8, Math.floor(70 / nCol));
@@ -818,7 +855,11 @@ export function blockFor(sub, ctx){
     const t = sub.type || 'E';
     const tables = [];
     if(t === 'E' || t === 'M'){ const x = evalTable(bid, sub, row); if(x) tables.push(x); }
-    if(t === 'S' || t === 'M'){ const x = scoreTable(bid, sub, row, entry, subStudents(sub, ctx.sec), ctx.jointFor ? ctx.jointFor(sub) : null); if(x) tables.push(x); }
+    if(t === 'S' || t === 'M'){
+      if(!examMany(st)){ const x = scoreTable(bid, sub, row, entry, subStudents(sub, ctx.sec), ctx.jointFor ? ctx.jointFor(sub) : null); if(x) tables.push(x); }
+      else examsOf(st).forEach(ex => { if(!takes(st, row, ex.id)) return;      // v264 이 학생이 보는 시험만
+        const x = scoreTable(bid, sub, row, entry, subStudents(sub, ctx.sec), ex.main && ctx.jointFor ? ctx.jointFor(sub) : null, ex); if(x) tables.push(x); });
+    }
     if(t === 'R'){
       const r = st.r || {}; const n = Math.max(1, Math.min(3, Number(r.n) || 1));
       const cs = [1, 2, 3].slice(0, n).map(i => (row.n || {})['c' + i] || '').filter(x => String(x).trim());

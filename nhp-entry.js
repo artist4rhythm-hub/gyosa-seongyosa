@@ -1042,8 +1042,14 @@ function missingOf(sid){
       if(no.length) out.push(no.length === items.length ? `5단계 ${items.length}칸 모두` : `5단계 ${no.length}칸 (${no.slice(0, 6).join('·')}${no.length > 6 ? '…' : ''}번)`);
     }
     if(t === 'S' || t === 'M'){
+      if(C.examMany(st)){      // v264 이 학생이 보는 시험만
+        const X = C.examsOf(st).filter(x => C.takes(st, r, x.id));
+        if(!X.length) out.push('볼 시험을 정하지 않음');
+        X.forEach(x => { const no = C.scoreCols(x.sc).filter(c => String((r.s || {})[c.id] ?? '').trim() === ''); if(no.length) out.push(`점수 (${C.examName(x, C.examsOf(st).indexOf(x))}) ` + no.map(c => c.t || '항목').join('·')); });
+      } else {
       const no = C.scoreCols(st.score).filter(c => String((r.s || {})[c.id] ?? '').trim() === '');
       if(no.length) out.push('점수 ' + no.map(c => c.t || '항목').join('·'));
+      }
     }
   }
   if(['subj', 'hr', 'vision', 'camp'].includes(SUB.kind)) narrSlots().forEach(x => { if(!String((r.n || {})[x.id] || '').trim()) out.push(x.t); });
@@ -1127,7 +1133,62 @@ function evalGridHTML(){
     <div class="nh-desc ix-tip">개별 수업 지도 학생은 이름 아래 <b>⚙</b>로 <b>그 학생만 평가 항목</b>을 바꿀 수 있어요 (5단계는 모두 같아요).${nIx ? ` <span class="ch ix">개별 평가 ${nIx}명</span> — 보라색 칸이 그 학생만 다른 항목이에요.` : ''}</div>
     <div class="nh-tw" style="max-height:70vh"><table class="nh-t" data-grid="e"><thead><tr><th class="fc">평가 항목</th>${SIDS.map(sid => `<th class="c sv${IX[sid] ? ' ix-on' : ''}" title="${esc(A.stuLabel(sid))}${IX[sid] ? ' — 이 학생만 평가 항목' : ''}">${esc(shortName(sid))}${C.rowFilled(SUB, row(sid)) ? ' ✓' : ''}${CAN.edit ? `<br><button class="nh-btn xs ghost" data-colall="${esc(sid)}" title="이 학생 모든 항목 같은 값">⋯</button>` : ''}${CAN.edit || IX[sid] ? `<button class="nh-btn xs ghost ix-b${IX[sid] ? ' on' : ''}" data-ix="${esc(sid)}" title="${esc(A.stuName(sid))} — 이 학생만 평가 항목${IX[sid] ? ' (바꿔 둠)' : ''}" aria-label="${esc(A.stuName(sid))} 이 학생만 평가 항목">⚙</button>` : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
+/* 📝 v264 시험 종류가 여럿일 때의 입력 표 — 학생 한 줄 · 시험 종류가 옆으로 (보는 시험만 열림 · 나머지는 «—») */
+const EXL = 'ABCDEFGHIJ';
+function examGridHTML(){
+  const st = SUB.setup || {}; const X = C.examsOf(st); const rs = ENT.rows || {};
+  const cols = X.map(x => C.scoreCols(x.sc, rs, SIDS)); const tot = X.map(x => !!(x.sc.tot && x.sc.tot.on)); const wt = X.map(x => C.scoreCols(x.sc).every(c => Number(c.w) > 0));
+  const anyAvg = X.some(x => x.sc.avgOn !== false);
+  const none = SIDS.filter(sid => !X.some(x => C.takes(st, row(sid), x.id)));
+  const head1 = X.map((x, i) => `<th class="c exh exk${i % 4}" colspan="${Math.max(1, cols[i].length + (tot[i] ? 1 : 0))}" title="${esc(C.examName(x, i))}"><b>${EXL[i] || i + 1}</b> ${esc(C.examName(x, i))} <small>${C.exSids(st, rs, SIDS, x.id).length}명</small></th>`).join('');
+  const head2 = X.map((x, i) => (cols[i].map(c => `<th class="c exs exk${i % 4}">${esc(c.t)}${Number(c.w) > 0 ? ` <small>(${esc(c.w)}%)</small>` : ''}</th>`).join('') + (tot[i] ? `<th class="c exs exk${i % 4}">${esc(x.sc.tot.t || '총 점수')}</th>` : '')) || `<th class="c exs exk${i % 4}"><small>항목 없음</small></th>`).join('');
+  const body = SIDS.map(sid => { const r = row(sid); const v = r.s || {};
+    const chips = X.map((x, i) => { const on = C.takes(st, r, x.id); return `<button type="button" class="exc exk${i % 4}${on ? ' on' : ''}" data-ext="${esc(sid)}" data-ex="${esc(x.id)}" aria-pressed="${on}" title="${esc(C.examName(x, i))} — ${on ? '보는 시험 (누르면 뺌 · 점수는 보관)' : '안 보는 시험 (누르면 넣음)'}"${ro()}>${EXL[i] || i + 1}</button>`; }).join('');
+    const cells = X.map((x, i) => { const n = Math.max(1, cols[i].length + (tot[i] ? 1 : 0));
+      if(!C.takes(st, r, x.id)) return `<td class="c ex-na" colspan="${n}">—</td>`;
+      if(!cols[i].length && !tot[i]) return '<td class="c ex-na"></td>';
+      return cols[i].map(c => `<td class="c"><input class="nh-in num" inputmode="decimal" data-sc="${esc(sid)}" data-col="${esc(c.id)}" value="${esc(v[c.id] ?? '')}" aria-label="${esc(A.stuName(sid))} ${esc(C.examName(x, i))} ${esc(c.t)}"${ro()}></td>`).join('')
+        + (tot[i] ? `<td class="c">${wt[i] ? `<b data-xtot="${esc(x.id)}" data-sid="${esc(sid)}">${esc(C.exTotal(x, v)) || '—'}</b>` : `<input class="nh-in num" data-sc="${esc(sid)}" data-col="${esc(C.exTotKey(x))}" value="${esc(v[C.exTotKey(x)] ?? '')}"${ro()}>`}</td>` : ''); }).join('');
+    return `<tr${X.some(x => C.takes(st, r, x.id)) ? '' : ' class="ex-none"'}><td class="fc"><b>${esc(A.stuName(sid))}</b></td><td class="c exw">${chips}</td>${cells}</tr>`; }).join('');
+  const avgRow = anyAvg ? `<tr class="grp"><td class="fc" colspan="2">본 학생 평균 <small style="font-weight:400;color:var(--ink-3)">그 시험을 본 학생끼리 · 자동</small></td>${X.map((x, i) => { const on = x.sc.avgOn !== false;
+    return (cols[i].map(c => `<td class="c"${on ? ` data-xavg="${esc(x.id)}" data-col="${esc(c.id)}"` : ''}>${on ? esc(C.exAvg(st, x, rs, SIDS, c.id, x.main ? JP : null)) : ''}</td>`).join('') + (tot[i] ? `<td class="c"${on ? ` data-xavg="${esc(x.id)}" data-col="__tot"` : ''}>${on ? esc(C.exAvg(st, x, rs, SIDS, '__tot', x.main ? JP : null)) : ''}</td>` : '')) || '<td></td>'; }).join('')}</tr>` : '';
+  return `<div class="st-card"><div class="frow" style="align-items:center;margin-bottom:8px"><b style="font-size:14px">시험 성적 · 시험 종류 ${X.length}개</b><span class="nh-desc" style="margin:0">학생마다 <b>보는 시험</b>을 골라요 — 이름 옆 <b>A · B…</b> 단추를 누르거나 «학생별로 볼 시험 정하기». 안 보는 시험 칸은 «—»로 잠겨요.</span><span class="nh-sp"></span>${CAN.edit ? '<button class="nh-btn sm" data-ej="exmap">👥 학생별로 볼 시험 정하기</button>' : ''}</div>
+    ${none.length ? `<div class="nh-warn">볼 시험을 정하지 않은 학생 ${none.length}명 — ${none.slice(0, 8).map(sid => esc(A.stuName(sid))).join(' · ')}${none.length > 8 ? ' …' : ''}</div>` : ''}
+    <div class="nh-tw"><table class="nh-t ex-t" data-grid="s"><thead><tr><th class="fc" rowspan="2">학생</th><th class="c" rowspan="2">보는 시험</th>${head1}</tr><tr>${head2}</tr></thead><tbody>${body}${avgRow}</tbody></table></div></div>`;
+}
+function exPaint(sid){
+  const st = SUB.setup || {}; const X = C.examsOf(st);
+  EL.querySelectorAll('[data-xtot]').forEach(b => { if(b.dataset.sid !== sid) return; const x = X.find(y => y.id === b.dataset.xtot); if(x) b.textContent = C.exTotal(x, row(sid).s) || '—'; });
+  EL.querySelectorAll('[data-xavg]').forEach(c => { const x = X.find(y => y.id === c.dataset.xavg); if(x) c.textContent = C.exAvg(st, x, ENT.rows, SIDS, c.dataset.col, x.main ? JP : null); });
+}
+/* 👥 학생 × 시험 체크 표 — 한꺼번에 정하기 (체크를 풀어도 점수는 지우지 않음) */
+function exMapDialog(){
+  const st = SUB.setup || {}; const X = C.examsOf(st); if(X.length < 2 || !CAN.edit) return; const cid = SUB.id;
+  const has = (sid, x) => C.scoreCols(x.sc).some(c => String((row(sid).s || {})[c.id] ?? '').trim() !== '');
+  const m = A.modal('👥 학생별로 볼 시험 정하기', `<div class="nh-desc">학생마다 볼 시험에 체크해요. <b>한 학생이 여러 시험을 함께 볼 수 있어요.</b> 체크를 풀어도 넣어 둔 점수는 지워지지 않고 보관돼요 — 다시 체크하면 돌아와요.</div>
+    <div class="nh-tw" style="max-height:56vh;margin-top:8px"><table class="nh-t ex-t"><thead><tr><th class="fc">학생</th>${X.map((x, i) => `<th class="c exh exk${i % 4}"><b>${EXL[i] || i + 1}</b> ${esc(C.examName(x, i))}<br><button type="button" class="nh-btn xs ghost" data-xall="${i}">모두</button><button type="button" class="nh-btn xs ghost" data-xno="${i}">모두 풀기</button></th>`).join('')}</tr></thead>
+    <tbody>${SIDS.map(sid => `<tr data-xr="${esc(sid)}"><td class="fc"><b>${esc(A.stuName(sid))}</b></td>${X.map((x, i) => `<td class="c"><label class="ck" style="justify-content:center"><input type="checkbox" data-xc="${i}"${C.takes(st, row(sid), x.id) ? ' checked' : ''} aria-label="${esc(A.stuName(sid))} ${esc(C.examName(x, i))}">${has(sid, x) ? '<small title="점수가 들어 있어요">●</small>' : ''}</label></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="nh-desc" style="margin-top:6px">● = 그 시험 점수가 들어 있는 학생</div>`,
+    '<span class="nh-desc" style="margin:0" data-xn></span><span class="nh-sp"></span><button class="nh-btn" data-c>취소</button><button class="nh-btn p" data-ok>저장</button>', 'wide');
+  const read = tr => X.filter((x, i) => tr.querySelector(`[data-xc="${i}"]`).checked).map(x => x.id);
+  const cur = sid => X.filter(x => C.takes(st, row(sid), x.id)).map(x => x.id);
+  const at0 = {}; SIDS.forEach(sid => { at0[sid] = cur(sid).join('|'); });      // 창을 열 때 모습 — 내가 바꾼 학생만 저장 (그새 다른 분이 바꾼 학생은 건드리지 않음)
+  const changed = () => Array.from(m.box.querySelectorAll('[data-xr]')).filter(tr => read(tr).join('|') !== at0[tr.dataset.xr]);
+  const paint = () => { const n = changed().length; m.box.querySelector('[data-xn]').textContent = n ? `바꾼 학생 ${n}명 — 저장을 누르세요` : ''; };
+  m.box.addEventListener('change', paint);
+  m.box.addEventListener('click', e => { const b = e.target.closest('[data-xall],[data-xno]'); if(!b) return; const i = b.dataset.xall != null ? b.dataset.xall : b.dataset.xno; m.box.querySelectorAll(`[data-xc="${i}"]`).forEach(c => { c.checked = b.dataset.xall != null; }); paint(); });
+  const leave = async () => { if(changed().length && !(await A.confirm('저장하지 않은 것이 있어요', '바꾼 것을 버리고 닫을까요?', '버리고 닫기', true))) return; m.close(); };
+  m.guard = leave; m.box.querySelector('[data-c]').onclick = leave;
+  m.box.querySelector('[data-ok]').onclick = () => { const ch = changed(); if(!ch.length) return m.close();
+    if(!SUB || SUB.id !== cid) return A.toast('이 창을 연 칸이 지금 열려 있지 않아 저장하지 않았어요.', 'err');
+    if(!CAN.edit) return A.toast('지금은 이 칸을 고칠 수 없어요 (작성 완료 · 검토 중).', 'err');
+    tmSnap('bulk', cloneV(ENT.rows || {}));
+    const live = new Set(C.examsOf(SUB.setup || {}).map(x => x.id)); if(live.size < 2){ m.close(); return A.toast('그새 시험 종류가 하나로 줄어 저장하지 않았어요.', 'err'); }
+    ch.forEach(tr => { const v = read(tr).filter(id => live.has(id)); put(`rows.${tr.dataset.xr}.ex`, v.length === 1 && v[0] === C.EX_MAIN ? null : v); });
+    m.close(); A.toast(`볼 시험 ${ch.length}명 저장 ✓`); drawBody(); stepsUI(); };
+}
 function scoreGridHTML(){
+  if(C.examMany(SUB.setup)) return examGridHTML();      // v264
   const sc = (SUB.setup || {}).score;
   if(!sc || !C.scoreCols(sc, ENT.rows, SIDS).length) return '';
   const tot = sc.tot && sc.tot.on, weighted = C.scoreCols(sc).every(c => Number(c.w) > 0);
@@ -1171,7 +1232,13 @@ function oneHTML(){
       return gh + `<div class="it-row${it.ix ? ' ix-ren' : ''}"><div class="tx">${it.ix ? `<span class="ch ix">${it.ix === 'add' ? '더함' : '바꿈'}</span> ` : ''}${esc(it.t)}</div><div class="lvs">${C.LEVELS.map(l => `<button class="${v === l.v ? 'on v' + l.v : ''}" data-lv1="${esc(sid)}" data-it="${esc(it.id)}" data-v="${l.v}"${ro()}>${esc(l.ko)}</button>`).join('')}</div></div>`;
     }).join('');
   }
-  if(SUB.kind === 'subj' && (t === 'S' || t === 'M') && st.score){
+  if(SUB.kind === 'subj' && (t === 'S' || t === 'M') && st.score && C.examMany(st)){      // v264 시험 종류가 여럿 — 이 학생이 보는 시험만
+    const X = C.examsOf(st); const v = r.s || {};
+    h += `<div class="nh-sec" style="margin:12px 0 4px">보는 시험</div><div class="frow" style="align-items:center">${X.map((x, i) => { const on = C.takes(st, r, x.id); return `<button type="button" class="exc big exk${i % 4}${on ? ' on' : ''}" data-ext="${esc(sid)}" data-ex="${esc(x.id)}" aria-pressed="${on}"${ro()}>${EXL[i] || i + 1} · ${esc(C.examName(x, i))}</button>`; }).join('')}${X.some(x => C.takes(st, r, x.id)) ? '' : '<span class="ch warn">볼 시험을 정하지 않았어요</span>'}</div>`;
+    X.forEach((x, i) => { if(!C.takes(st, r, x.id)) return; const sc = x.sc;
+      h += `<div class="nh-sec" style="margin:12px 0 4px">${EXL[i] || i + 1} · ${esc(C.examName(x, i))}</div><div class="frow">${C.scoreCols(sc, ENT.rows, SIDS).map(c => `<div class="fl" style="max-width:150px"><label>${esc(c.t)}${Number(c.w) > 0 ? ` (${esc(c.w)}%)` : ''}</label><input class="nh-in" inputmode="decimal" data-sc="${esc(sid)}" data-col="${esc(c.id)}" value="${esc(v[c.id] ?? '')}"${ro()}></div>`).join('')}
+        ${sc.tot && sc.tot.on ? `<div class="fl" style="max-width:150px"><label>${esc(sc.tot.t || '총 점수')}</label>${C.scoreCols(sc).every(c => Number(c.w) > 0) ? `<b style="font-size:16px;padding:6px 0" data-xtot="${esc(x.id)}" data-sid="${esc(sid)}">${esc(C.exTotal(x, v)) || '—'}</b>` : `<input class="nh-in" data-sc="${esc(sid)}" data-col="${esc(C.exTotKey(x))}" value="${esc(v[C.exTotKey(x)] ?? '')}"${ro()}>`}</div>` : ''}</div>`; });
+  } else if(SUB.kind === 'subj' && (t === 'S' || t === 'M') && st.score){
     const sc = st.score; const v = r.s || {};
     h += `<div class="nh-sec" style="margin:12px 0 4px">${esc(sc.title || '성적')}</div><div class="frow">${C.scoreCols(sc, ENT.rows, SIDS).map(c => `<div class="fl" style="max-width:150px"><label>${esc(c.t)}${Number(c.w) > 0 ? ` (${esc(c.w)}%)` : ''}</label><input class="nh-in" inputmode="decimal" data-sc="${esc(sid)}" data-col="${esc(c.id)}" value="${esc(v[c.id] ?? '')}"${ro()}></div>`).join('')}
       ${sc.tot && sc.tot.on ? `<div class="fl" style="max-width:150px"><label>${esc(sc.tot.t || '총 점수')}</label>${C.scoreCols(sc).every(c => Number(c.w) > 0) ? `<b style="font-size:16px;padding:6px 0" data-tot="${esc(sid)}">${esc(C.scoreTotal(sc, v)) || '—'}</b>` : `<input class="nh-in" data-sc="${esc(sid)}" data-col="__tot" value="${esc(v.__tot ?? '')}"${ro()}>`}</div>` : ''}</div>`;
@@ -1502,7 +1569,7 @@ function setupHTML(){
     let L = shareStripHTML();
     L += formsHTML(dis);
     if(t === 'E' || t === 'M') L += layoutHTML(st, dis) + itemsEditorHTML(st, dis);
-    if(t === 'S' || t === 'M') L += scoreEditorHTML(st, dis);
+    if(t === 'S' || t === 'M') L += scoreEditorHTML(st, dis) + examsEditorHTML(st, dis);
     if(t === 'A') L += `<div class="st-card"><b style="font-size:14px">활동 서술 모양</b><div class="frow" style="margin-top:8px"><div class="fl"><label>상단 제목 (선택)</label><input class="nh-in" data-sa="t1" value="${esc((st.a || {}).t1 || '')}"${dis}></div><div class="fl"><label>상단 제목 2 (선택)</label><input class="nh-in" data-sa="t2" value="${esc((st.a || {}).t2 || '')}"${dis}></div></div>
       <label class="ck"><input type="checkbox" data-sa="noTitle"${(st.a || {}).noTitle ? ' checked' : ''}${dis}>항목 제목 없이 글만 (예전 «서술항목 타이틀 사용 안 함»)</label></div>`;
     if(t === 'R') L += `<div class="st-card"><b style="font-size:14px">암송 · 읽기 모양</b><div class="frow" style="margin-top:8px"><div class="fl"><label>전체 제목</label><input class="nh-in" data-sr="title" value="${esc((st.r || {}).title || '')}"${dis}></div><div class="fl"><label>항목 제목</label><input class="nh-in" data-sr="it" value="${esc((st.r || {}).it || '')}"${dis}></div>
@@ -1730,6 +1797,26 @@ function pvFit(){
   fit.style.width = Math.floor(794 * k) + 'px'; fit.style.height = Math.ceil(sc.offsetHeight * k) + 'px';
 }
 let AVG_OPEN = false;
+/* 📝 v264 시험 종류 더하기 — 한 과목에서 학생마다 보는 시험이 다를 때 (첫 시험은 위 «시험 성적» 그대로) */
+function examsEditorHTML(st, dis){
+  if(!st.score) return '';
+  const L = Array.isArray(st.exams) ? st.exams : [];
+  if(!L.length && !CAN.setup) return '';
+  return `<div class="st-card"><div class="frow" style="align-items:center"><b style="font-size:14px">시험 종류 더하기</b><span class="nh-desc" style="margin:0">같은 과목에서 <b>학생마다 보는 시험이 다를 때</b> 써요 (개별 학습). 위 «시험 성적»이 첫 시험(A)이고, 여기에 B · C…를 더해요.</span><span class="nh-sp"></span>${CAN.setup ? '<button class="nh-btn xs g" data-ej="exadd">＋ 시험 종류</button>' : ''}</div>
+    ${L.length ? '' : '<div class="nh-desc" style="margin-top:6px">더한 시험 종류가 없어요 — 모든 학생이 위의 시험 하나를 봐요 (지금까지와 같아요).</div>'}
+    ${L.map((x, i) => `<div class="ex-ed exk${(i + 1) % 4}"><div class="frow" style="align-items:center"><b class="exl">${EXL[i + 1] || i + 2}</b>
+        <div class="fl" style="max-width:220px"><label>시험 이름 (표 왼쪽 제목)</label><input class="nh-in" data-xf="${i}" data-f="title" value="${esc(x.title || '')}" placeholder="예: 심화 과정"${dis}></div>
+        <div class="fl" style="max-width:160px"><label>소제목</label><input class="nh-in" data-xf="${i}" data-f="sub" value="${esc(x.sub || '')}" placeholder="예: 시험"${dis}></div>
+        <span class="nh-sp"></span>${CAN.setup ? `<button class="nh-btn xs g" data-xcadd="${i}">＋ 시험 항목</button><button class="nh-btn xs r" data-xdel="${i}">시험 종류 지우기</button>` : ''}</div>
+      ${(x.cols || []).map((c, j) => `<div class="frow" style="align-items:center;margin-top:6px;flex-wrap:nowrap"><b style="color:var(--ink-3);width:22px;text-align:right">${j + 1}</b>
+        <input class="nh-in" style="flex:1;min-width:0" placeholder="항목 이름 (예: 단원 평가)" data-xcf="${i}:${j}" data-f="t" value="${esc(c.t || '')}"${dis}>
+        <input class="nh-in" style="width:80px;flex:none" type="number" placeholder="비율%" data-xcf="${i}:${j}" data-f="w" value="${esc(c.w ?? '')}"${dis}>
+        ${CAN.setup ? `<button class="nh-btn xs r" data-xcdel="${i}:${j}">✕</button>` : ''}</div>`).join('')}
+      <div class="frow" style="align-items:center;margin-top:8px"><label class="ck"><input type="checkbox" data-xf="${i}" data-f="tot.on"${x.tot && x.tot.on ? ' checked' : ''}${dis}>총 점수 칸</label><input class="nh-in" style="max-width:150px" data-xf="${i}" data-f="tot.t" value="${esc((x.tot || {}).t || '총 점수')}"${dis}>
+        <label class="ck"><input type="checkbox" data-xf="${i}" data-f="avgOn"${x.avgOn !== false ? ' checked' : ''}${dis}>평균 줄 보이기 (이 시험을 본 학생끼리)</label>
+        <div class="fl" style="max-width:130px"><input class="nh-in" data-xf="${i}" data-f="r2" value="${esc(x.r2 || '평균')}" aria-label="평균 줄 이름" title="평균 줄 이름"${dis}></div></div></div>`).join('')}
+    ${L.length ? '<div class="nh-desc" style="margin-top:8px">시험 종류를 더해도 <b>학생에게 정해 주기 전에는 누구의 기록지도 바뀌지 않아요.</b> «✏️ 입력» 탭의 성적 표에서 학생마다 볼 시험(A · B…)을 골라 주세요. 평균은 시험 종류마다 켜고 끌 수 있어요.</div>' : ''}</div>`;
+}
 function scoreEditorHTML(st, dis){
   const sc = st.score || { cols: [] };
   const tot = sc.tot || { on: false, t: '총 점수' };
@@ -2081,7 +2168,7 @@ async function marksFill(){
     tmSnap('bulk', cloneV(ENT.rows || {}));
     SIDS.forEach(sid => {
       Object.entries(avg[sid].e).forEach(([it, r]) => { if(ixSkip(sid, it)) return; if(all || !(row(sid).e || {})[it]){ put(`rows.${sid}.e.${it}`, r.lv); n++; } });
-      Object.entries(avg[sid].s).forEach(([col, v]) => { if(all || !String((row(sid).s || {})[col] ?? '').trim()){ put(`rows.${sid}.s.${col}`, v); n++; } });
+      Object.entries(avg[sid].s).forEach(([col, v]) => { if(!C.takes(st, row(sid), C.EX_MAIN)) return; if(all || !String((row(sid).s || {})[col] ?? '').trim()){ put(`rows.${sid}.s.${col}`, v); n++; } });
     });
     await flush(); m.close(); A.toast(`${n}칸을 채웠어요 ✓ — «✏️ 입력»에서 확인하세요`); TAB = 'in'; draw();
   });
@@ -2196,6 +2283,17 @@ async function onClick(e){
   if(d.lv1){ if(!CAN.edit) return; const cur = Number(((row(d.lv1).e) || {})[d.it]) || 0; const v = Number(d.v); put(`rows.${d.lv1}.e.${d.it}`, cur === v ? null : v); drawBody(); return; }
   if(d.rowall){ levelPop(t, v => { tmSnap('bulk', cloneV(ENT.rows || {})); VIA = 'bulk'; setTimeout(() => { VIA = ''; }, 0); SIDS.forEach(sid => { if(C.itemsFor(SUB.setup, row(sid)).some(it => it.id === d.rowall)) setLevel(sid, d.rowall, v); }); }); return; }      // v263 이 항목을 뺀 학생은 건너뜀
   if(d.ix){ ixDialog(d.ix); return; }
+  if(d.ext){ if(!CAN.edit) return;      // v264 보는 시험 넣기 · 빼기 (점수는 지우지 않음)
+    const st = SUB.setup || {}; const X = C.examsOf(st); if(!X.some(x => x.id === d.ex)) return;
+    const cur = X.filter(x => C.takes(st, row(d.ext), x.id)).map(x => x.id); const i = cur.indexOf(d.ex); if(i >= 0) cur.splice(i, 1); else cur.push(d.ex);
+    const v = X.map(x => x.id).filter(id => cur.includes(id));
+    put(`rows.${d.ext}.ex`, v.length === 1 && v[0] === C.EX_MAIN ? null : v); drawBody(); stepsUI(); return; }
+  if(d.xdel != null && t.hasAttribute('data-xdel')){ if(!CAN.setup) return; const L = (SUB.setup.exams || []); const x = L[+d.xdel]; if(!x) return;
+    const used = SIDS.filter(sid => Array.isArray(row(sid).ex) && row(sid).ex.includes(x.id)).length;
+    if(!(await A.confirm('이 시험 종류를 지울까요?', `«${esc(x.title || '시험')}»을 틀에서 뺍니다.${used ? ` 이 시험을 보는 학생이 ${used}명 있어요 — 그 학생들의 기록지에서 이 시험 표가 빠져요 (이 시험만 보던 학생은 첫 시험으로 돌아가요).` : ''} 넣어 둔 점수는 지워지지 않고 남아 있어요 (평가 틀 타임머신으로 되돌릴 수 있어요).`, '지우기', true))) return;
+    SUB.setup = Object.assign({}, SUB.setup, { exams: L.filter((y, i) => i !== +d.xdel) }); saveSetup(true); drawBody(); return; }
+  if(d.xcadd != null && t.hasAttribute('data-xcadd')){ if(!CAN.setup) return; const L = JSON.parse(JSON.stringify(SUB.setup.exams || [])); const x = L[+d.xcadd]; if(!x) return; x.cols = (x.cols || []).concat([{ id: C.rid('c'), t: '', w: '' }]); SUB.setup = Object.assign({}, SUB.setup, { exams: L }); saveSetup(true); drawBody(); return; }
+  if(d.xcdel != null && t.hasAttribute('data-xcdel')){ if(!CAN.setup) return; const [i, j] = d.xcdel.split(':').map(Number); const L = JSON.parse(JSON.stringify(SUB.setup.exams || [])); if(!L[i] || !Array.isArray(L[i].cols)) return; L[i].cols.splice(j, 1); SUB.setup = Object.assign({}, SUB.setup, { exams: L }); saveSetup(true); drawBody(); return; }
   if(d.colall){ levelPop(t, v => { tmSnap('bulk', cloneV(ENT.rows || {})); VIA = 'bulk'; setTimeout(() => { VIA = ''; }, 0); C.itemsFor(SUB.setup, row(d.colall)).forEach(it => setLevel(d.colall, it.id, v)); }); return; }
   if(d.mk){ if(!canMark()) return; levelPop(t, async v => { MARKS.m[d.mk] = MARKS.m[d.mk] || {}; MARKS.m[d.mk][MK_SES] = MARKS.m[d.mk][MK_SES] || {}; if(v) MARKS.m[d.mk][MK_SES][d.it] = v; else delete MARKS.m[d.mk][MK_SES][d.it]; t.className = 'lv' + (v ? ' v' + v : ''); t.textContent = v || '·'; await saveMarkAt(`m.${d.mk}.${MK_SES}.${d.it}`, v || undefined); }); return; }
   if(d.mks){ MK_SES = d.mks; drawBody(); return; }
@@ -2296,6 +2394,11 @@ async function onClick(e){
   if(a === 'unshare'){ if(!STRUCT()) return; if(!(await A.confirm('함께 쓰기 풀기', '이 칸만 함께 쓰기에서 빠져요. 지금 평가 틀은 그대로 남아요.', '풀기'))) return;
     // 묶음의 기준 칸(다른 칸이 «sh_이 칸»으로 가리킴)이어도 이 칸만 빠지게 — «x_» 표시
     try{ await A.saveSub(SUB.id, { share: 'x_' + SUB.id }); SUB = A.subOf(SUB.id) || SUB; A.toast('이 칸만 함께 쓰기에서 뺐어요'); drawBody(); }catch(err){ A.toast('풀지 못했어요 — ' + A.errText(err), 'err'); } return; }
+  if(a === 'exmap'){ exMapDialog(); return; }
+  if(a === 'exadd'){ if(!CAN.setup) return; const L = (SUB.setup.exams || []).slice(); if(L.length >= 7) return A.toast('시험 종류는 8개까지예요', 'err');
+    const m0 = SUB.setup.score || {};
+    L.push({ id: C.rid('q'), title: `시험 ${L.length + 2}`, sub: '', cols: [{ id: C.rid('c'), t: '시험', w: 100 }], tot: { on: false, t: '총 점수' }, r1: m0.r1 || '개인점수', r2: '평균', avgOn: m0.avgOn !== false, avg: {} });
+    SUB.setup = Object.assign({}, SUB.setup, { exams: L }); saveSetup(true); drawBody(); return; }
   if(a === 'coladd'){ const sc = Object.assign({ title: '성적', cols: [], tot: { on: false, t: '총 점수' }, r1: '개인점수', r2: '반 평균', avgOn: true, avg: {} }, SUB.setup.score || {}); sc.cols = (sc.cols || []).concat([{ id: C.rid('c'), t: '', w: '' }]); SUB.setup = Object.assign({}, SUB.setup, { score: sc }); saveSetup(true); drawBody(); return; }
   if(a === 'narradd'){ const N = (SUB.setup.narr || []).concat([{ id: C.rid('n'), t: d.t || '', each: d.each === '1', fixed: '' }]); SUB.setup = Object.assign({}, SUB.setup, { narr: N }); saveSetup(true); drawBody(); return; }
   if(a === 'bookadd'){ const B = (SUB.setup.books || []); if(B.length >= 25) return A.toast('25권까지예요.', 'err'); SUB.setup = Object.assign({}, SUB.setup, { books: B.concat([{ id: C.rid('b'), t: '', p: '' }]) }); saveSetup(true); drawBody(); return; }
@@ -2346,6 +2449,10 @@ function onChange(e){
   // 평가 틀
   if(d.sa){ const a = Object.assign({}, SUB.setup.a || {}); a[d.sa] = x.type === 'checkbox' ? x.checked : x.value; SUB.setup = Object.assign({}, SUB.setup, { a }); saveSetup(); return; }
   if(d.sr){ const r = Object.assign({}, SUB.setup.r || {}); r[d.sr] = d.sr === 'n' ? Number(x.value) : x.value; SUB.setup = Object.assign({}, SUB.setup, { r }); saveSetup(); return; }
+  if(d.xf != null && x.hasAttribute('data-xf')){ if(!CAN.setup) return; const L = JSON.parse(JSON.stringify(SUB.setup.exams || [])); const y = L[+d.xf]; if(!y) return; const val = x.type === 'checkbox' ? x.checked : x.value;
+    if(d.f.startsWith('tot.')){ y.tot = y.tot || {}; y.tot[d.f.slice(4)] = val; } else y[d.f] = val; SUB.setup = Object.assign({}, SUB.setup, { exams: L }); saveSetup(); if(x.type === 'checkbox') drawBody(); return; }
+  if(d.xcf != null && x.hasAttribute('data-xcf')){ if(!CAN.setup) return; const [i, j] = d.xcf.split(':').map(Number); const L = JSON.parse(JSON.stringify(SUB.setup.exams || [])); if(!L[i] || !Array.isArray(L[i].cols) || !L[i].cols[j]) return;
+    L[i].cols[j][d.f] = d.f === 'w' ? (x.value === '' ? '' : Number(x.value)) : x.value; SUB.setup = Object.assign({}, SUB.setup, { exams: L }); saveSetup(); return; }
   if(d.ss){ const sc = JSON.parse(JSON.stringify(SUB.setup.score || {})); if(d.ss.startsWith('tot.')){ sc.tot = sc.tot || {}; sc.tot[d.ss.slice(4)] = x.type === 'checkbox' ? x.checked : x.value; } else sc[d.ss] = x.type === 'checkbox' ? x.checked : x.value; SUB.setup = Object.assign({}, SUB.setup, { score: sc }); saveSetup(); return; }
   if(d.hrl != null && x.hasAttribute('data-hrl')){ SUB.setup = Object.assign({}, SUB.setup, { label: x.value }); saveSetup(); return; }
   if(d.pep){ const pick = new Set(SUB.setup.pick || []); if(x.checked) pick.add(d.pep); else pick.delete(d.pep); SUB.setup = Object.assign({}, SUB.setup, { pick: Array.from(pick) }); saveSetup(); return; }
@@ -2363,6 +2470,7 @@ function onInput(e){
   if(d.nr){ put(`rows.${d.nr}.n.${d.ni}`, x.value); const c = EL.querySelector(`[data-cnt="${CSS.escape(d.nr + ':' + d.ni)}"]`); if(c) c.innerHTML = cntHTML(d.nr, d.ni, x.value); return; }
   if(d.sc){ put(`rows.${d.sc}.s.${d.col}`, x.value.trim()); const tt = EL.querySelector(`[data-tot="${CSS.escape(d.sc)}"]`); if(tt) tt.textContent = C.scoreTotal(SUB.setup.score, row(d.sc).s || {}) || '—';
     EL.querySelectorAll('[data-avg]').forEach(c => { c.textContent = C.scoreAvgJ(SUB.setup.score, ENT.rows, SIDS, c.dataset.avg, JP); });   // v198 반 평균 바로 (v230 합반이면 함께)
+    if(C.examMany(SUB.setup)) exPaint(d.sc);      // v264
     return; }
   if(d.pe){ put(`rows.${d.pe}.p.${d.p}.${d.w}`, x.value.trim()); return; }
   if(d.mksc){ MARKS.sc[d.mksc] = MARKS.sc[d.mksc] || {}; MARKS.sc[d.mksc][MK_SES] = MARKS.sc[d.mksc][MK_SES] || {}; MARKS.sc[d.mksc][MK_SES][d.col] = x.value.trim(); clearTimeout(x._t); { const ses = MK_SES, sid = d.mksc, col = d.col; x._t = setTimeout(() => saveMarkAt(`sc.${sid}.${ses}.${col}`, (((MARKS.sc[sid] || {})[ses] || {})[col]) || undefined), 600); } return; }
