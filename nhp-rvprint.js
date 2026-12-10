@@ -47,7 +47,7 @@ async function loadEntries(A, subs, keep){
   const out = {}; subs.forEach(s => { out[s.id] = A.ENT[s.id]; });
   return out;
 }
-const rep = (A, C, sec, sid, subs, entries) => C.buildReport({ term: A.TERM, sec, stu: { id: sid, name: A.stuName(sid), studentNo: (A.STU[sid] || {}).studentNo }, subs, entries, lists: A.LISTS, staffName: A.staffName, actGroupOf: A.actGroupOf, jointFor: A.jointParts });
+const rep = (A, C, sec, sid, subs, entries) => C.buildReport({ term: A.TERM, sec, stu: { id: sid, name: A.stuName(sid), studentNo: (A.STU[sid] || {}).studentNo }, subs, entries, lists: A.LISTS, staffName: A.staffName, actGroupOf: A.actGroupOf, jointFor: A.jointParts, showIx: true });
 const today = () => { const d = new Date(); return `${d.getMonth() + 1}/${d.getDate()}`; };
 const tNames = (A, s) => (s.teacherUids || []).map(u => A.staffName(u)).filter(Boolean).join(', ');
 

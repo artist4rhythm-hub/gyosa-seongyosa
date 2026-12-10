@@ -369,7 +369,7 @@ function tmFrame(id, before, after, why, type, rows){
 /* 학생 한 명의 입력을 «저장되는 칸» 단위로 펼침 (출결 a · 봉사 목록 list 는 통째로 한 칸) */
 function tmLeaves(o, pre, out){
   Object.keys(o || {}).forEach(k => { const v = o[k]; const p = pre ? pre + '.' + k : k;
-    if(v && typeof v === 'object' && !Array.isArray(v) && k !== 'a') tmLeaves(v, p, out); else out[p] = v; });
+    if(v && typeof v === 'object' && !Array.isArray(v) && k !== 'a' && k !== 'ix') tmLeaves(v, p, out); else out[p] = v; });      // v263 이 학생만 평가 항목(ix)도 통째로 한 칸
   return out;
 }
 function tmDiff(was, now){
@@ -1037,7 +1037,7 @@ function missingOf(sid){
     const t = SUB.type || 'E';
     if(t === 'R'){ narrSlots().forEach(x => { if(!String((r.n || {})[x.id] || '').trim()) out.push(x.t); }); return out; }
     if(t === 'E' || t === 'M'){
-      const items = st.items || [];
+      const items = C.itemsFor(st, r);      // v263 이 학생의 항목으로
       const no = items.map((it, i) => C.levelOf((r.e || {})[it.id]) ? 0 : i + 1).filter(Boolean);
       if(no.length) out.push(no.length === items.length ? `5단계 ${items.length}칸 모두` : `5단계 ${no.length}칸 (${no.slice(0, 6).join('·')}${no.length > 6 ? '…' : ''}번)`);
     }
@@ -1104,20 +1104,28 @@ function modeBar(){
     <div class="nh-tabs" style="border:0;padding:0;margin:0"><button data-mode="grid" class="${VIEWMODE === 'grid' ? 'on' : ''}">▦ 표로 한꺼번에</button><button data-mode="one" class="${VIEWMODE === 'one' ? 'on' : ''}">👤 한 명씩</button></div>
     <span class="nh-sp"></span>${canCheck() ? '<button class="nh-btn sm" data-ej="check" title="덜 채운 학생 · 빈 곳 · 다른 학생 이름이 들어간 글">🔎 빈 곳 · 이름 점검</button>' : ''}${CAN.edit && SUB.kind === 'subj' && (SUB.type === 'E' || SUB.type === 'M') ? `<button class="nh-btn sm" data-ej="paste">📋 엑셀에서 붙여넣기</button>` : ''}</div>`;
 }
+/* v263 한꺼번에 넣기(평균 채우기 · 엑셀 붙여넣기 · 서랍)는 이 학생이 뺐거나 문구를 바꾼 항목을 건너뛴다 — 공통 문구로 매긴 값이 다른 문구 아래로 들어가지 않게 */
+const ixSkip = (sid, itId, r) => { const x = C.ixOf(r || row(sid)); return !!(x && (x.off.includes(itId) || x.ren[itId])); };
 const lvBtn = (sid, it, v) => `<button class="lv${v ? ' v' + v : ''}" data-lv="${esc(sid)}" data-it="${esc(it)}" title="${esc(v ? C.levelOf(v).ko : '비어 있음')}"${ro()}>${v || '·'}</button>`;
 function shortName(sid){ const n = A.stuName(sid); return n.length > 4 ? n.slice(0, 4) : n; }
 function evalGridHTML(){
   const items = (SUB.setup || {}).items || [];
   if(!items.length) return '';
+  const IX = {}; SIDS.forEach(sid => { if(C.hasIx(SUB.setup, row(sid))) IX[sid] = C.ixOf(row(sid)); });      // v263 이 학생만 평가 항목
+  const nIx = Object.keys(IX).length;
   let lastG = null;
   const rows = items.map(it => {
     const g = String(it.g || '').trim();
     const gh = g && g !== lastG ? `<tr class="grp"><td class="fc" colspan="${SIDS.length + 1}">${esc(g)}</td></tr>` : '';
     lastG = g || null;
-    return gh + `<tr><td class="fc" style="min-width:230px;max-width:340px;font-size:12px;line-height:1.45">${esc(it.t)}${CAN.edit ? ` <button class="nh-btn xs ghost" data-rowall="${esc(it.id)}" title="이 항목 모든 학생 같은 값">⋯</button>` : ''}</td>${SIDS.map(sid => `<td class="c">${lvBtn(sid, it.id, Number((row(sid).e || {})[it.id]) || 0)}</td>`).join('')}</tr>`;
-  }).join('');
+    return gh + `<tr><td class="fc" style="min-width:230px;max-width:340px;font-size:12px;line-height:1.45">${esc(it.t)}${CAN.edit ? ` <button class="nh-btn xs ghost" data-rowall="${esc(it.id)}" title="이 항목 모든 학생 같은 값">⋯</button>` : ''}</td>${SIDS.map(sid => { const x = IX[sid];
+      if(x && x.off.includes(it.id)) return `<td class="c ix-off" title="${esc(A.stuName(sid))} — 이 항목은 보지 않아요 (이 학생만 평가 항목)">—</td>`;
+      const rn = x && x.ren[it.id];
+      return `<td class="c${rn ? ' ix-ren' : ''}"${rn ? ` title="${esc(A.stuName(sid))} — 이 학생만: ${esc(rn)}"` : ''}>${lvBtn(sid, it.id, Number((row(sid).e || {})[it.id]) || 0)}</td>`; }).join('')}</tr>`;
+  }).join('') + SIDS.map(sid => (IX[sid] ? IX[sid].add : []).filter(a => !items.some(it => it.id === a.id)).map(a => `<tr class="ix-add"><td class="fc" style="min-width:230px;max-width:340px;font-size:12px;line-height:1.45"><span class="ch ix">${esc(shortName(sid))}만</span> ${esc(a.t)}${a.g ? ` <small style="color:var(--ink-3)">(${esc(a.g)})</small>` : ''}</td>${SIDS.map(s2 => s2 === sid ? `<td class="c ix-ren">${lvBtn(sid, a.id, Number((row(sid).e || {})[a.id]) || 0)}</td>` : '<td class="c ix-off"></td>').join('')}</tr>`).join('')).join('');
   return `<div class="st-card"><div class="frow" style="align-items:center;margin-bottom:8px"><b style="font-size:14px">5단계 평가</b><span class="nh-desc" style="margin:0">칸을 누르고 숫자 <b>5 · 4 · 3 · 2 · 1</b>을 치면 넣고 아래로 가요 (← → ↑ ↓ 이동 · 지우기 Delete). 5 = 매우 잘함 … 1 = 노력 요함</span></div>
-    <div class="nh-tw" style="max-height:70vh"><table class="nh-t" data-grid="e"><thead><tr><th class="fc">평가 항목</th>${SIDS.map(sid => `<th class="c sv" title="${esc(A.stuLabel(sid))}">${esc(shortName(sid))}${C.rowFilled(SUB, row(sid)) ? ' ✓' : ''}${CAN.edit ? `<br><button class="nh-btn xs ghost" data-colall="${esc(sid)}" title="이 학생 모든 항목 같은 값">⋯</button>` : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    <div class="nh-desc ix-tip">개별 수업 지도 학생은 이름 아래 <b>⚙</b>로 <b>그 학생만 평가 항목</b>을 바꿀 수 있어요 (5단계는 모두 같아요).${nIx ? ` <span class="ch ix">개별 평가 ${nIx}명</span> — 보라색 칸이 그 학생만 다른 항목이에요.` : ''}</div>
+    <div class="nh-tw" style="max-height:70vh"><table class="nh-t" data-grid="e"><thead><tr><th class="fc">평가 항목</th>${SIDS.map(sid => `<th class="c sv${IX[sid] ? ' ix-on' : ''}" title="${esc(A.stuLabel(sid))}${IX[sid] ? ' — 이 학생만 평가 항목' : ''}">${esc(shortName(sid))}${C.rowFilled(SUB, row(sid)) ? ' ✓' : ''}${CAN.edit ? `<br><button class="nh-btn xs ghost" data-colall="${esc(sid)}" title="이 학생 모든 항목 같은 값">⋯</button>` : ''}${CAN.edit || IX[sid] ? `<button class="nh-btn xs ghost ix-b${IX[sid] ? ' on' : ''}" data-ix="${esc(sid)}" title="${esc(A.stuName(sid))} — 이 학생만 평가 항목${IX[sid] ? ' (바꿔 둠)' : ''}" aria-label="${esc(A.stuName(sid))} 이 학생만 평가 항목">⚙</button>` : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
 function scoreGridHTML(){
   const sc = (SUB.setup || {}).score;
@@ -1155,11 +1163,12 @@ function oneHTML(){
   let h = `<div class="st-card"><div class="st-nav"><button class="nh-btn sm" data-one="-1" ${CUR ? '' : 'disabled'}>◀</button><b>${esc(A.stuName(sid))}</b><span class="nh-desc" style="margin:0">${CUR + 1} / ${SIDS.length}</span>${C.rowFilled(SUB, r) ? '<span class="ch ok">✓ 다 채움</span>' : ''}<span class="nh-sp"></span><button class="nh-btn sm" data-one="1" ${CUR < SIDS.length - 1 ? '' : 'disabled'}>다음 ▶</button></div>
     <div class="stu-chips" style="margin-bottom:10px">${SIDS.map((x, i) => `<button class="${i === CUR ? 'on' : ''}${C.rowFilled(SUB, row(x)) ? ' dn' : ''}" data-pick="${i}">${esc(A.stuName(x))}</button>`).join('')}</div>`;
   if(SUB.kind === 'subj' && (t === 'E' || t === 'M')){
-    let lastG = null;
-    h += (st.items || []).map(it => {
+    let lastG = null; const ixOn = C.hasIx(st, r);
+    if((st.items || []).length && (CAN.edit || ixOn)) h += `<div class="frow" style="align-items:center;margin:0 0 6px"><button class="nh-btn sm ix-b${ixOn ? ' on' : ''}" data-ix="${esc(sid)}">⚙ 이 학생만 평가 항목</button>${ixOn ? '<span class="ch ix">개별 평가</span>' : '<span class="nh-desc" style="margin:0">개별 수업 지도 학생은 항목을 다르게 할 수 있어요 (5단계는 같아요)</span>'}</div>`;
+    h += C.itemsFor(st, r).map(it => {
       const g = String(it.g || '').trim(); const gh = g && g !== lastG ? `<div class="nh-sec" style="margin:10px 0 2px">${esc(g)}</div>` : ''; lastG = g || null;
       const v = Number((r.e || {})[it.id]) || 0;
-      return gh + `<div class="it-row"><div class="tx">${esc(it.t)}</div><div class="lvs">${C.LEVELS.map(l => `<button class="${v === l.v ? 'on v' + l.v : ''}" data-lv1="${esc(sid)}" data-it="${esc(it.id)}" data-v="${l.v}"${ro()}>${esc(l.ko)}</button>`).join('')}</div></div>`;
+      return gh + `<div class="it-row${it.ix ? ' ix-ren' : ''}"><div class="tx">${it.ix ? `<span class="ch ix">${it.ix === 'add' ? '더함' : '바꿈'}</span> ` : ''}${esc(it.t)}</div><div class="lvs">${C.LEVELS.map(l => `<button class="${v === l.v ? 'on v' + l.v : ''}" data-lv1="${esc(sid)}" data-it="${esc(it.id)}" data-v="${l.v}"${ro()}>${esc(l.ko)}</button>`).join('')}</div></div>`;
     }).join('');
   }
   if(SUB.kind === 'subj' && (t === 'S' || t === 'M') && st.score){
@@ -1363,6 +1372,55 @@ function actTexts(aid){
   const warn = e => { if(can && changed().length){ e.preventDefault(); e.returnValue = ''; } };      // 적는 중에 새로 고침 · 탭 닫기 → 브라우저가 한 번 물어봄
   window.addEventListener('beforeunload', warn); m.onClose = () => window.removeEventListener('beforeunload', warn);
   setTimeout(() => { const t = m.box.querySelector('[data-atx]'); if(t && can) t.focus(); }, 30);
+}
+/* 🧑‍🏫 v263 «이 학생만 평가 항목» 창 — 공통 틀은 그대로 두고 이 학생의 항목 문구를 바꾸기 · 빼기 · 더하기 (5단계는 모두 같음)
+   저장은 rows.<학생>.ix 한 칸 — 예전 5단계 값(e)은 지우지 않는다 (뺀 항목의 값도 남아 있어 되살리면 돌아옴) */
+function ixDialog(sid){
+  const st = SUB.setup || {}; const items = st.items || []; if(!items.length) return;
+  const can = CAN.edit; const cid = SUB.id; const x0 = C.ixOf(row(sid)) || { ren: {}, off: [], add: [], mark: false };
+  const groups = Array.from(new Set(items.map(it => String(it.g || '').trim()).filter(Boolean)));
+  const dis = can ? '' : ' disabled';
+  const addRow = a => `<div class="ix-row add" data-ixa="${esc(a.id)}"><span class="ch ix">더함</span><input class="nh-in" data-ixt maxlength="200" value="${esc(a.t || '')}" placeholder="이 학생만 볼 평가 항목" aria-label="이 학생만 더한 항목"${dis}>${groups.length ? `<select class="nh-sel" data-ixg aria-label="범위"${dis}><option value="">범위 없음</option>${groups.map(g => `<option${g === (a.g || '') ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select>` : ''}${can ? '<button class="nh-btn xs" data-ixdel type="button">빼기</button>' : ''}</div>`;
+  let lastG = null;
+  const m = A.modal(`⚙ ${esc(A.stuName(sid))} — 이 학생만 평가 항목`, `<div class="nh-desc">개별 수업 지도처럼 이 학생만 다르게 평가할 때 써요. <b>다른 학생과 공통 틀은 바뀌지 않아요.</b> 5단계(매우 잘함 ~ 노력 요함)는 모든 학생이 같아요.</div>
+    <div class="ix-list">${items.map(it => { const g = String(it.g || '').trim(); const gh = g && g !== lastG ? `<div class="nh-sec" style="margin:8px 0 2px">${esc(g)}</div>` : ''; lastG = g || null; const off = x0.off.includes(it.id);
+      return gh + `<div class="ix-row${off ? ' off' : ''}" data-ixi="${esc(it.id)}"><div class="ix-c"><small>공통</small> ${esc(it.t)}</div>
+        <input class="nh-in" data-ixr maxlength="200" value="${esc(x0.ren[it.id] || '')}" placeholder="이 학생만 다른 문구 (비우면 공통 그대로)" aria-label="이 학생만 다른 문구"${dis}>
+        <label class="ck"><input type="checkbox" data-ixo${off ? ' checked' : ''}${dis}>빼기</label></div>`; }).join('')}</div>
+    <div class="ix-adds">${x0.add.map(addRow).join('')}</div>
+    ${can ? '<button class="nh-btn sm" data-ixnew type="button">＋ 이 학생만 항목 더하기</button>' : ''}
+    <label class="ck" style="display:flex;margin-top:12px"><input type="checkbox" data-ixm${x0.mark ? ' checked' : ''}${dis}>출력(기록지)에 «※ ${esc(C.IX_NOTE)}» 한 줄 넣기 <span class="nh-desc" style="margin:0 0 0 6px">(검토용 출력에는 늘 나와요)</span></label>
+    <div class="nh-desc" style="margin-top:8px">뺀 항목에 넣어 둔 5단계 값은 지워지지 않아요 — «빼기»를 풀면 그대로 돌아와요. 공통 틀의 문구를 나중에 고치면, 여기서 바꾸지 않은 항목은 따라 바뀌어요.</div>`,
+    can ? '<button class="nh-btn" data-ixreset type="button">↺ 공통으로 되돌리기</button><span class="nh-sp"></span><button class="nh-btn" data-c>취소</button><button class="nh-btn p" data-ok>저장</button>' : '<span class="nh-sp"></span><button class="nh-btn" data-c>닫기</button>', 'wide');
+  const read = () => { const ren = {}, off = [], add = [];
+    m.box.querySelectorAll('[data-ixi]').forEach(r => { const id = r.dataset.ixi; const v = r.querySelector('[data-ixr]').value.trim(); const it = items.find(y => y.id === id);
+      if(v && it && v !== String(it.t || '').trim()) ren[id] = v; if(r.querySelector('[data-ixo]').checked) off.push(id); });
+    m.box.querySelectorAll('[data-ixa]').forEach(r => { const t = r.querySelector('[data-ixt]').value.trim(); const g = r.querySelector('[data-ixg]'); if(t) add.push(Object.assign({ id: r.dataset.ixa, t }, g && g.value ? { g: g.value } : {})); });
+    return (Object.keys(ren).length || off.length || add.length) ? Object.assign({ ren, off, add }, m.box.querySelector('[data-ixm]').checked ? { mark: true } : {}) : null; };
+  const key = v => JSON.stringify(v, (k, y) => (y && typeof y === 'object' && !Array.isArray(y)) ? Object.keys(y).sort().reduce((o, q) => (o[q] = y[q], o), {}) : y);
+  const base = key(read());
+  const dirty = () => key(read()) !== base;
+  m.box.addEventListener('change', e => { if(e.target.hasAttribute('data-ixo')) e.target.closest('.ix-row').classList.toggle('off', e.target.checked); });
+  m.box.addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return;
+    if(b.hasAttribute('data-ixnew')){ const box = m.box.querySelector('.ix-adds'); if(box.children.length >= 20) return A.toast('이 학생만 더하는 항목은 20개까지예요', 'err'); box.insertAdjacentHTML('beforeend', addRow({ id: C.rid('x'), t: '', g: '' })); const t = box.lastElementChild.querySelector('[data-ixt]'); if(t) t.focus(); }
+    if(b.hasAttribute('data-ixdel')) b.closest('[data-ixa]').remove();
+    if(b.hasAttribute('data-ixreset')){ m.box.querySelectorAll('[data-ixr]').forEach(i => { i.value = ''; }); m.box.querySelectorAll('[data-ixo]').forEach(c => { c.checked = false; c.closest('.ix-row').classList.remove('off'); }); m.box.querySelector('.ix-adds').innerHTML = ''; m.box.querySelector('[data-ixm]').checked = false; A.toast('공통 틀 그대로 되돌렸어요 — «저장»을 누르면 적용돼요'); } });
+  const leave = async () => { if(can && dirty() && !(await A.confirm('저장하지 않은 것이 있어요', '바꾼 것을 버리고 닫을까요?', '버리고 닫기', true))) return; m.close(); };
+  m.guard = leave; m.box.querySelector('[data-c]').onclick = leave;
+  const ok = m.box.querySelector('[data-ok]');
+  if(ok) ok.onclick = () => {
+    if(!dirty()) return m.close();
+    if(!SUB || SUB.id !== cid) return A.toast('이 창을 연 칸이 지금 열려 있지 않아 저장하지 않았어요 — 그 칸에서 다시 열어 주세요.', 'err');
+    if(!CAN.edit) return A.toast('지금은 이 칸을 고칠 수 없어요 (작성 완료 · 검토 중).', 'err');
+    if(JSON.stringify(C.ixOf(row(sid))) !== JSON.stringify(C.ixOf({ ix: x0 }))) return A.toast('그새 다른 분이 이 학생의 평가 항목을 바꿨어요 — 창을 닫고 다시 열어 확인해 주세요.', 'err');
+    let v = read();
+    const keep = id => !items.some(y => y.id === id);      // 지금 공통 틀에 없는 항목에 걸린 표시 — 그 항목이 되살아날 수 있어 그대로 둠
+    const kr = Object.keys(x0.ren).filter(keep), ko = x0.off.filter(keep);
+    if(v && (kr.length || ko.length)){ kr.forEach(id => { v.ren[id] = x0.ren[id]; }); v.off = v.off.concat(ko); }
+    if(v && v.off.filter(id => !keep(id)).length >= items.length && !v.add.length) return A.toast('공통 항목을 모두 빼려면 이 학생만 볼 항목을 하나 이상 더해 주세요.', 'err');
+    put(`rows.${sid}.ix`, v);
+    m.close(); A.toast(v ? `${A.stuName(sid)} — 이 학생만 평가 항목 저장 ✓` : `${A.stuName(sid)} — 공통 틀로 되돌림 ✓`); drawBody(); stepsUI(); };
+  setTimeout(() => { const t = m.box.querySelector('[data-ixr]'); if(t && can) t.focus(); }, 30);
 }
 /* ── 동아리 · 조이클래스 줄 (v207) — 동아리 확정 명단에서 저절로 · 특별활동 표 아래 줄로 출력 ── */
 let CLUB_AUTO = '', CLUB_KICK = '';
@@ -2022,7 +2080,7 @@ async function marksFill(){
     let n = 0;
     tmSnap('bulk', cloneV(ENT.rows || {}));
     SIDS.forEach(sid => {
-      Object.entries(avg[sid].e).forEach(([it, r]) => { if(all || !(row(sid).e || {})[it]){ put(`rows.${sid}.e.${it}`, r.lv); n++; } });
+      Object.entries(avg[sid].e).forEach(([it, r]) => { if(ixSkip(sid, it)) return; if(all || !(row(sid).e || {})[it]){ put(`rows.${sid}.e.${it}`, r.lv); n++; } });
       Object.entries(avg[sid].s).forEach(([col, v]) => { if(all || !String((row(sid).s || {})[col] ?? '').trim()){ put(`rows.${sid}.s.${col}`, v); n++; } });
     });
     await flush(); m.close(); A.toast(`${n}칸을 채웠어요 ✓ — «✏️ 입력»에서 확인하세요`); TAB = 'in'; draw();
@@ -2136,8 +2194,9 @@ async function onClick(e){
   if(d.pvi){ PV_I = Math.max(0, Math.min(SIDS.length - 1, PV_I + Number(d.pvi))); drawBody(); return; }
   if(d.lv){ if(!CAN.edit) return; levelPop(t, v => setLevel(d.lv, d.it, v)); return; }
   if(d.lv1){ if(!CAN.edit) return; const cur = Number(((row(d.lv1).e) || {})[d.it]) || 0; const v = Number(d.v); put(`rows.${d.lv1}.e.${d.it}`, cur === v ? null : v); drawBody(); return; }
-  if(d.rowall){ levelPop(t, v => { tmSnap('bulk', cloneV(ENT.rows || {})); VIA = 'bulk'; setTimeout(() => { VIA = ''; }, 0); SIDS.forEach(sid => setLevel(sid, d.rowall, v)); }); return; }
-  if(d.colall){ levelPop(t, v => { tmSnap('bulk', cloneV(ENT.rows || {})); VIA = 'bulk'; setTimeout(() => { VIA = ''; }, 0); ((SUB.setup || {}).items || []).forEach(it => setLevel(d.colall, it.id, v)); }); return; }
+  if(d.rowall){ levelPop(t, v => { tmSnap('bulk', cloneV(ENT.rows || {})); VIA = 'bulk'; setTimeout(() => { VIA = ''; }, 0); SIDS.forEach(sid => { if(C.itemsFor(SUB.setup, row(sid)).some(it => it.id === d.rowall)) setLevel(sid, d.rowall, v); }); }); return; }      // v263 이 항목을 뺀 학생은 건너뜀
+  if(d.ix){ ixDialog(d.ix); return; }
+  if(d.colall){ levelPop(t, v => { tmSnap('bulk', cloneV(ENT.rows || {})); VIA = 'bulk'; setTimeout(() => { VIA = ''; }, 0); C.itemsFor(SUB.setup, row(d.colall)).forEach(it => setLevel(d.colall, it.id, v)); }); return; }
   if(d.mk){ if(!canMark()) return; levelPop(t, async v => { MARKS.m[d.mk] = MARKS.m[d.mk] || {}; MARKS.m[d.mk][MK_SES] = MARKS.m[d.mk][MK_SES] || {}; if(v) MARKS.m[d.mk][MK_SES][d.it] = v; else delete MARKS.m[d.mk][MK_SES][d.it]; t.className = 'lv' + (v ? ' v' + v : ''); t.textContent = v || '·'; await saveMarkAt(`m.${d.mk}.${MK_SES}.${d.it}`, v || undefined); }); return; }
   if(d.mks){ MK_SES = d.mks; drawBody(); return; }
   if(d.peall){ const v = await A.prompt('모두 같은 값', '모든 학생에게 넣을 결과', '', { ph: '예: 수료' }); if(v == null) return; SIDS.forEach(sid => put(`rows.${sid}.p.${d.peall}.${d.w}`, v.trim())); drawBody(); return; }
@@ -2322,7 +2381,7 @@ function onKey(e){
   const cells = Array.from(tr.children), ci = cells.indexOf(td);
   const rows = Array.from(tr.closest('tbody').querySelectorAll('tr')).filter(r => r.querySelector('[data-lv]'));
   const ri = rows.indexOf(tr);
-  const move = (dr, dc) => { const r2 = rows[ri + dr]; if(!r2) return; const c2 = r2.children[ci + dc]; const nb = c2 && c2.querySelector('[data-lv]'); if(nb) nb.focus(); };
+  const move = (dr, dc) => { let k = ri + dr; while(rows[k]){ const c2 = rows[k].children[ci + dc]; const nb = c2 && c2.querySelector('[data-lv]'); if(nb){ nb.focus(); return; } if(!dr) return; k += dr; } };      // v263 이 학생이 보지 않는 항목(—)은 건너뜀
   if(/^[1-5]$/.test(e.key)){ e.preventDefault(); setLevel(b.dataset.lv, b.dataset.it, Number(e.key)); move(1, 0); return; }
   if(e.key === 'Delete' || e.key === 'Backspace' || e.key === '0'){ e.preventDefault(); setLevel(b.dataset.lv, b.dataset.it, 0); return; }
   if(e.key === 'ArrowDown'){ e.preventDefault(); move(1, 0); } else if(e.key === 'ArrowUp'){ e.preventDefault(); move(-1, 0); }
@@ -2342,10 +2401,10 @@ async function pasteGrid(){
   m.box.querySelector('[data-c]').onclick = () => m.close();
   m.box.querySelector('[data-ok]').onclick = () => {
     const g = parse(); const s0 = Number(m.box.querySelector('[data-st]').value) || 0;
-    let n = 0, bad = 0;
+    let n = 0, bad = 0, ixn = 0;
     tmSnap('paste', cloneV(ENT.rows || {})); VIA = 'paste'; setTimeout(() => { VIA = ''; }, 0);
-    g.forEach((r, i) => { const it = items[i]; if(!it) return; r.forEach((v, j) => { const sid = SIDS[s0 + j]; if(!sid) return; if(/^[1-5]$/.test(v)){ put(`rows.${sid}.e.${it.id}`, Number(v)); n++; } else if(v) bad++; }); });
-    m.close(); drawBody(); A.toast(`${n}칸을 넣었어요${bad ? ` · 숫자가 아닌 ${bad}칸은 건너뜀` : ''} ✓`);
+    g.forEach((r, i) => { const it = items[i]; if(!it) return; r.forEach((v, j) => { const sid = SIDS[s0 + j]; if(!sid) return; if(/^[1-5]$/.test(v)){ if(ixSkip(sid, it.id)){ ixn++; return; } put(`rows.${sid}.e.${it.id}`, Number(v)); n++; } else if(v) bad++; }); });
+    m.close(); drawBody(); A.toast(`${n}칸을 넣었어요${bad ? ` · 숫자가 아닌 ${bad}칸은 건너뜀` : ''}${ixn ? ` · 개별 평가 학생의 다른 항목 ${ixn}칸은 건너뜀` : ''} ✓`);
   };
 }
 async function pasteItems(){
@@ -2622,7 +2681,7 @@ function dwPlan(x, ent){
   if(!P.why.narr && !np.length) P.why.narr = (SUB.type === 'R' || x.type === 'R') ? '암송 · 읽기 칸의 내용은 아직 가져오지 못해요' : '이름이 같은 서술 칸이 없어요';
   // 5단계 평가
   const E = t => t === 'E' || t === 'M'; const ip = (E(SUB.type || 'E') && E(x.type)) ? pair(ss.items || [], st.items || []).filter(([s, t]) => C.normKey(s.t) === C.normKey(t.t)) : [];
-  common.forEach(sid => ip.forEach(([s, t]) => { const v = Number((rows[sid].e || {})[s.id]) || 0; if(!v) return; const cur = Number((row(sid).e || {})[t.id]) || 0;
+  common.forEach(sid => ip.forEach(([s, t]) => { if(ixSkip(sid, t.id) || ixSkip(sid, s.id, rows[sid])) return; const v = Number((rows[sid].e || {})[s.id]) || 0; if(!v) return; const cur = Number((row(sid).e || {})[t.id]) || 0;
     if(cur === v) return; if(!all && cur){ P.skip.lv++; return; } P.lv.push({ sid, k: `rows.${sid}.e.${t.id}`, v }); }));
   if(!P.why.lv && !ip.length) P.why.lv = '글이 같은 평가 항목이 없어요';
   if(!CAN.edit){ P.narr = []; P.lv = []; }

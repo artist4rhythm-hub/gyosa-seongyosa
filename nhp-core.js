@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=262';
+import * as TH from './nhp-theme.js?v=263';
 export { TH };
 
 export const ORG = 'daniel';
@@ -236,6 +236,9 @@ export function remapPatch(rows, from, to){
     ['e', 'n', 's'].forEach(k => { if(!mr[k] || !Object.keys(mr[k]).length) return;
       const merged = Object.assign({}, r0[k] || {}, mr[k]);
       if(JSON.stringify(merged) !== JSON.stringify(r0[k] || {})) up[`rows.${sid}.${k}`] = merged; });
+    if(r0.ix && mr.ix){      // v263 예전 id 표시는 남기고 새 id 표시를 더함
+      const ix = Object.assign({}, r0.ix, { ren: Object.assign({}, r0.ix.ren || {}, mr.ix.ren || {}), off: Array.from(new Set([...(Array.isArray(r0.ix.off) ? r0.ix.off : []), ...(mr.ix.off || [])])) });
+      if(JSON.stringify(ix) !== JSON.stringify(r0.ix)) up[`rows.${sid}.ix`] = ix; }
   });
   return up;
 }
@@ -302,7 +305,12 @@ export function mapRow(row, from, to){
   const out = JSON.parse(JSON.stringify(row));
   const im = byText(from.items, to.items, x => `${x.g || ''}|${x.s || ''}|${x.t || ''}`);
   const im2 = byText(from.items, to.items, x => x.t || '');
-  if(out.e){ const e = {}; Object.keys(out.e).forEach(k => { const t = im[k] || im2[k]; if(t) e[t] = out.e[k]; }); out.e = e; }
+  const xadd = new Set(((out.ix && Array.isArray(out.ix.add)) ? out.ix.add : []).map(a => a && a.id));      // v263 이 학생만 더한 항목의 값은 그대로 가져감
+  if(out.e){ const e = {}; Object.keys(out.e).forEach(k => { const t = im[k] || im2[k]; if(t) e[t] = out.e[k]; else if(xadd.has(k)) e[k] = out.e[k]; }); out.e = e; }
+  if(out.ix && typeof out.ix === 'object'){      // v263 이 학생만 바꾼 문구 · 뺀 항목도 같은 글의 새 항목으로 이어 줌 (이을 곳이 없으면 그 표시는 내려놓음)
+    const ren = {}; Object.keys(out.ix.ren || {}).forEach(k => { const t = im[k] || im2[k]; if(t) ren[t] = out.ix.ren[k]; });
+    const off = Array.from(new Set((Array.isArray(out.ix.off) ? out.ix.off : []).map(k => im[k] || im2[k]).filter(Boolean)));
+    out.ix = Object.assign({}, out.ix, { ren, off }); }
   const nm = byText(from.narr, to.narr, x => x.t || '');
   if(out.n){ const n = {}; Object.keys(out.n).forEach(k => { if(/^c[123]$/.test(k)) n[k] = out.n[k]; else if(nm[k]) n[nm[k]] = out.n[k]; }); out.n = n; }
   const cm = byText((from.score || {}).cols, (to.score || {}).cols, x => x.t || '');
@@ -431,7 +439,8 @@ export const fmt1 = n => { const v = r1(n); return Number.isInteger(v) ? String(
 export function leafLabel(sub, k, hrItems){
   const st = (sub && sub.setup) || {}; const [h, id, w] = String(k || '').split('.');
   const f = (L, key) => ((L || []).find(x => x.id === id) || {})[key];
-  if(h === 'e') return '5단계 · ' + (f(st.items, 't') || '(지금 틀에 없는 항목)');
+  if(h === 'e') return '5단계 · ' + (f(st.items, 't') || (/^x[a-z0-9]{6,}$/i.test(id || '') ? '이 학생만 더한 항목' : '(지금 틀에 없는 항목)'));
+  if(h === 'ix') return '이 학생만 평가 항목';
   if(h === 'n') return '서술 · ' + (f(st.narr, 't') || f(hrItems, 't') || '글');
   if(h === 's') return '점수 · ' + (id === '__tot' ? '총 점수' : (f((st.score || {}).cols, 't') || '시험'));
   if(h === 'a') return '출결'; if(h === 'list') return '봉사 · 수상 목록'; if(h === 'off') return '이 학생 빼기';
@@ -511,6 +520,28 @@ export function suggestLevel(vals){
   const m = v.reduce((a, b) => a + b, 0) / v.length;
   return { avg: r1(m), lv: Math.min(5, Math.max(1, Math.floor(m + 0.5))), n: v.length };
 }
+/* 🧑‍🏫 v263 학생별 개별 평가 항목 — 5단계(매우 잘함 ~ 노력 요함)는 모두 같고, 이 학생만 «평가 항목»이 다를 수 있다
+   · rows.<학생>.ix = { ren:{공통 항목 id: 이 학생 문구}, off:[뺀 공통 항목 id], add:[{id, t, g}] (이 학생만 더한 항목), mark:true(출력에 알림 줄) }
+   · 공통 틀(setup.items)은 건드리지 않는다 · 5단계 값은 예전 자리 그대로 rows.<학생>.e.<항목 id> (더한 항목도 같은 자리)
+   · ix 가 없는 학생은 예전과 똑같다 (같은 배열을 그대로 돌려줌) */
+export const ixOf = row => { const x = row && row.ix; if(!x || typeof x !== 'object') return null;
+  const ren = {}; Object.keys(x.ren || {}).forEach(k => { const v = String(x.ren[k] == null ? '' : x.ren[k]).trim(); if(v) ren[k] = v; });
+  const off = (Array.isArray(x.off) ? x.off : []).map(String);
+  const add = (Array.isArray(x.add) ? x.add : []).filter(a => a && a.id && String(a.t || '').trim()).map(a => ({ id: String(a.id), t: String(a.t).trim(), g: String(a.g || '').trim() }));
+  return (Object.keys(ren).length || off.length || add.length) ? { ren, off, add, mark: !!x.mark } : null; };
+export function itemsFor(st, row){
+  const items = (st && st.items) || []; const x = ixOf(row); if(!x) return items;
+  const ids = new Set(items.map(it => it.id)); const off = new Set(x.off);
+  const out = items.filter(it => !off.has(it.id)).map(it => x.ren[it.id] ? Object.assign({}, it, { t: x.ren[it.id], ix: 'ren' }) : it);
+  x.add.forEach(a => { if(ids.has(a.id)) return; const it = { id: a.id, g: a.g, t: a.t, ix: 'add' };
+    let at = -1; if(a.g) out.forEach((y, i) => { if(String(y.g || '').trim() === a.g) at = i; });      // 같은 범위의 마지막 항목 뒤에 — 없으면 맨 끝
+    if(at >= 0) out.splice(at + 1, 0, it); else out.push(it); });
+  return out.length ? out : items;      // 뺀 것만 남아 항목이 하나도 없으면 공통 그대로 (평가 표가 통째로 사라지지 않게)
+}
+export const hasIx = (st, row) => { const x = ixOf(row); if(!x) return false; const ids = new Set(((st && st.items) || []).map(it => it.id));
+  if(!x.add.length && ids.size && Array.from(ids).every(id => x.off.includes(id))) return false;      // 모두 빼기만 한 자료 — 공통 그대로 보임
+  return x.add.length > 0 || x.off.some(id => ids.has(id)) || Object.keys(x.ren).some(id => ids.has(id)); };
+export const IX_NOTE = '개별 지도에 맞춘 평가 항목입니다.';
 /* 학생 한 명이 이 칸을 다 채웠는가 (화면 진행 막대 · «작성완료» 전 확인) */
 export function rowFilled(sub, row){
   row = row || {};
@@ -520,7 +551,7 @@ export function rowFilled(sub, row){
   const nOk = narrNeed.every(n => String((row.n || {})[n.id] || '').trim());
   if(sub.kind === 'subj'){
     const t = sub.type || 'E';
-    const eOk = !(t === 'E' || t === 'M') || (st.items || []).every(it => levelOf((row.e || {})[it.id]));
+    const eOk = !(t === 'E' || t === 'M') || itemsFor(st, row).every(it => levelOf((row.e || {})[it.id]));
     const sOk = !(t === 'S' || t === 'M') || scoreCols(st.score).every(c => String((row.s || {})[c.id] ?? '').trim() !== '');
     if(t === 'R'){ const n = Math.max(1, Math.min(3, Number((st.r || {}).n) || 1)); return [1, 2, 3].slice(0, n).every(i => String((row.n || {})['c' + i] || '').trim()); }
     return eOk && sOk && nOk;
@@ -678,7 +709,7 @@ export function evalCols(st, hasG, hasS){
 }
 function evalTable(bid, sub, row){
   const st = sub.setup || {};
-  const items = st.items || [];
+  const items = itemsFor(st, row);      // v263 이 학생만 다른 항목이 있으면 그 항목으로
   if(!items.length) return null;
   const groups = items.some(it => String(it.g || '').trim());
   const subOn = hasSub(st);
@@ -808,9 +839,10 @@ export function blockFor(sub, ctx){
       if(nr.length) tables.push({ id: `${bid}:N`, cls: 'narr', cols: [18, 82], rows: nr });
     }
     if(!tables.length) return null;
+    const ixNote = (t === 'E' || t === 'M') && hasIx(st, row) && (ixOf(row).mark || ctx.showIx) ? [{ id: `${bid}:ix`, h: '', p: '※ ' + IX_NOTE }] : null;      // v263 출력에 알림 줄 — 학생마다 고름 (검토용 출력은 늘)
     // v144 머리글 곁 — 교과 · 방식 / 조별 · 3조 (A · C 속지에 작게)
     const kd = sub.grp ? `조별 · ${sub.grp.name || ''}` : `교과 · ${(TYPES[t] || TYPES.E).short}`;
-    return { id: bid, k: 'subj', h: { t: 'subj', name: sub.printName || sub.name, teacher, tid: bid + ':h', kd, grp: sub.grp ? (sub.grp.name || '') : '' }, tables };
+    return { id: bid, k: 'subj', h: { t: 'subj', name: sub.printName || sub.name, teacher, tid: bid + ':h', kd, grp: sub.grp ? (sub.grp.name || '') : '' }, tables, ...(ixNote ? { notes: ixNote } : {}) };
   }
   if(sub.kind === 'hr'){
     const items = (st.narr || []).map(n => ({ n, x: isEach(n) ? ((row.n || {})[n.id] || '') : (n.fixed || '') })).filter(o => String(o.x).trim());
@@ -917,7 +949,7 @@ export function buildReport(o){
   const blocks = [];
   let subjHead = false;
   mine.forEach(s => {
-    const b = blockFor(s, { stu, sec, entry: (entries || {})[s.id], lists, staffName, term, actGroup: o.actGroupOf || null, jointFor: o.jointFor || null });
+    const b = blockFor(s, { stu, sec, entry: (entries || {})[s.id], lists, staffName, term, actGroup: o.actGroupOf || null, jointFor: o.jointFor || null, showIx: !!o.showIx });
     if(!b) return;
     if(b.k === 'subj' && !subjHead){ blocks.push({ id: 'h_subj', k: 'sec', h: { t: 'fixed', key: 'subjects', tid: 'h_subj:h' }, tables: [] }); subjHead = true; }
     blocks.push(b);
