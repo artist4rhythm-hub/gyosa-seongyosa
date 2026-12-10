@@ -811,14 +811,21 @@ function draw0(){
       <div class="sj-nav"><button class="nh-btn sm ghost" data-go="home" title="내 할 일로">← 내 할 일</button><button class="nh-btn sm ghost" data-go="board" title="진행 현황으로">📊 진행 현황</button></div>
       <div class="tt"><div class="k">${esc(A.whereOf(SUB))} · ${esc(kind.icon || '')} ${esc(isSubj ? (SUB.grp ? '조별 과목' : '교과') : (kind.ko || '').split(' (')[0])}</div>
         <h2>${esc(A.subLabel(SUB))} ${A.typeChip(SUB)} ${A.stateChip(SUB)}</h2></div>
-      <div class="sj-chain"><div class="k">결재 단계 · 학생 ${SIDS.length}명 · <b style="color:var(--ink)">${p.done}명 채움</b><span class="sv-dot" id="ej-save">${LAST_OK ? '' : ''}</span>
-          <span id="ej-remote" class="ch warn" style="display:none;cursor:pointer" data-ej="reload">다른 분이 고쳤어요 · 새로 보기</span></div>
-        <div class="m">${stageChain()}</div></div>
+      <div class="sj-chain"><div class="k">학생 ${SIDS.length}명 · <b style="color:var(--ink)">${p.done}명 채움</b><span class="sv-dot" id="ej-save">${LAST_OK ? '' : ''}</span>
+          <span id="ej-remote" class="ch warn" style="display:none;cursor:pointer" data-ej="reload">다른 분이 고쳤어요 · 새로 보기</span></div></div>
       <div class="sj-acts">${actsHTML(p)}</div></div>
     ${backNoteHTML()}
     ${lockNote()}
     <div class="nh-warn" id="ej-stash" style="display:none"></div>
-    <div class="stp2" id="ej-steps" role="group" aria-label="이 칸의 단계 — 누르면 그 화면으로"></div>
+    <div class="lvbox${SUB.state === 'draft' || !SUB.state ? ' draft' : ''}" style="--n:${2 + (SUB.rvL || []).length}">
+      <div class="lv-cap n">큰 단계 · 결재 <span>— 지금 누가 보고 있나</span></div>
+      <div class="bigst">${stageChain()}</div>
+      <div class="lv2">
+        <div class="lv-cap g">${SUB.state === 'draft' || !SUB.state ? '작성 단계 안에서 할 일 <span>— 맡은 선생님이 차례로 · 누르면 그 화면으로</span>' : '작성 단계에서 한 일 <span>— 누르면 그 화면을 볼 수 있어요</span>'}</div>
+        <div class="stp2" id="ej-steps" role="group" aria-label="${SUB.state === 'draft' || !SUB.state ? '작성 단계 안에서 할 일' : '작성 단계에서 한 일'} — 누르면 그 화면으로"></div>
+      </div>
+      <div class="lv-lg" aria-hidden="true"><span><i class="a"></i>큰 단계 (결재)</span><span><i class="b"></i>끝난 할 일</span><span><i class="c"></i>지금 할 일</span><span><i class="e"></i>지금 보는 화면</span><span><i class="d"></i>선택 (안 해도 됨)</span></div>
+    </div>
     <div class="sj-bar v2"><div class="sj-tabs"><button data-tab="log" class="${TAB === 'log' ? 'on' : ''}" title="검토 의견 · 넘긴 기록 보기">🗒 기록 · 코멘트${nLog ? ` <b class="sj-n">${nLog}</b>` : ''}</button></div>
       <div class="sj-hist"><button class="nh-btn sm" id="ej-undo" data-ej="undo" title="방금 넣은 것 되돌리기 (Ctrl+Z)" disabled>↩ 되돌리기</button><button class="nh-btn sm" id="ej-again" data-ej="again" title="되돌린 것 다시 하기 (Ctrl+Y)" disabled>↪ 다시</button><button class="nh-btn sm" data-ej="tm" title="이 칸의 지난 모습 보기 · 되살리기">⏱ 타임머신</button>${A.canReviewPrint && A.canReviewPrint(SUB) ? '<button class="nh-btn sm" data-ej="rvp" title="이 칸만 «검토용»으로 출력 · PDF (다른 선생님 칸은 나오지 않음)">🖨 검토용 출력</button>' : ''}${dwCan() ? '<button class="nh-btn sm g" data-ej="drawer" title="내 다른 반 · 다른 선생님 · 지난 학기에 쓴 것 가져오기 · 자주 쓰는 문장 모음">🗄 가져오기 서랍</button>' : ''}</div></div>
     <div id="ej-body"></div>`;
