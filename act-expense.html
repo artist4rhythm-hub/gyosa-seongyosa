@@ -1719,7 +1719,8 @@ async function snapshotExp(e, reason){
       ledgerId:CUR.id, expenseId:e.id, reason,
       before, byUid:CU.uid, byName:CU.name||'', at:Timestamp.now()
     });
-  } catch(err){ console.warn('revision', err); }
+    return true;
+  } catch(err){ console.warn('revision', err); return false; }
 }
 
 async function saveExpenseInner(id, mode){
@@ -1878,9 +1879,16 @@ window.delExpense = async function(id){
   if(!(mgr || (e.requesterUid===CU.uid && e.status==='req'))){ toast('지울 권한이 없습니다','err'); return; }
   if(!confirm(`「${e.item}」 ${fmt(e.subtotal)}원을 지울까요?\n지우기 전 내용은 기록 보관함에 남습니다.`)) return;
   /* v258 그사이 다른 탭에서 영수증을 더했을 수 있으니 저장된 최신 기록을 다시 읽어 보관한다 (휴지통에서 둘째 장부터도 되살릴 수 있게) */
-  try{ const g = await getDoc(doc(db,'actExpenses',id)); if(g.exists()) Object.assign(e, g.data()); }catch(_){}
-  await snapshotExp(e, 'delete');
-  await deleteDoc(doc(db,'actExpenses',id));
+  let fresh = null;
+  try{ const g = await getDoc(doc(db,'actExpenses',id));
+    if(!g.exists()){ toast('이미 지워진 지출이에요 — 화면을 새로 맞춰요','err'); await reloadLedgerData(); renderDetail(); return; }      // v259 두 탭에서 지우면 보관 기록이 둘 생기지 않게
+    fresh = g.data(); }catch(_){}
+  if(fresh){ Object.assign(e, fresh);
+    if(!(mgr || (e.requesterUid===CU.uid && e.status==='req'))){ toast('그새 입금 처리되어 지울 수 없어요 — 화면을 새로 맞춰요','err'); await reloadLedgerData(); renderDetail(); return; } }
+  /* v259 보관이 안 됐으면 지우지 않는다 — 휴지통에 없는데 사라지는 일이 없게 */
+  if(!(await snapshotExp(e, 'delete'))){ toast('지우기 전 내용을 보관하지 못해 지우지 않았어요 — 잠시 뒤 다시 해 주세요','err'); return; }
+  try{ await deleteDoc(doc(db,'actExpenses',id)); }
+  catch(err){ toast('지우지 못했어요 — '+(err.code==='permission-denied'?'그새 입금 처리되었을 수 있어요':(err.message||'')),'err'); await reloadLedgerData(); renderDetail(); return; }
   EXPENSES = EXPENSES.filter(x=>x.id!==id);
   logAct('지출 지움', `${e.item||''} ${fmt(e.subtotal)}원 — 휴지통(이전 기록 보관함)에 남음`);
   await pushSums(); renderDetail();
@@ -2254,34 +2262,126 @@ window.copyRepShare = function(){
 };
 
 /* ═══ 🗑 휴지통 — 지운 활동·지출을 수퍼가 되돌린다 ═══ */
+/* v259 휴지통 — 전부 보기 · 되돌린 것 표시 · 영구 삭제(둘째 장부터 영수증까지) · 떠도는 영수증 정리 */
+let STRAYS = [];
 window.openTrash = async function(){
   if(!IS_SUPER) return;
   const deadLedgers = LEDGERS.filter(l=>l.deleted);
-  let revs = [];
+  let revs = [], bad = false, doneBad = false; const done = new Set();
   try {
-    const snap = await getDocs(collection(db,'actRevisions'));
-    revs = snap.docs.map(d=>({ id:d.id, ...d.data() }))
-      .filter(r=>r.reason==='delete')
-      .sort((a,b)=>(b.at?.seconds||0)-(a.at?.seconds||0)).slice(0,30);
-  } catch(e){}
+    const snap = await getDocs(query(collection(db,'actRevisions'), where('reason','==','delete')));
+    revs = snap.docs.map(d=>({ id:d.id, ...d.data() })).sort((a,b)=>(b.at?.seconds||0)-(a.at?.seconds||0));
+  } catch(e){ bad = true; }
+  try { const q = await getDocs(query(collection(db,'actExpenses'), where('restoredFrom','!=',null))); q.docs.forEach(d=>{ const f = d.data().restoredFrom; if(f) done.add(f); }); } catch(_){ doneBad = true; }
+  revs.forEach(r=>{ const f = r.before && r.before.restoredFrom; if(f) done.add(f); });      // 되살린 뒤 다시 지운 것 — 앞 기록은 «되돌림» (뒤 기록으로 되돌림)
   const lname = lid => (LEDGERS.find(l=>l.id===lid)||{}).name || '(지워진 활동)';
+  const live = revs.filter(r=>!done.has(r.id));
+  const pics = live.reduce((n,r)=>n + rcN(r.before), 0);
   openModal(`
     <div class="mtitle">🗑 휴지통 (수퍼관리자)</div>
-    <div class="pdesc" style="margin-bottom:11px">지운 것은 사라지지 않고 여기 보관됩니다 — 되돌리기를 누르면 복원돼요.</div>
+    <div class="pdesc" style="margin-bottom:11px">지운 것은 영수증까지 그대로 여기 보관됩니다 — «되돌리기»를 누르면 복원돼요. «영구 삭제»는 영수증까지 지우고 되돌릴 수 없어요.</div>
     <div style="font-size:12px;font-weight:900;color:var(--gd);margin-bottom:6px">지운 활동</div>
     ${deadLedgers.length ? `<div class="tblwrap" style="margin-bottom:13px"><table class="acttbl" style="min-width:0">
       ${deadLedgers.map(l=>`<tr><td><b>${esc(l.name)}</b></td>
         <td class="c" style="font-size:11px;color:var(--ts)">${esc(l.deletedDs||'')} · ${esc(l.deletedByName||'')}</td>
         <td class="c"><button class="btn sm" onclick="restoreLedger('${l.id}')">되돌리기</button></td></tr>`).join('')}
     </table></div>` : `<div class="pdesc" style="margin-bottom:13px">없음</div>`}
-    <div style="font-size:12px;font-weight:900;color:var(--gd);margin-bottom:6px">지운 지출 (최근 30건)</div>
-    ${revs.length ? `<div class="tblwrap"><table class="acttbl" style="min-width:0">
-      ${revs.map(r=>`<tr><td style="font-size:11px;color:var(--ts)">${esc(lname(r.ledgerId))}</td>
-        <td><b>${esc(r.before?.item||'')}</b> <span style="font-size:11px;color:var(--ts)">${fmt(r.before?.subtotal)}원</span></td>
+    <div style="font-size:12px;font-weight:900;color:var(--gd);margin-bottom:6px" id="tr-head">지운 지출 ${live.length}건${pics?` · 영수증 ${pics}장 보관 중`:''}</div>
+    ${doneBad && !bad ? `<div class="pdesc" style="color:var(--red,#b42318)">되돌린 지출인지 확인하지 못했어요 — 단추를 누르면 한 번 더 확인해요</div>` : ''}
+    ${bad ? `<div class="pdesc" style="color:var(--red,#b42318)">휴지통을 읽지 못했어요 — 잠시 뒤 다시 열어 주세요</div>`
+      : revs.length ? `<div class="tblwrap" style="max-height:46vh;overflow:auto"><table class="acttbl" id="tr-list" style="min-width:0">
+      ${revs.map(r=>{ const ok = done.has(r.id), n = rcN(r.before);
+        return `<tr data-rev="${r.id}"${ok?' class="tr-done" style="opacity:.62"':''}><td><div style="font-size:10.5px;color:var(--ts)">${esc(lname(r.ledgerId))}</div><b>${esc(r.before?.item||'')}</b> <span style="font-size:11px;color:var(--ts)">${fmt(r.before?.subtotal)}원</span></td>
+        <td class="c" style="font-size:11px;color:var(--ts)">${n?`📷 ${n}`:'—'}</td>
         <td class="c" style="font-size:11px;color:var(--ts)">${dtStr(r.at)} · ${esc(r.byName||'')}</td>
-        <td class="c"><button class="btn sm" onclick="restoreExpense('${r.id}')">되돌리기</button></td></tr>`).join('')}
+        <td class="c" style="white-space:nowrap">${ok ? `<span style="font-size:11px;font-weight:800;color:var(--gd)">되돌림 ✓</span> <button class="btn gray sm" onclick="purgeExpense('${r.id}')" title="되돌린 지출과 영수증은 그대로 두고 휴지통 목록에서만 빼요">목록에서 빼기</button>`
+          : `<button class="btn sm" onclick="restoreExpense('${r.id}')">되돌리기</button> <button class="btn red sm" onclick="purgeExpense('${r.id}')" title="영수증까지 완전히 지워요 — 되돌릴 수 없어요">영구 삭제</button>`}</td></tr>`; }).join('')}
     </table></div>` : `<div class="pdesc">없음</div>`}
+    <div style="margin-top:13px;padding-top:11px;border-top:1px dashed var(--bd,#d9e2dc)">
+      <div style="font-size:12px;font-weight:900;color:var(--gd);margin-bottom:4px">🧹 떠도는 영수증</div>
+      <div class="pdesc" style="margin-bottom:7px">저장하다 끊기는 등으로 어느 지출에도, 휴지통에도 이어지지 않은 둘째 장부터의 영수증을 찾아 정리해요. 하루 안에 올린 것은 건드리지 않아요.</div>
+      <div id="tr-stray"><button class="btn gray sm" onclick="scanStrays()">찾아보기</button></div>
+    </div>
     <div class="mfoot"><button class="btn gray" onclick="closeModal()">닫기</button></div>`);
+  const mb = document.querySelector('#modal-mount .mbox'); if(mb) mb.classList.add('wide');
+};
+window.purgeExpense = async function(revId){
+  if(!IS_SUPER || window._trBusy) return;
+  window._trBusy = true; let again = true;
+  try{
+    const g = await getDoc(doc(db,'actRevisions',revId));      // 지금 모습으로 — 그새 다른 분이 정리했을 수 있다
+    if(!g.exists()){ toast('이미 정리된 기록이에요'); return; }
+    const R = g.data(), before = R.before || {}, arr = v => Array.isArray(v) ? v : [];
+    let restored, live, refs;
+    try{
+      const [q1, q2, lv] = await Promise.all([
+        getDocs(query(collection(db,'actExpenses'), where('restoredFrom','==',revId))),
+        getDocs(query(collection(db,'actRevisions'), where('reason','==','delete'))),
+        R.expenseId ? getDoc(doc(db,'actExpenses',R.expenseId)) : null ]);
+      const others = q2.docs.filter(d=>d.id !== revId);
+      restored = !q1.empty || others.some(d=>(d.data().before||{}).restoredFrom === revId);      // 되살린 뒤 다시 지운 것도 «되돌린 것»
+      live = !!(lv && lv.exists());      // 지우기가 끝나지 않아 지출이 아직 목록에 있는 보관 기록
+      refs = new Set(); others.forEach(d=>arr((d.data().before||{}).rcMore).forEach(x=>refs.add(x)));      // 다른 보관 기록이 쓰는 장
+    }catch(_){ toast('되돌린 기록인지 확인하지 못해 지우지 않았어요','err'); again = false; return; }
+    const keep = restored || live, drop = keep ? [] : arr(before.rcMore).filter(x=>!refs.has(x)), held = keep ? 0 : arr(before.rcMore).length - drop.length;
+    const n = rcN(before);
+    const msg = restored ? `「${before.item||''}」은 이미 되돌린 지출이에요.\n휴지통 목록에서만 뺄게요 — 되돌린 지출과 영수증은 그대로예요.`
+      : live ? `「${before.item||''}」은 아직 지출 목록에 있어요 (지우기가 끝나지 않았던 보관 기록).\n휴지통 목록에서만 뺄게요 — 지출과 영수증은 그대로예요.`
+      : `「${before.item||''}」 ${fmt(before.subtotal)}원을${n?` 영수증 ${n}장까지`:''} 완전히 지울까요?\n이건 되돌릴 수 없어요.`;
+    if(!confirm(msg)){ again = false; return; }
+    await deleteDoc(doc(db,'actRevisions',revId));
+    /* 둘째 장부터 — 지운 지출 것(actId)이 맞을 때만 지운다 (rcDrop) · 다른 보관 기록이 쓰는 장은 남김 */
+    if(drop.length && R.expenseId) await rcDrop(drop, R.expenseId);
+    logAct(keep ? '휴지통 목록에서 뺌' : '지출 영구 삭제', `${before.item||''} ${fmt(before.subtotal)}원${!keep && n ? ` · 영수증 ${n}장` : ''}`);
+    toast(keep ? '휴지통 목록에서 뺐어요' : held ? `완전히 지웠어요 — 다른 보관 기록이 쓰는 영수증 ${held}장은 남겼어요` : '완전히 지웠어요');
+  }catch(e){ toast('지우지 못했어요 — '+(e.message||''),'err'); }
+  finally{ window._trBusy = false; if(again && $I('tr-head')) openTrash(); }
+};
+window.scanStrays = async function(){
+  if(!IS_SUPER || window._trBusy) return;
+  const box = $I('tr-stray'); if(!box) return;
+  window._trBusy = true; STRAYS = [];
+  box.innerHTML = `<div class="pdesc">찾는 중… 사진을 모두 확인해서 1~2분 걸릴 수 있어요</div>`;
+  try{
+    const [rs, es, vs] = await Promise.all([
+      getDocs(query(collection(db,'expenseReceipts'), where('actKind','==','exp'))),
+      getDocs(collection(db,'actExpenses')),
+      getDocs(query(collection(db,'actRevisions'), where('reason','==','delete'))) ]);
+    const ref = new Set(), arr = v => Array.isArray(v) ? v : [];
+    es.docs.forEach(d=>arr(d.data().rcMore).forEach(id=>ref.add(id)));
+    vs.docs.forEach(d=>arr((d.data().before||{}).rcMore).forEach(id=>ref.add(id)));
+    const cut = Date.now() - 86400000;
+    STRAYS = rs.docs.filter(d=>!ref.has(d.id) && (Number(d.data().createdAt?.seconds)||0)*1000 < cut)
+      .map(d=>({ id:d.id, actId:d.data().actId||'', kb: Math.round(String(d.data().dataUrl||'').length*0.75/1024) }));
+    const kb = STRAYS.reduce((n,x)=>n+x.kb,0), sz = kb >= 1024 ? `${(kb/1024).toFixed(1)}MB` : kb < 1 ? '1KB 미만' : `${kb}KB`;
+    if(!$I('tr-stray')) return;
+    $I('tr-stray').innerHTML = STRAYS.length
+      ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b id="tr-sn">${STRAYS.length}장 (약 ${sz})</b><span class="pdesc" style="margin:0">— 지워도 어느 기록에서도 사진이 빠지지 않아요</span>
+         <button class="btn red sm" onclick="delStrays()">${STRAYS.length}장 정리하기</button></div>`
+      : `<div class="pdesc" id="tr-sn" style="margin:0;color:var(--gd);font-weight:800">떠도는 영수증이 없어요 ✓ (확인 ${rs.size}장)</div>`;
+  }catch(e){ if($I('tr-stray')) $I('tr-stray').innerHTML = `<div class="pdesc" style="color:var(--red,#b42318)">찾지 못했어요 — ${esc(e.message||'')}</div> <button class="btn gray sm" onclick="scanStrays()">다시 찾기</button>`; }
+  finally{ window._trBusy = false; }
+};
+window.delStrays = async function(){
+  if(!IS_SUPER || window._trBusy || !STRAYS.length) return;
+  if(!confirm(`떠도는 영수증 ${STRAYS.length}장을 지울까요?\n어느 지출에도, 휴지통에도 이어지지 않은 사진이라 기록에서 빠지는 것은 없어요.\n지운 사진은 되돌릴 수 없어요.`)) return;
+  window._trBusy = true; let n = 0, skip = 0;
+  try{
+    for(const x of STRAYS){
+      try{
+        const s = await getDoc(doc(db,'expenseReceipts',x.id)); if(!s.exists()) continue;
+        const d = s.data();
+        if((d.actId||'') !== x.actId){ skip++; continue; }      // 그새 다른 기록으로 다시 이어짐
+        if(d.actId){ const e = await getDoc(doc(db,'actExpenses',d.actId));
+          if(e.exists() && Array.isArray(e.data().rcMore) && e.data().rcMore.includes(x.id)){ skip++; continue; } }      // 그새 그 기록에 다시 들어감
+        await deleteDoc(doc(db,'expenseReceipts',x.id)); delete RC_CACHE[x.id]; n++;
+      }catch(_){ skip++; }
+    }
+    logAct('떠도는 영수증 정리', `${n}장 지움${skip?` · ${skip}장 남김`:''}`);
+    toast(`${n}장 정리했어요${skip?` — ${skip}장은 그새 이어져서(또는 실패해서) 남겼어요`:''}`, skip ? 'err' : undefined);
+    STRAYS = [];
+    if($I('tr-stray')) $I('tr-stray').innerHTML = `<div class="pdesc" id="tr-sn" style="margin:0;color:var(--gd);font-weight:800">${n}장 정리했어요 ✓</div>`;
+  } finally { window._trBusy = false; }
 };
 window.restoreLedger = async function(id){
   if(!IS_SUPER) return;
@@ -2292,13 +2392,17 @@ window.restoreLedger = async function(id){
   closeModal(); toast('활동을 되돌렸습니다'); render();
 };
 window.restoreExpense = async function(revId){
-  if(!IS_SUPER) return;
+  if(!IS_SUPER || window._trBusy) return;
+  window._trBusy = true;
   try {
     const g = await getDoc(doc(db,'actRevisions',revId));
     if(!g.exists()){ toast('보관 기록을 찾지 못했습니다','err'); return; }
     const r = g.data(); const before = r.before || {};
     /* v258 같은 보관 기록을 두 번 되돌리면 두 건이 같은 영수증을 나눠 갖게 된다 — 이미 되돌린 것은 막음 */
     try{ const q = await getDocs(query(collection(db,'actExpenses'), where('restoredFrom','==',revId))); if(!q.empty){ toast('이미 되돌린 지출이에요 — 지출 목록을 확인해 주세요','err'); return; } }catch(_){}
+    /* v259 되살린 뒤 다시 지운 것은 뒤 보관 기록으로 되돌린다 · 지우기가 끝나지 않아 아직 있는 지출은 또 만들지 않는다 */
+    try{ const q = await getDocs(query(collection(db,'actRevisions'), where('before.restoredFrom','==',revId))); if(!q.empty){ toast('되살린 뒤 다시 지운 지출이에요 — 휴지통의 더 최근 줄로 되돌려 주세요','err'); return; } }catch(_){}
+    if(r.expenseId){ try{ const lv = await getDoc(doc(db,'actExpenses',r.expenseId)); if(lv.exists()){ toast('이 지출은 아직 지출 목록에 있어요 — 되돌릴 것이 없어요','err'); return; } }catch(_){} }
     const ref = await addDoc(collection(db,'actExpenses'), { ...before, restoredFrom: revId });
     /* 🧾 v258 따로 둔 영수증(둘째 장부터)은 지울 때 남겨 두었다 — 되살린 기록 이름으로 다시 잇는다 */
     let relinkBad = 0;
@@ -2310,6 +2414,7 @@ window.restoreExpense = async function(revId){
     closeModal(); if(!relinkBad) toast('지출을 되돌렸습니다');
     if(CUR && CUR.id === r.ledgerId){ await reloadLedgerData(); await pushSums(); renderDetail(); }
   } catch(e){ toast('되돌리기 실패: '+(e.message||''),'err'); }
+  finally { window._trBusy = false; }
 };
 window.printReport = function(){
   document.body.classList.add('pr');
