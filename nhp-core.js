@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=255';
+import * as TH from './nhp-theme.js?v=262';
 export { TH };
 
 export const ORG = 'daniel';
@@ -1284,9 +1284,48 @@ export function cellClass(c, edit, hd, idx, nohd, first){
     l0 ? 'l0' : '',
     edit && c.ut ? 'ut' : '', edit && c.ov ? 'ovr' : '', edit && c.hid ? 'hid' : ''].filter(Boolean).join(' ');
 }
+/* ✍️ v262 긴 글 모양 — 속은 글자 그대로 저장하고, 보여 줄 때만 모양을 입힌다
+   · «넓게 쓰기» 창에서 모양을 넣은 글만 맨 앞에 보이지 않는 표시(U+2060)가 붙는다 — 이 표시가 없는 글(예전 글 · 확정된 원본 · 옮겨 온 지난 나학평)은
+     «**» «__» «1.»이 들어 있어도 예전과 한 글자도 다르지 않게 그린다
+   · 표시가 있는 글 안에서: 목록 줄 = (들여쓰기 빈칸 2개씩) + «1.» 또는 «•» + U+00A0 + 글 · 굵게 **글** · 밑줄 __글__ (표시 바로 안쪽은 빈칸이 아님)
+   · 창(nhp-rich.js)과 출력이 같은 함수(richParts)로 글을 나눈다 — 창에서 굵게 보이면 출력도 굵게 */
+export const RICH_ON = '⁠';
+export const RICH_LI = /^((?:  ){0,3})(\d{1,3}\.|•) ([\s\S]*)$/;
+const RICH_B = /\*\*(?=[^\s*])([^*\n]*?[^\s*])\*\*/, RICH_U = /__(?=[^\s_])([^_\n]*?[^\s_])__/;      // 뒤돌아보기(lookbehind)는 쓰지 않음 — 예전 사파리에서 파일이 통째로 안 열림
+export const richHas = t => typeof t === 'string' && t.indexOf(RICH_ON) >= 0;      // 표시가 글 어디에 있어도 (원래 칸에서 표시 앞에 글을 덧붙여도 모양이 꺼지지 않게)
+export const richBody = t => richHas(t) ? t.split(RICH_ON).join('') : String(t == null ? '' : t);
+/* 저장할 때 — 표시는 맨 앞에 하나만 · 보이는 글이 없으면 빈 글 (보이지 않는 표시만 남아 «채움»으로 세지 않게) */
+export const richNorm = t => { if(!richHas(t)) return t; const b = richBody(t); return b.trim() ? RICH_ON + b : ''; };
+/* 한 줄을 조각으로 — [{ t:'글' }] 또는 [{ k:'b'|'u', c:[조각…] }] · 앞에서부터 먼저 나오는 표시부터, 안쪽은 다시 나눔 */
+export function richParts(str){
+  const out = []; let rest = String(str == null ? '' : str);
+  while(rest){
+    const b = RICH_B.exec(rest), u = RICH_U.exec(rest);
+    let m = null, k = '';
+    if(b && (!u || b.index <= u.index)){ m = b; k = 'b'; } else if(u){ m = u; k = 'u'; }
+    if(!m){ out.push({ t: rest }); break; }
+    if(m.index) out.push({ t: rest.slice(0, m.index) });
+    out.push({ k, c: richParts(m[1]) });
+    rest = rest.slice(m.index + m[0].length);
+  }
+  return out;
+}
+const partsHTML = P => P.map(x => x.k ? `<${x.k}>${partsHTML(x.c)}</${x.k}>` : esc(x.t)).join('');
+export function richHTML(text){
+  if(!richHas(text)) return esc(text).replace(/\n/g, '<br>');
+  const L = richBody(text).split('\n');
+  if(!L.some(x => RICH_LI.test(x))) return L.map(x => partsHTML(richParts(x))).join('<br>');
+  while(L.length > 1 && L[L.length - 1] === '') L.pop();      // 끝의 빈 줄은 예전처럼 자리를 차지하지 않게
+  return L.map(x => { const m = RICH_LI.exec(x);
+    if(!m) return `<span style="display:block">${partsHTML(richParts(x)) || '&nbsp;'}</span>`;
+    const lv = m[1].length / 2;
+    return `<span style="display:block;padding-left:${(1.5 + lv * 1.4).toFixed(1)}em;text-indent:-1.5em">${esc(m[2])}&nbsp;${partsHTML(richParts(m[3]))}</span>`;
+  }).join('');
+}
 export function cellText(c, edit, theme){
   if(edit && c.hid) return '(가림)';
   if(c.mk && theme && theme !== 'old' && String(c.x || '').trim()) return TH.markHTML(theme);
+  if(c.kd === 'tx' && richHas(c.x)) return richHTML(c.x);
   return esc(c.x).replace(/\n/g, '<br>');
 }
 function cellHTML(c, edit, hd, theme, idx, nohd, first){

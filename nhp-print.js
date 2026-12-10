@@ -12,7 +12,7 @@
        - «교과 학습활동» 같은 큰 제목은 다음 칸과 함께 쪽을 넘김 (쪽 끝에 홀로 남지 않게)
        - 브라우저 인쇄에서 쪽 높이를 A4보다 아주 조금 작게 — 쪽 끝이 다음 장 맨 위로 밀려 잘리지 않게
    ═══════════════════════════════════════════════════════════ */
-import * as C from './nhp-core.js?v=255';
+import * as C from './nhp-core.js?v=262';
 const TH = C.TH;
 
 export const PAGE = { w: 794, h: 1123, m: 57, foot: 22 };   // A4 · 여백 15mm
@@ -236,7 +236,8 @@ export async function paginate(doc, opt){
       const splitLong = r => {
         const li = (r.cells || []).reduce((m, c, i) => (String(c.x || '').length > String((r.cells[m] || {}).x || '').length ? i : m), 0);
         const ps = splitText(r.cells[li].x).pieces;
-        const mk = (txt, cont) => rowEl(Object.assign({}, r, { cells: r.cells.map((c, i) => i === li ? Object.assign({}, c, { x: txt }) : ((cont && c.mk) ? Object.assign({}, c, { x: '' }) : c)) }));
+        const rich = C.richHas(r.cells[li].x);      // ✍️ v262 모양 넣은 글 — 쪽마다 나뉜 조각에도 모양 표시를 이어 붙임
+        const mk = (txt, cont) => rowEl(Object.assign({}, r, { cells: r.cells.map((c, i) => i === li ? Object.assign({}, c, { x: rich && !C.richHas(txt) ? C.RICH_ON + txt : txt }) : ((cont && c.mk) ? Object.assign({}, c, { x: '' }) : c)) }));
         let k = 0, cont = false;
         while(k < ps.length){
           let fit = '', take = 0;

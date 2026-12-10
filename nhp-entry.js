@@ -97,6 +97,7 @@ function setPath(o, path, v){
 }
 function getPath(o, path){ return path.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o); }
 function put(path, v){
+  if(typeof v === 'string') v = C.richNorm(v);      // ✍️ v262 모양 표시 정리
   const empty = (v === '' || v == null || v === false) && !/\.list$/.test(path) && !/^meta\./.test(path);
   putRaw(path, empty ? undefined : v);
 }
@@ -1019,7 +1020,7 @@ function otherNames(sid, text){
 function cntHTML(sid, nid, v){
   v = String(v || '');
   const h = otherNames(sid, v);
-  return `${v.length}자${h.length ? ` <b class="nm-warn">⚠ 다른 학생 이름 «${h.map(esc).join('» «')}» — 확인해 주세요</b>` : ''}`;
+  return `${C.richBody(v).length}자${h.length ? ` <b class="nm-warn">⚠ 다른 학생 이름 «${h.map(esc).join('» «')}» — 확인해 주세요</b>` : ''}`;
 }
 /* 이 칸에서 학생마다 쓰는 서술 칸 (출력에 나오는 것만) */
 function narrSlots(){
