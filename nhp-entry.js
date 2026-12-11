@@ -295,9 +295,9 @@ async function stashDrop(){
    · 규칙 v54 가 아직 없으면 조용히 쉰다 (입력 · 저장은 그대로) */
 const TM = { at: {}, off: {}, last: {}, fat: {}, aft: {}, r56: null };
 const TM_GAP = 20 * 60000, TM_DAYS = 30, TM_PAGE = 40;
-const TM_WHY = { submit: '작성완료 직전', ok: '검토완료 직전', redo: '수정 요청 직전', approve: '최종 승인 직전', paste: '붙여넣기 직전', bulk: '한꺼번에 넣기 직전', auto: '쓰는 중 자동 보관', restore: '되살리기 직전',
+const TM_WHY = { submit: '작성완료 직전', ok: '검토완료 직전', redo: '수정 요청 직전', approve: '최종 승인 직전', paste: '붙여넣기 직전', bulk: '한꺼번에 넣기 직전', auto: '쓰는 중 자동 보관', restore: '되살리기 직전', wd: '되돌려 온 때',
   frame: '평가 틀 고치기 직전', frdel: '평가 항목 빼기 직전', frtype: '평가 방식 바꾸기 직전', frpull: '다른 틀 가져오기 직전', frsync: '함께 쓰는 틀에 맞춰지기 직전', frback: '평가 틀 되살리기 직전', log: '고친 기록으로 되짚음' };
-const TM_HOLD = { submit: 1, ok: 1, redo: 1, approve: 1, restore: 1, frdel: 1, frtype: 1, frpull: 1, frback: 1 };      // 오래돼도 지우지 않는 것
+const TM_HOLD = { submit: 1, ok: 1, redo: 1, approve: 1, restore: 1, wd: 1, frdel: 1, frtype: 1, frpull: 1, frback: 1 };      // 오래돼도 지우지 않는 것
 const tmIsFr = why => /^fr/.test(why || '');
 const frEmpty = st => { st = st || {}; return !((st.items || []).length || (st.narr || []).length || Object.keys(st).some(k => k !== 'items' && k !== 'narr')); };
 /* 돌려주는 값: true 보관함 · 'same' 바로 앞 보관과 같아 건너뜀 · false 보관 못 함 */
@@ -979,7 +979,8 @@ function drawBody0(){
   const B = document.getElementById('ej-body'); if(!B) return;
   stepsUI(true);
   A.lsSet('nhp_tab_' + SUB.id, TAB);
-  if(TAB === 'in') B.innerHTML = inputHTML();
+  B.classList.remove('cg2-on');
+  if(TAB === 'in'){ B.innerHTML = inputHTML(); try{ chg2Mark(); }catch(e){ console.warn('달라진 곳 표시', e); } }      // 🔎 v268 다시 넘어온 칸 — 지난번과 달라진 곳 (표시만 · 실패해도 입력 화면은 그대로)
   else if(TAB === 'set'){ B.innerHTML = setupHTML(); setTimeout(pvFit, 0); }
   else if(TAB === 'mk'){ B.innerHTML = '<div class="nh-desc">학기 중 기록을 여는 중…</div>'; loadMarks().then(() => { if(TAB === 'mk') B.innerHTML = marksHTML(); }); }
   else if(TAB === 'pv'){ B.innerHTML = previewHTML(); }
@@ -1064,6 +1065,127 @@ function checkList(){
     slots.forEach(x => { const h = otherNames(sid, (r.n || {})[x.id]); if(h.length) names.push({ sid, i, t: x.t, h }); });
   });
   return { miss, names };
+}
+/* ═══════════ v268 🔎 지난번과 달라진 곳 — 다시 넘어온 칸에서 «지난번 검토받던 모습»과 지금을 견줌 ═══════════
+   · 언제 보이나: 검토 중 · 최종 검토 중인 칸이고, 기록에 «작성완료 → (수정 요청 · 되돌려 옴 · 다시 열기) → 작성완료»가 있을 때
+   · 견주는 기준: 작성 중으로 돌아가던 때의 모습 = 그때까지의 마지막 타임머신 보관 (수정 요청 직전 · 되돌려 온 때 · 작성완료 직전 …)
+   · 읽기만 함 — 누르기 전에는 아무것도 읽지 않고, 누르면 보관 하나만 읽음. 입력 · 저장 · 출력은 그대로 */
+const CHG2 = { id: '', key: 0, on: false, busy: false, base: null, list: [], fr: false, err: '' };
+const logMs = l => { const t = Date.parse((l && l.at) || ''); return isNaN(t) ? 0 : t; };
+function chg2Key(){
+  if(!SUB || !['review', 'final'].includes(SUB.state)) return 0;
+  const L = Array.isArray(SUB.log) ? SUB.log : []; let last = -1;
+  for(let i = L.length - 1; i >= 0; i--) if(L[i] && L[i].act === 'submit'){ last = i; break; }
+  if(last < 1) return 0;
+  const back = l => l && (['redo', 'withdraw', 'reopen'].includes(l.act) || (l.act === 'undo' && /^작성|^수정 요청/.test(l.to || '')));
+  let r = -1; for(let i = last - 1; i >= 0; i--) if(back(L[i])){ r = i; break; }
+  if(r < 1 || !L.slice(0, r).some(l => l && l.act === 'submit')) return 0;
+  CHG2.act = L[r].act;
+  return logMs(L[r]);
+}
+function chg2Reset(){ CHG2.id = SUB ? SUB.id : ''; CHG2.key = chg2Key(); CHG2.on = false; CHG2.busy = false; CHG2.base = null; CHG2.exact = false; CHG2.list = []; CHG2.fr = false; CHG2.err = ''; }
+function chg2Sync(){ const k = chg2Key(); if(!SUB || CHG2.id !== SUB.id || CHG2.key !== k) chg2Reset(); return CHG2.key; }
+function chg2Calc(){
+  const b = CHG2.base; if(!b) return;
+  const out = [];
+  SIDS.forEach(sid => tmDiff((b.rows || {})[sid], row(sid)).forEach(d => {
+    const emp = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && v && !Object.keys(v).length);
+    if(emp(d.was) && emp(d.now)) return;
+    out.push({ sid, k: d.k, was: d.was, now: d.now });
+  }));
+  CHG2.list = out;
+  CHG2.fr = !!(b.setup && SJ(b.setup) !== SJ(SUB.setup || {}));
+}
+async function chg2Load(){
+  if(CHG2.busy || !chg2Sync()) return;
+  CHG2.busy = true; CHG2.err = ''; chg2Bar();
+  const id = SUB.id, key = CHG2.key;
+  try{
+    /* 견줄 기준 — 작성 중으로 돌아가던 때의 모습. 시계가 서로 달라도 틀리지 않게 «보관 순서»로 고름:
+       이번 «작성완료 직전» 보관(가장 새 것)을 건너뛰고, 그보다 먼저인 보관 가운데 처음 만나는 «수정 요청 직전 · 되돌려 온 때 · 검토완료 직전 · 작성완료 직전».
+       수정 요청 → «수정 요청 직전», 되돌려 옴 → «되돌려 온 때»를 만나면 정확한 기준. 그 밖(예전 칸 · 다시 열기 · 보관이 빠진 때)은 «정확하지 않을 수 있음»으로 알림 */
+    const act = CHG2.act;
+    const q = await FS.getDocs(FS.query(FS.collection(A.db, 'nhpEntries', id, 'vers'), FS.orderBy('at', 'desc'), FS.limit(30)));
+    const V = []; q.forEach(d => { const x = d.data(); if(x && x.rows && !tmIsFr(x.why) && Object.keys(x.rows).length) V.push(x); });
+    const i0 = V.findIndex(x => x.why === 'submit');
+    const start = i0 >= 0 && tmMs(V[i0].at) >= key - 10 * 60000 ? i0 + 1 : 0;      // 이번에 넘기며 남긴 보관 (바뀐 것이 없으면 안 남음)
+    const HOLD = { redo: 1, wd: 1, ok: 1, approve: 1, submit: 1 };
+    let base = V.slice(start).find(x => HOLD[x.why]) || null;
+    const exact = !!base && ((act === 'redo' && base.why === 'redo') || (act === 'withdraw' && base.why === 'wd'));
+    if(!base) base = V[start] || null;
+    if(!SUB || SUB.id !== id || CHG2.key !== key) return;
+    if(!base || !base.rows){ CHG2.err = '지난번 모습이 보관되어 있지 않아요 (타임머신 보관이 켜지기 전에 넘긴 칸일 수 있어요).'; }
+    else { CHG2.base = base; CHG2.exact = exact; chg2Calc(); CHG2.on = exact && CHG2.list.length > 0; }      // 기준이 정확할 때만 «달라진 곳만 보기»를 바로 켬
+  }catch(e){ if(SUB && SUB.id === id) CHG2.err = '지난번 모습을 읽지 못했어요 — ' + A.errText(e); }
+  finally{ CHG2.busy = false; if(SUB && SUB.id === id && TAB === 'in'){ if(typingIn()){ PEND_IN = true; chg2Bar(); } else drawBody(); } }      // 글을 치는 중이면 다 친 뒤에 그림
+}
+/* 글 견주기 — 낱말 단위 (너무 길면 앞뒤 글을 그대로 보여 줌) */
+function chg2Words(a, b){
+  a = String(a == null ? '' : a); b = String(b == null ? '' : b);
+  const A1 = a.split(/(\s+)/).filter(x => x !== ''), B1 = b.split(/(\s+)/).filter(x => x !== '');
+  if(A1.length * B1.length > 160000) return `<del>${esc(a)}</del> → <ins>${esc(b)}</ins>`;
+  const n = A1.length, m = B1.length, T = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for(let i = n - 1; i >= 0; i--) for(let j = m - 1; j >= 0; j--) T[i][j] = A1[i] === B1[j] ? T[i + 1][j + 1] + 1 : Math.max(T[i + 1][j], T[i][j + 1]);
+  let i = 0, j = 0, h = '', d = '', s = ''; const flush = () => { if(d) h += `<del>${esc(d)}</del>`; if(s) h += `<ins>${esc(s)}</ins>`; d = s = ''; };
+  while(i < n && j < m){ if(A1[i] === B1[j]){ flush(); h += esc(A1[i]); i++; j++; } else if(T[i + 1][j] >= T[i][j + 1]) d += A1[i++]; else s += B1[j++]; }
+  while(i < n) d += A1[i++]; while(j < m) s += B1[j++]; flush();
+  return h;
+}
+const chg2Plain = v => v === undefined || v === null || v === '' ? '비어 있음' : typeof v === 'object' ? JSON.stringify(v).slice(0, 60) : String(v);
+const chg2IsText = d => /^(n|am|mn)\./.test(d.k) || (typeof d.was === 'string' && d.was.length > 12) || (typeof d.now === 'string' && d.now.length > 12);
+function chg2El(root, d){
+  const q = s => { try{ return root.querySelector(s); }catch(e){ return null; } };
+  const S = CSS.escape(d.sid), h = d.k.split('.'), K = CSS.escape(h.slice(1).join('.'));
+  if(h[0] === 'e'){ const g = q(`[data-lv="${S}"][data-it="${K}"]`); if(g) return g; const o = q(`[data-lv1="${S}"][data-it="${K}"]`); return o ? (o.closest('.lvs') || o) : null; }      // 한 명씩 보기는 단계 단추 줄
+  if(h[0] === 'n') return q(`[data-nr="${S}"][data-ni="${K}"]`);
+  if(h[0] === 's') return /^__tot/.test(h[1] || '') ? (q(`[data-sc="${S}"][data-col="${K}"]`) || q(`[data-xtot="${K === '__tot' ? 'main' : CSS.escape((h[1] || '').replace('__tot_', ''))}"][data-sid="${S}"]`) || q(`[data-tot="${S}"]`)) : q(`[data-sc="${S}"][data-col="${K}"]`);
+  return null;
+}
+function chg2Bar(){
+  const B = document.getElementById('ej-body'); if(!B || TAB !== 'in') return;
+  const old = B.querySelector('.cg2'); if(old) old.remove();
+  if(!chg2Sync()) return;
+  const b = CHG2.base, n = CHG2.list.length, stu = new Set(CHG2.list.map(x => x.sid)).size;
+  let h;
+  if(CHG2.busy) h = '🔎 지난번 모습을 읽는 중…';
+  else if(CHG2.err) h = `🔎 ${esc(CHG2.err)}`;
+  else if(!b) h = `🔎 <span><b>다시 넘어온 칸이에요</b> — 지난번 검토받던 모습과 달라진 곳만 볼 수 있어요</span><span class="nh-sp"></span><button class="nh-btn sm cg2-b" data-ej="chg2on" type="button">달라진 곳 보기</button>`;
+  else h = `🔎 <span><b>${n ? `지난번과 달라진 곳 ${n}칸` : '지난번과 달라진 곳이 없어요'}</b>${n ? ` · 학생 ${stu}명` : ''} <small>— ${esc(tmAt(b.at))} 모습(${esc(Object.prototype.hasOwnProperty.call(TM_WHY, b.why) ? TM_WHY[b.why] : '보관')})과 견줌${CHG2.exact ? (n ? '' : ' · 그래도 전체를 한 번 봐 주세요') : ' · <b>⚠ 견준 기준이 정확하지 않을 수 있어요 — 전체도 함께 봐 주세요</b>'}${CHG2.fr ? ' · <b>평가 틀도 바뀌었어요</b> (⏱ 타임머신에서 견줘 볼 수 있어요)' : ''}</small></span><span class="nh-sp"></span>${n ? `<button class="nh-btn sm cg2-b${CHG2.on ? ' on' : ''}" data-ej="chg2tg" type="button" aria-pressed="${CHG2.on}">${CHG2.on ? '✓ 달라진 곳만 보기' : '달라진 곳만 보기'}</button><button class="nh-btn sm" data-ej="chg2list" type="button">목록으로</button>` : ''}`;
+  B.insertAdjacentHTML('afterbegin', `<div class="cg2" role="status">${h}</div>`);
+}
+function chg2Mark(){
+  const B = document.getElementById('ej-body'); if(!B || TAB !== 'in') return;
+  chg2Bar();
+  B.classList.toggle('cg2-on', !!(CHG2.on && CHG2.base && CHG2.list.length && chg2Key()));
+  if(!B.classList.contains('cg2-on')) return;
+  chg2Calc();
+  let miss = 0;
+  CHG2.list.forEach(d => {
+    const el = chg2El(B, d); if(!el){ miss++; return; }
+    el.classList.add('cg2-c');
+    if(el.parentElement && el.parentElement.querySelector(':scope > .cg2-w')) return;
+    const text = chg2IsText(d);
+    el.insertAdjacentHTML('afterend', text ? `<div class="cg2-w cg2-df" title="지난번 글과 견줌 — 빨강: 지운 글 · 초록: 새 글">${chg2Words(d.was, d.now)}</div>` : `<span class="cg2-w">전: ${esc(chg2Plain(d.was))}</span>`);
+  });
+  if(miss){ const bar = B.querySelector('.cg2 small'); if(bar) bar.insertAdjacentHTML('beforeend', ` · 이 화면에 안 보이는 곳 ${miss}칸은 «목록으로»`); }
+}
+function chg2List(){
+  if(!CHG2.base) return;
+  chg2Calc();
+  const L = CHG2.list;
+  const rows = L.slice(0, 300).map((d, i) => `<div class="cg2-li"><b>${esc(A.stuName(d.sid))}</b><span>${esc(tmLabel(d.k))}<br><small>${chg2IsText(d) ? chg2Words(d.was, d.now) : `${esc(chg2Plain(d.was))} → <b>${esc(chg2Plain(d.now))}</b>`}</small></span><button class="nh-btn xs" data-cg2go="${i}" type="button">그 칸으로</button></div>`).join('');
+  const m = A.modal(`🔎 지난번과 달라진 곳 — ${L.length}칸`, `<div class="nh-desc" style="margin-top:0">${esc(tmAt(CHG2.base.at))} 모습(${esc(Object.prototype.hasOwnProperty.call(TM_WHY, CHG2.base.why) ? TM_WHY[CHG2.base.why] : '보관')})과 지금을 견줬어요.${CHG2.exact ? '' : ' <b>⚠ 견준 기준이 정확하지 않을 수 있어요 — 전체도 함께 봐 주세요.</b>'} 빨강은 지운 글, 초록은 새 글이에요.</div><div class="cg2-ls">${rows || '<div class="nh-empty">달라진 곳이 없어요.</div>'}${L.length > 300 ? `<div class="nh-desc">외 ${L.length - 300}칸</div>` : ''}</div>`, '<span class="nh-sp"></span><button class="nh-btn" data-c>닫기</button>', 'wide');
+  m.box.addEventListener('click', e => {
+    if(e.target.closest('[data-c]')) return m.close();
+    const g = e.target.closest('[data-cg2go]'); if(!g) return;
+    const d = L[Number(g.dataset.cg2go)]; if(!d) return;
+    m.close();
+    const idx = SIDS.indexOf(d.sid);
+    if(typeof VIEWMODE !== 'undefined' && VIEWMODE === 'one' && idx >= 0 && CUR !== idx){ CUR = idx; drawBody(); }
+    setTimeout(() => { const el = chg2El(document.getElementById('ej-body') || document, d);
+      if(!el) return A.toast('이 화면에는 그 칸이 보이지 않아요 — «한 명씩» 보기나 다른 묶음에서 찾아 주세요.', 'err');
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('cg2-fl'); setTimeout(() => el.classList.remove('cg2-fl'), 1800); }, 60);
+  });
 }
 const canCheck = () => ['subj', 'hr', 'vision', 'camp'].includes(SUB.kind);
 function openCheck(){
@@ -2265,6 +2387,7 @@ async function doAct(act){
     }
     await A.act(SUB, act, msg);
     SUB = A.subOf(SUB.id);
+    if(act === 'withdraw'){ try{ TM.last[SUB.id] = ''; tmSnap('wd'); }catch(e){} }      // 🔎 v268 되돌려 온 때의 모습 — 다시 넘기면 검토관이 «지난번과 달라진 곳»을 이 모습과 견줌 (기다리지 않음)
     A.toast({ undo: '되돌렸어요 ✓', submit: '검토로 보냈어요 ✓', withdraw: '되찾았어요 — 다시 고칠 수 있어요', ok: '검토완료 ✓ 다음 단계로', redo: '수정 요청을 보냈어요', approve: '최종 승인했어요 🔒', reopen: '다시 열었어요', cmt: '코멘트를 남겼어요' }[act] || '됐어요');
     draw();
   }catch(e){ A.toast('하지 못했어요 — ' + A.errText(e) + (/permission|권한/i.test(String((e && e.code) || '') + String((e && e.message) || '') + A.errText(e)) ? (act === 'withdraw' ? ' (🔐 보안 규칙 v65가 게시되면 검토 중에도 되돌려 올 수 있어요 — 그 전에는 검토하시는 분께 «수정 요청»을 부탁해 주세요)' : act === 'undo' ? ' (30분이 지난 것은 🔐 보안 규칙 v65가 게시된 뒤부터 되돌릴 수 있어요)' : '') : ''), 'err'); }
@@ -2345,6 +2468,9 @@ async function onClick(e){
     Object.keys(lay).forEach(k => { if(lay[k] === undefined) delete lay[k]; });
     SUB.setup = Object.assign({}, SUB.setup, { lay }); saveSetup(true); drawBody(); return; }
   const a = d.ej; if(!a) return;
+  if(a === 'chg2on') return chg2Load();
+  if(a === 'chg2tg'){ CHG2.on = !CHG2.on; return drawBody(); }
+  if(a === 'chg2list') return chg2List();
   if(['submit', 'withdraw', 'ok', 'redo', 'approve', 'reopen', 'cmt'].includes(a)) return doAct(a);
   if(a === 'stundo') return doAct('undo');      // 상태 되돌리기 (입력 되돌리기 단추 #ej-undo 의 'undo' 와 다른 이름)
   if(a === 'retry') return flush();
