@@ -3903,14 +3903,15 @@ function accBtn(s, it){
    · 출석부 «학년별 담당» = attendConfig/gradeAssign.v (보기만 — 고치기는 출석부 설정)
    · 주임 회의록 «공유받은 주제» = leadShares (보기만 — 주제마다 주임 회의록에서)
    · 주임 회의록 기록은 활동 로그(기관관리자도 읽음)가 아니라 mtgLog(수퍼관리자만)에 남긴다 */
-let LEADACC = { uids:[], admins:[], writers:[], names:{} }, LEADSH = {}, MINVIEW = {}, GRADEAS = {};
+let LEADACC = { uids:[], admins:[], writers:[], names:{} }, LEADSH = {}, MINVIEW = {}, GRADEAS = {}, GMACC = { uids:[], adds:[] };
 const accArr = v => Array.isArray(v) ? v.slice() : [];
 async function loadAccExtra(){
-  const [lc, ls, mc, ga] = await Promise.all([
+  const [lc, ls, mc, ga, gc] = await Promise.all([
     getDoc(doc(db,'leadConfig','main')).catch(()=>null),
     getDocs(collection(db,'leadShares')).catch(()=>null),
     getDoc(doc(db,'minutesConfig','main')).catch(()=>null),
-    getDoc(doc(db,'attendConfig','gradeAssign')).catch(()=>null)]);
+    getDoc(doc(db,'attendConfig','gradeAssign')).catch(()=>null),
+    getDoc(doc(db,'gongmunConfig','main')).catch(()=>null)]);
   const x = lc && lc.exists() ? lc.data() : {};
   const U = accArr(x.uids);
   LEADACC = { uids:U, admins:accArr(x.admins).filter(u=>U.includes(u)), writers:accArr(x.writers).filter(u=>U.includes(u)), names:x.names||{}, types:accArr(x.types) };
@@ -3919,7 +3920,54 @@ async function loadAccExtra(){
     (v.uids||[]).forEach(u => { (LEADSH[u] = LEADSH[u] || []).push({ t:(v.topic||{}).title || '', d:(v.meeting||{}).date || '', m:(v.meeting||{}).mtitle || '' }); }); });
   MINVIEW = (mc && mc.exists() && mc.data().viewers) || {};
   GRADEAS = (ga && ga.exists() && ga.data().v) || {};
+  const gx = gc && gc.exists() ? gc.data() : {}, GU = accArr(gx.uids);
+  GMACC = { uids:GU, adds:accArr(gx.adds).filter(u => GU.includes(u)) };
 }
+/* 📮 v270 공문함 — 보는 분 · 올리는 분 = gongmunConfig/main (uids · adds) · 공문함 ⚙ 설정과 같은 명단 (전용 계정 bots 는 그대로 둠) */
+const gmRoleAcc = u => !GMACC.uids.includes(u) ? '' : GMACC.adds.includes(u) ? 'a' : 'v';
+const GM_RL = { '':'없음', v:'보기', a:'올리기' }, GM_CLS = { '':'none', v:'mem', a:'wr' };
+const GM_RT = { '':'공문함 안 보임', v:'공문 읽기 · 담당 · 기한 · 메모 · 처리', a:'보기 + 공문 손으로 올리기' };
+const GM_COL = { key:'__gm', label:'📮 공문함', short:'📮 공문함', gm:true, desc:'문서24로 받은 공문 — 볼 분 · 올릴 분' };
+function gmCellHTML(s){
+  if(s.role === 'super') return `<span class="acc-lock" title="슈퍼관리자 (늘 전체)">—</span>`;
+  const r = gmRoleAcc(s.uid);
+  return `<button class="acc-t ld ${GM_CLS[r]}" data-gmu="${esc(s.uid)}" title="📮 공문함 — ${esc(GM_RL[r])} · ${esc(GM_RT[r])} · 누르면 바꿔요">${r ? esc(GM_RL[r]) : '+'}</button>`;
+}
+function gmPick(anchor, uid){
+  document.querySelectorAll('.ld-pop').forEach(x => x.remove());
+  const s = STAFF_ALL[uid] || STAFF_CACHE[uid]; if(!s) return;
+  const cur = gmRoleAcc(uid);
+  const pop = document.createElement('div'); pop.className = 'ld-pop'; pop.setAttribute('role', 'menu');
+  pop.innerHTML = `<div class="ld-pop-h">📮 공문함 · ${esc(s.name || '')}</div>` + ['', 'v', 'a'].map(r =>
+    `<button type="button" role="menuitemradio" aria-checked="${cur === r}" class="${cur === r ? 'on' : ''}" data-gr="${r}"><b>${cur === r ? '✓ ' : ''}${esc(GM_RL[r])}</b><span>${esc(GM_RT[r])}</span></button>`).join('')
+    + `<div class="ld-pop-f">공문함 ⚙ 설정과 같은 명단이에요</div>`;
+  document.body.appendChild(pop);
+  const rc = anchor.getBoundingClientRect(), W = 250;
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - W - 8, rc.left + rc.width / 2 - W / 2)) + 'px';
+  const top = rc.bottom + 6; pop.style.top = (top + 220 > window.innerHeight ? Math.max(8, rc.top - 226) : top) + 'px';
+  pop.addEventListener('click', e => { const b = e.target.closest('[data-gr]'); if(!b) return; pop.remove(); gmSetRole(uid, b.dataset.gr); });
+  setTimeout(() => { const off = e => { if(!pop.contains(e.target)){ pop.remove(); document.removeEventListener('mousedown', off); } }; document.addEventListener('mousedown', off); }, 0);
+  pop.querySelector('button.on, button')?.focus();
+}
+window.gmPick = gmPick;
+function gmSetRole(uid, r){ return accQueue(() => gmSetRole1(uid, r)); }
+async function gmSetRole1(uid, r){
+  const s = STAFF_ALL[uid] || STAFF_CACHE[uid]; if(!s || s.role === 'super') return;
+  let x = {};
+  try{ const g = await getDoc(doc(db,'gongmunConfig','main')); x = g.exists() ? g.data() : {}; }catch(e){ toast('공문함 명단을 읽지 못했어요 — ' + (e.code === 'permission-denied' ? '보안 규칙 v66을 게시했는지 확인해 주세요' : (e.message||'')), 'err'); return; }
+  const U0 = accArr(x.uids), before = !U0.includes(uid) ? '' : accArr(x.adds).includes(uid) ? 'a' : 'v';
+  if(before === r) return;
+  const U = U0.filter(u => u !== uid), A = accArr(x.adds).filter(u => u !== uid && U0.includes(u));
+  if(r){ U.push(uid); if(r === 'a') A.push(uid); }
+  try{
+    await setDoc(doc(db,'gongmunConfig','main'), { uids:U, adds:A, updatedAt:Timestamp.now(), updatedBy:CU.uid }, { merge:true });
+    GMACC = { uids:U, adds:A };
+    logActivity('권한', '공문함', `${s.name||''} — 공문함 ${before ? GM_RL[before] + ' → ' : ''}${GM_RL[r]}`);
+    toast(`${s.name}님 — 공문함 ${r ? GM_RL[r] : '안 보임'}`, 'ok');
+    renderAccessCtl();
+  }catch(e){ toast('저장 실패: ' + (e.code === 'permission-denied' ? '보안 규칙 v66을 게시했는지 확인해 주세요' : (e.message||'')), 'err'); }
+}
+window.gmSetRole = gmSetRole;
 const leadRoleAcc = u => !LEADACC.uids.includes(u) ? '' : LEADACC.admins.includes(u) ? 'adm' : LEADACC.writers.includes(u) ? 'wr' : 'mem';
 const LEAD_RL = { '':'없음', mem:'보기', wr:'작성', adm:'관리' };
 const LEAD_RT = { '':'멤버 아님', mem:'보기 · 댓글', wr:'쓰기 · 고치기', adm:'쓰기 · 작성자 정하기 · 주제 공유 · 휴지통' };
@@ -3995,6 +4043,7 @@ function accExtraChips(s, sheet){
   if(s.role === 'super') return [];
   const out = [], r = leadRoleAcc(s.uid);
   if(r) out.push(`<button type="button" class="acx ld ${r}" data-leadu="${esc(s.uid)}" title="누르면 역할을 바꿔요">🔒 주임 회의록 · ${esc(LEAD_RL[r])}</button>`);
+  const gr0 = gmRoleAcc(s.uid); if(gr0) out.push(`<button type="button" class="acx ld ${GM_CLS[gr0]}" data-gmu="${esc(s.uid)}" title="누르면 바꿔요">📮 공문함 · ${esc(GM_RL[gr0])}</button>`);
   const sh = LEADSH[s.uid] || []; if(sh.length) out.push(`<span class="acx lk" title="${esc(sh.map(x => `${x.d} ${x.t}`).join('\n'))}">🔒 공유받은 주제 ${sh.length}</span>`);
   const mv = (MINVIEW[s.uid] || []).filter(o => !accBaseOrgs(s).includes(o)); if(mv.length) out.push(`<span class="acx op" title="회의록 ⚙ 설정 › 열람 · 옆 시트에서 바꿀 수 있어요">회의록 · ${esc(mv.map(o => ORGS[o] || o).join(' · '))}도 열람</span>`);
   const gr = gradeOf(s.uid); if(gr.length) out.push(`<span class="acx du" title="출석부 › 설정 › 학년별 담당 선생님 — 그 학년이 있는 반 출결을 기록해요">출석부 · ${esc(gr.join(' · '))} 담당</span>`);
@@ -4071,6 +4120,7 @@ async function renderAccessCtl(){
   box.querySelectorAll('[data-accclr]').forEach(b => b.addEventListener('click', () => clearPageDeny(b.dataset.accclr)));
   box.querySelectorAll('[data-acccard]').forEach(b => b.addEventListener('click', () => accSheetOpen(b.dataset.acccard)));
   box.querySelectorAll('[data-leadu]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); leadPick(b, b.dataset.leadu); }));
+  box.querySelectorAll('[data-gmu]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); gmPick(b, b.dataset.gmu); }));
   renderDutyPanel();
   renderAccCards();
   if(ACC_SHEET) accSheetRender();   // 🏛 v159 옆 시트가 열려 있으면 바뀐 것으로 다시
@@ -4082,16 +4132,17 @@ function accPersonViewHTML(pages0, list){
   const pages = [];   // 🔑 v177 «회의록» 바로 뒤에 «🔒 주임 회의록» 칸
   pages0.forEach(p => { pages.push(p); if(p.key === 'minutes') pages.push({ ...LEAD_COL, sec:p.sec }); });
   if(!pages.some(p => p.lead)){ const i = pages.findIndex(p => p.sec === (pages0[0] || {}).sec); pages.splice(Math.max(0, i) + 1, 0, { ...LEAD_COL, sec:(pages0[0] || {}).sec || '학사' }); }
+  { const i = pages.findIndex(p => p.lead); pages.splice(i + 1, 0, { ...GM_COL, sec:pages[i].sec }); }   // 📮 v270 공문함 — 주임 회의록 바로 뒤
   const th0 = [];
   for(let i=0;i<pages.length;){ let j=i; while(j<pages.length && pages[j].sec===pages[i].sec) j++; th0.push(`<th colspan="${j-i}" class="acc-sh">${esc(pages[i].sec)}</th>`); i=j; }
   const secEnd = k => k===pages.length-1 || pages[k+1].sec!==pages[k].sec;
-  const th1 = pages.map((p,k) => `<th class="${secEnd(k)?'acc-se':''}${p.lead?' acc-ldh':''}" title="${esc(p.label)} — ${esc(p.desc||'')}"><span class="acc-th">${esc(p.lead ? p.short : accLab(p)).replace(/\n/g,'<br>')}</span></th>`).join('');
+  const th1 = pages.map((p,k) => `<th class="${secEnd(k)?'acc-se':''}${p.lead || p.gm?' acc-ldh':''}" title="${esc(p.label)} — ${esc(p.desc||'')}"><span class="acc-th">${esc(p.lead || p.gm ? p.short : accLab(p)).replace(/\n/g,'<br>')}</span></th>`).join('');
   const colN = pages.length + 2;
   const rows = accGrouped(list).map(g => {
     const head = `<tr class="acc-gr"><td colspan="${colN}"><span>${esc(g.label)} <i>${g.list.length}명</i></span></td></tr>`;
     return head + g.list.map(s => {
       const isSelf = s.uid === CU.uid;
-      const cells = pages.map((p,k) => `<td class="${secEnd(k)?'acc-se':''}${p.lead?' acc-ldc':''}">${p.lead ? leadCellHTML(s) : accBtn(s, p)}</td>`).join('');
+      const cells = pages.map((p,k) => `<td class="${secEnd(k)?'acc-se':''}${p.lead || p.gm?' acc-ldc':''}">${p.lead ? leadCellHTML(s) : p.gm ? gmCellHTML(s) : accBtn(s, p)}</td>`).join('');
       const denyCnt = (s.pageDeny||[]).filter(k => pages.some(p => p.key===k)).length;
       const multi = Array.isArray(s.orgs) && s.orgs.length > 1;
       return `<tr>
@@ -4213,6 +4264,8 @@ function accSheetRender(){
     body += `<div class="acs-gt">화면 안에서 정하는 것<span>같은 명단 · 바로 저장</span></div>
       <div class="acs-r${r ? ' dif' : ''}"><span class="acs-ic material-symbols-rounded">lock</span><span class="acs-n"><b>🔒 주임 회의록</b><span>${esc(r ? LEAD_RT[r] : '멤버 아님')} — 주임 회의록 ⚙ 설정과 같은 명단</span></span>
         <div class="acs-seg" role="group" aria-label="주임 회의록 역할">${['', 'mem', 'wr', 'adm'].map(x => `<button type="button" class="${r === x ? 'on' : ''}" aria-pressed="${r === x}" data-leadset="${esc(s.uid)}|${x}">${esc(LEAD_RL[x])}</button>`).join('')}</div></div>
+      ${(g => `<div class="acs-r${g ? ' dif' : ''}"><span class="acs-ic material-symbols-rounded">markunread_mailbox</span><span class="acs-n"><b>📮 공문함</b><span>${esc(GM_RT[g])} — 공문함 ⚙ 설정과 같은 명단</span></span>
+        <div class="acs-seg" role="group" aria-label="공문함">${['', 'v', 'a'].map(x => `<button type="button" class="${g === x ? 'on' : ''}" aria-pressed="${g === x}" data-gmset="${esc(s.uid)}|${x}">${esc(GM_RL[x])}</button>`).join('')}</div></div>`)(gmRoleAcc(s.uid))}
       ${['daniel', 'jihyebit'].filter(o => !base.includes(o)).map(o => { const on = mv.includes(o);
         return `<div class="acs-r${on ? ' dif' : ''}"><span class="acs-ic material-symbols-rounded">edit_note</span><span class="acs-n"><b>회의록 · ${esc(ORGS[o] || o)} 열람</b><span>${on ? '읽기 · 댓글 허락함 (고치기는 안 됨)' : '다른 기관 회의록 — 켜면 읽기 · 댓글'}</span></span>
           <button type="button" class="acs-sw${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(ORGS[o] || o)} 회의록 열람" data-minview="${esc(s.uid)}|${o}|${on ? 0 : 1}"></button></div>`; }).join('')}
@@ -4230,6 +4283,7 @@ function accSheetRender(){
   box.querySelectorAll('[data-accu]').forEach(b => b.addEventListener('click', () => accToggle(b.dataset.accu, b.dataset.acck)));
   box.querySelectorAll('[data-accclr]').forEach(b => b.addEventListener('click', () => clearPageDeny(b.dataset.accclr)));
   box.querySelectorAll('[data-leadset]').forEach(b => b.addEventListener('click', () => { const [u, r] = b.dataset.leadset.split('|'); leadSetRole(u, r); }));
+  box.querySelectorAll('[data-gmset]').forEach(b => b.addEventListener('click', () => { const [u, r] = b.dataset.gmset.split('|'); gmSetRole(u, r); }));
   box.querySelectorAll('[data-minview]').forEach(b => b.addEventListener('click', () => { const [u, o, on] = b.dataset.minview.split('|'); minViewSet(u, o, on === '1'); }));
   const sb = box.querySelector('.acs-b'); if(sb) sb.scrollTop = keep;
   if(fkey){ const f = box.querySelector(`${fcls || '.acs-sw'}[data-acck="${fkey}"]`) || box.querySelector(`.acs-sw[data-acck="${fkey}"]`); if(f) try{ f.focus({ preventScroll:true }); }catch(_){} }
@@ -4238,13 +4292,26 @@ function accSheetRender(){
 /* 🗂 화면별 — 한 화면을 골라 기관 · 풀타임/협력교사 묶음마다 켜고 끄기 */
 function accPageViewHTML(pages0, list){
   const pages = [];   // 🔑 v177 «회의록» 바로 뒤에 «🔒 주임 회의록»
-  pages0.forEach(p => { pages.push(p); if(p.key === 'minutes') pages.push({ ...LEAD_COL, sec:p.sec }); });
+  pages0.forEach(p => { pages.push(p); if(p.key === 'minutes'){ pages.push({ ...LEAD_COL, sec:p.sec }); pages.push({ ...GM_COL, sec:p.sec }); } });
   const it = pages.find(p => p.key===ACC_PAGE) || pages[0];
   if(!it) return '';
   const chipsBySec = [];
   for(let i=0;i<pages.length;){ let j=i; while(j<pages.length && pages[j].sec===pages[i].sec) j++;
     chipsBySec.push(`<div class="acc-ps"><span>${esc(pages[i].sec)}</span>${pages.slice(i,j).map(p => `<button class="acc-pc${p.key===it.key?' on':''}" data-accpg="${esc(p.key)}">${esc(p.label)}</button>`).join('')}</div>`); i=j; }
   const groups = accGrouped(list);
+  if(it.gm){      // 📮 v270 공문함
+    const cnt = r => list.filter(s => s.role !== 'super' && gmRoleAcc(s.uid) === r).length;
+    const gl = groups.map(g => `<div class="acc-g"><div class="acc-gh"><b>${esc(g.label)}</b><span class="acc-gn">${g.list.filter(s => gmRoleAcc(s.uid)).length} / ${g.list.filter(s => s.role !== 'super').length}명</span></div><div class="acc-chs">${g.list.map(s => {
+      if(s.role === 'super') return `<span class="acc-ch lock" title="${ACC_TIP.super}">${esc(s.name||'')} <i>늘</i></span>`;
+      const r = gmRoleAcc(s.uid);
+      return `<button class="acc-ch ${r ? 'on ld ' + GM_CLS[r] : 'dim'}" data-gmu="${esc(s.uid)}" title="📮 공문함 — ${esc(GM_RL[r])} · 누르면 바꿔요">${esc(s.name||'')}<small>${esc(accRoleLab(s))}</small>${r ? ` <i>${esc(GM_RL[r])}</i>` : ''}</button>`; }).join('')}</div></div>`).join('');
+    return `<div class="acc-pgs">${chipsBySec.join('')}</div>
+      <div class="acc-pcard">
+        <div class="acc-ph"><b>📮 공문함</b><span class="acc-pd">문서24로 받은 공문 — 고른 분만 메뉴가 보이고 공문을 읽어요 (명단 밖은 제목도 못 봐요) · 수퍼관리자는 늘</span><span class="acc-pn">올리기 ${cnt('a')} · 보기 ${cnt('v')}</span></div>
+        <div class="acc-note">💡 이름을 누르면 «없음 · 보기 · 올리기»를 골라요. 공문함 ⚙ 설정과 같은 명단이에요.</div>
+        ${gl || '<div style="color:var(--tl);font-size:12.5px;padding:10px 0">조건에 맞는 선생님이 없어요.</div>'}
+      </div>`;
+  }
   if(it.lead){
     const cnt = r => list.filter(s => s.role !== 'super' && leadRoleAcc(s.uid) === r).length;
     const gl = groups.map(g => `<div class="acc-g"><div class="acc-gh"><b>${esc(g.label)}</b><span class="acc-gn">멤버 ${g.list.filter(s => leadRoleAcc(s.uid)).length} / ${g.list.filter(s => s.role !== 'super').length}명</span></div><div class="acc-chs">${g.list.map(s => {

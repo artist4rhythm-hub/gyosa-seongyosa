@@ -178,7 +178,7 @@ export async function pdfPages(file, onStep){
   await loadScript(PDFJS + 'pdf.min.js', () => !!window.pdfjsLib);
   window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
   const buf = await file.arrayBuffer();
-  const pdf = await window.pdfjsLib.getDocument({ data: buf, cMapUrl: PDFJS + 'cmaps/', cMapPacked: true,
+  const pdf = await window.pdfjsLib.getDocument({ data: buf, isEvalSupported: false, cMapUrl: PDFJS + 'cmaps/', cMapPacked: true,
     standardFontDataUrl: PDFJS + 'standard_fonts/' }).promise;
   const n = Math.min(pdf.numPages, 30);
   const out = [];

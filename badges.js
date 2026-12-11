@@ -85,7 +85,7 @@ async function fillUnreadOnce(db, uid){
 window.__fillUnreadOnce = fillUnreadOnce;
 
 async function computeBadges(db, uid){
-  const b = { message: 0, approval: 0, payreq: 0, minutes: 0, err: 0, myparents: 0, nhp: 0, consult: 0, leadmin: 0 };
+  const b = { message: 0, approval: 0, payreq: 0, minutes: 0, err: 0, myparents: 0, nhp: 0, consult: 0, leadmin: 0, gongmun: 0 };
 
   /* 내 계정 + 회계 담당자 여부를 먼저 확인 (지급 대기 집계에 필요) */
   let me = null, isPayMgr = false;
@@ -164,6 +164,9 @@ async function computeBadges(db, uid){
 
   /* 🔒 v175 주임 회의록 — 멤버인지 · 주제만 공유받았는지 (사이드바에 보일지) + 내 임무 · 새 소식 (따로 불러와서) */
   try { const m = await import('./lead-badge.js?v=177'); b.leadmin = await m.badgeFor(db, uid, me, leadN); } catch(e){}
+
+  /* 📮 v270 공문함 — 보는 분인지 (사이드바에 보일지) + 안 읽은 공문 */
+  try { const m = await import('./gongmun-badge.js?v=270'); b.gongmun = await m.badgeFor(db, uid, me); } catch(e){}
 
   /* 🩺 v121 수퍼관리자 — 오류 알림판에 새로 들어온 오류 (마지막으로 알림판을 본 뒤 · 최근 7일) */
   if(me && me.role === 'super'){

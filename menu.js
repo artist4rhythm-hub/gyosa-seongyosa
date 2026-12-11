@@ -46,6 +46,10 @@ const MENU = [
       { key:'leadmin', label:'주임 회의록', label2:'공유받은 주제', icon:'lock', href:'minutes.html?book=lead', badge:'leadmin', lead:true, acc:false,
         desc:'주임 멤버끼리 쓰는 회의록 — 회의록 기능 그대로 · 주제 하나만 따로 공유 · 고친 기록',
         tabs:['주임 회의록 목록','주제 공유','멤버 관리','고친 기록'] },
+      // 📮 v270 공문함 — 문서24로 받은 공문 · 수퍼관리자가 고른 분에게만 보임 · 접근 권한 표에는 안 나옴
+      { key:'gongmun', label:'공문함', icon:'markunread_mailbox', href:'gongmun.html', badge:'gongmun', gm:true, acc:false,
+        desc:'문서24로 받은 교육청 공문 — 승인된 분만 · 공문 PDF 바로 보기 · 읽음 · 담당 · 기한 · 처리',
+        tabs:['전체','안 읽음','할 일 있음','처리 끝'] },
       { key:'nhp', label:'나학평', icon:'menu_book', href:'nhp.html', badge:'nhp', orgs:['daniel'],
         desc:'나의 학교생활 평가서 — 과목 담당 입력 · 담임 · 검토관 · 최종 승인 · PDF · 영문판 · 지난 나학평',
         tabs:['내 할 일','진행 현황','출력 · 원본','지난 나학평','학기 설정'] },
@@ -161,6 +165,14 @@ function leadMenuState(u){
   try{ const j = JSON.parse(localStorage.getItem('gyosa_lead') || 'null'); if(j && j.uid === u.uid && (j.s === 'm' || j.s === 's')) return j.s; }catch(e){}
   return '';
 }
+/* 📮 v270 공문함 — 사이드바에 보일지 (이 기기에 기억한 확인 결과: gongmun-badge.js · 공문함 화면이 고친다) */
+function gmMenuState(u){
+  u = u || (typeof SB_USER !== 'undefined' ? SB_USER : null);
+  if(!u) return '';
+  if(u.role === 'super') return 'm';
+  try{ const j = JSON.parse(localStorage.getItem('gyosa_gm') || 'null'); if(j && j.uid === u.uid && j.s === 'm') return 'm'; }catch(e){}
+  return '';
+}
 function menuLabelOf(it, u){
   if(!it || !it.lead) return (it && it.label) || '';
   return leadMenuState(u) === 'm' ? it.label : (it.label2 || it.label);
@@ -181,6 +193,7 @@ function menuOrgsOf(u){ return (u && Array.isArray(u.orgs) && u.orgs.length) ? u
 function menuAccess(it, u){
   if(!it) return { ok:false, kind:'role' };
   if(it.lead) return leadMenuState(u) ? { ok:true, kind:'base' } : { ok:false, kind:'role' };   // 🔒 v175 주임 회의록
+  if(it.gm) return gmMenuState(u) ? { ok:true, kind:'base' } : { ok:false, kind:'role' };       // 📮 v270 공문함
   const adm = !!(it.admin || it.groupAdmin);
   if(!u) return { ok:!adm, kind:'base' };
   if(u.role === 'super') return { ok:true, kind:'super' };
@@ -232,5 +245,6 @@ window.menuAccess = menuAccess;
 window.menuCanSee = menuCanSee;
 window.menuOrgsOf = menuOrgsOf;
 window.leadMenuState = leadMenuState;
+window.gmMenuState = gmMenuState;
 window.menuLabelOf = menuLabelOf;
 window.MENU_ADMIN_ROLES = MENU_ADMIN_ROLES;
