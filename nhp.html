@@ -890,6 +890,10 @@ html[data-theme="dark"] .stp-nx{background:#2A2618;border-color:#5C4A12;color:#E
 .sj-bar.v2 .sj-tabs button{font-weight:700}.sj-n{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:var(--sb-green);color:#fff;font-size:11px;line-height:18px;text-align:center;margin-left:2px}
 .cg2{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1.5px solid #F0C36D;background:#FFF8E5;border-radius:12px;padding:9px 14px;font-size:13.5px;margin-bottom:12px;color:#4A3A0A}
 .cg2 b{color:#8A5A00}.cg2 small{font-size:12px;color:#7A6A3A}.cg2 small b{color:#8A5A00}
+.due-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.due-bar small{color:var(--ink-3);font-weight:400}
+.due-l{max-height:44vh;overflow:auto;border:1px solid var(--line,#E3E0D8);border-radius:10px}
+.due-r{display:flex;gap:10px;align-items:flex-start;padding:9px 12px;border-bottom:1px solid var(--line,#E3E0D8);cursor:pointer}.due-r:last-child{border-bottom:0}.due-r.me{opacity:.6;cursor:default}
+.due-r input{margin-top:3px;flex:none}.due-r small{color:var(--ink-3)}.due-r i{display:block;font-style:normal;font-size:12px;color:var(--ink-3);margin-top:2px;line-height:1.4}
 .nh-btn.cg2-b{border-color:#C9962A;color:#6B4A00;background:#fff}.nh-btn.cg2-b.on{background:#8A5A00;border-color:#8A5A00;color:#fff}
 .cg2-on [data-lv]:not(.cg2-c),.cg2-on [data-sc]:not(.cg2-c),.cg2-on textarea[data-nr]:not(.cg2-c){opacity:.3}
 .cg2-on .cg2-c{outline:2.5px solid #F0A020;outline-offset:1px;opacity:1}
@@ -1215,9 +1219,9 @@ import { getFirestore, initializeFirestore, doc, getDoc, getDocs, setDoc, addDoc
   onSnapshot, serverTimestamp, Timestamp, writeBatch, runTransaction, orderBy, limit }
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { cachedCol } from './listcache.js?v=137';
-import * as C from './nhp-core.js?v=268';
-import * as P from './nhp-print.js?v=268';
-import * as ENTRY from './nhp-entry.js?v=268';
+import * as C from './nhp-core.js?v=269';
+import * as P from './nhp-print.js?v=269';
+import * as ENTRY from './nhp-entry.js?v=269';
 import * as ACTS from './nhp-acts.js?v=238';
 import * as SETUP from './nhp-setup.js?v=253b';
 import * as EDIT from './nhp-edition.js?v=212';
@@ -1671,7 +1675,7 @@ function headHTML(on, mode){
   const st = headStats();
   const tab = (k, l, bd, cls) => `<button data-go="${k}" class="${on === k ? 'on' : ''}">${l}${bd ? `<span class="bd${cls ? ' ' + cls : ''}">${bd}</span>` : ''}</button>`;
   const due = t && t.due && t.due.entry && /^\d{4}-\d{2}-\d{2}$/.test(t.due.entry) ? (() => {
-    const days = Math.ceil((new Date(t.due.entry + 'T23:59:59') - new Date()) / 864e5), [, mm, d] = t.due.entry.split('-').map(Number);
+    const days = dueDays(t.due.entry), [, mm, d] = t.due.entry.split('-').map(Number);
     const wd = '일월화수목금토'[new Date(t.due.entry + 'T00:00:00').getDay()];
     return `<span class="${days < 0 ? 'r' : days <= 14 ? 'w' : ''}">입력 마감 ${mm}/${d}(${wd}) · ${days < 0 ? `${-days}일 지남` : days === 0 ? '오늘' : `${days}일 남음`}</span>`; })() : '';
   const stl = t ? `<div class="nh-stl"><span><b>${esc(C.termLabel(t))}</b></span>${t.src === 'import' ? '<span>지난 자료</span>' : st && st.tot ? `<span>전체 입력 <b>${st.pct}%</b></span><span>검토 기다림 <b>${st.wait}</b>칸</span>${due}` : ''}</div>` : '';
@@ -1695,10 +1699,11 @@ function bindHead(){
 }
 
 /* ═══ 🏠 내 할 일 ═══ */
+/* v269 마감까지 남은 날 — 달력 날짜로 센다 (마감 날 = 0 · 다음 날 = -1). 예전에는 시각으로 세어 마감 날에 «1일 남음», 다음 날에 «오늘»로 하루씩 늦게 보였음 */
+function dueDays(d){ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); if(!m) return NaN; const n = new Date(); return Math.round((new Date(+m[1], +m[2] - 1, +m[3]) - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5); }
 function dueText(d){
   if(!d) return '';
-  const t = new Date(d + 'T23:59:59'), n = new Date();
-  const days = Math.ceil((t - n) / 864e5);
+  const days = dueDays(d); if(isNaN(days)) return '';
   if(days < 0) return `<span class="ch red">마감 ${-days}일 지남</span>`;
   if(days === 0) return `<span class="ch warn">오늘 마감</span>`;
   return `<span class="ch ${days <= 3 ? 'warn' : 'gray'}">D-${days}</span>`;
@@ -1713,6 +1718,65 @@ function cardHTML(s){
     <div class="m"><b style="color:var(--ink)">${esc(C.secLabel(sec))}</b>${A.stateChip(s)}${s.state !== 'done' ? dueText(due) : ''}</div>
     ${s.state === 'draft' ? `<div class="nh-bar" title="${dn}/${tot}명"><i style="width:${pct}%"></i></div><div class="m">${dn} / ${tot}명 채움</div>` : `<div class="m">${esc((s.teacherUids || []).map(A.staffName).filter(Boolean).join(', '))}</div>`}
   </div>`;
+}
+/* ⏰ v269 마감 지난 칸 알림 — 나학평 담당이 «내 할 일»에서 눌러 보냄 (저절로 보내지 않음)
+   · 작성 중인 칸(입력 마감 지남) → 맡은 선생님 · 검토 중 / 최종 검토 중인 칸(그 마감 지남) → 지금 차례인 분
+   · 받는 분만 읽는 알림(nhpNotifs kind 'due') + 휴대폰 알림 · 칸 내용은 건드리지 않음 · 마지막으로 알린 때만 학기에 적음(dueNote) */
+const dueOfSub = s => { const d = A.TERM && A.TERM.due; return !d ? '' : s.state === 'draft' ? d.entry : s.state === 'final' ? d.final : d.review; };
+const dueLate = d => { const n = dueDays(d); return isNaN(n) ? 0 : -n; };      // 지난 날 수 (안 지났으면 0 이하)
+function overdueCells(){
+  const t = A.TERM; if(!t || t.src === 'import' || t.status === 'closed' || !t.due) return [];
+  return A.SUBS.filter(s => !s.removed && (s.state === 'draft' || s.state === 'review' || s.state === 'final'))
+    .map(s => ({ s, days: dueLate(dueOfSub(s)), to: C.uniq(s.state === 'draft' ? (s.teacherUids || []) : ((s.turn || []).length ? s.turn : C.turnOf(s))) })).filter(x => x.days > 0);
+}
+const dueNoteText = () => { const n = A.TERM && A.TERM.dueNote; if(!n || !n.at) return ''; const d = new Date(n.at); if(isNaN(d)) return '';
+  return `마지막 알림 ${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} · ${A.staffName(n.by) || ''} · ${Number(n.n) || 0}분께`; };
+function dueBarHTML(){
+  if(!A.isMgr) return ''; const L = overdueCells(); if(!L.length) return '';
+  const nd = L.filter(x => x.s.state === 'draft').length, nr = L.length - nd, who = C.uniq(L.flatMap(x => x.to)).filter(u => u !== A.CU.uid).length, last = dueNoteText();
+  return `<div class="nh-warn due-bar">⏰ <span><b>마감이 지난 칸 ${L.length}개</b> — ${[nd ? `작성 중 ${nd}칸` : '', nr ? `검토 중 ${nr}칸` : ''].filter(Boolean).join(' · ')} · 선생님 ${who}분${last ? ` <small>(${esc(last)})</small>` : ''}</span><span class="nh-sp"></span><button class="nh-btn sm g" data-act="duenote">📣 선생님께 알리기…</button></div>`;
+}
+let DUE_BUSY = false;
+function dueDialog(){
+  if(!A.isMgr) return; const L = overdueCells(); if(!L.length) return A.toast('마감이 지난 칸이 없어요');
+  let by = {}; L.forEach(x => x.to.forEach(u => { (by[u] = by[u] || []).push(x); }));
+  const termId = A.TERM.id;
+  const none = L.filter(x => !x.to.length);
+  const uids = Object.keys(by).sort((a, b) => (A.staffName(a) || '').localeCompare(A.staffName(b) || '', 'ko'));
+  const lab = x => `${A.whereOf(x.s)} ${A.subLabel(x.s)}`.trim();
+  const n = A.TERM.dueNote, recent = n && n.at && (Date.now() - new Date(n.at).getTime()) < 12 * 36e5;
+  const m = A.modal('⏰ 마감이 지난 칸 — 선생님께 알리기', `
+    <div class="nh-desc">고른 선생님께 <b>나학평 알림과 휴대폰 알림</b>을 한 번 보내요. 칸의 내용 · 상태는 바뀌지 않아요. 저절로 다시 보내지 않아요.</div>
+    ${recent ? `<div class="nh-warn" style="margin:8px 0">${esc(dueNoteText())} — 조금 전에 알렸어요. 다시 보낼 분만 골라 주세요.</div>` : ''}
+    <div class="frow" style="margin:8px 0;align-items:center"><b>받는 분 ${uids.filter(u => u !== A.CU.uid).length}분</b><span class="nh-sp"></span><button class="nh-btn xs" data-dall="1">모두 고르기</button><button class="nh-btn xs" data-dall="0">모두 풀기</button></div>
+    <div class="due-l">${uids.map(u => { const a = by[u], d = a.filter(x => x.s.state === 'draft'), r = a.filter(x => x.s.state !== 'draft'), me = u === A.CU.uid;
+      return `<label class="due-r${me ? ' me' : ''}"><input type="checkbox" data-du="${esc(u)}"${me ? ' disabled' : ' checked'}><span><b>${esc(A.staffName(u) || '(이름 없음)')}</b>${me ? ' <small>(나)</small>' : ''} <small>${[d.length ? `작성 중 ${d.length}칸` : '', r.length ? `검토 ${r.length}칸` : ''].filter(Boolean).join(' · ')} · 가장 늦은 칸 ${Math.max(...a.map(x => x.days))}일 지남</small><i>${esc(a.slice(0, 6).map(lab).join(', '))}${a.length > 6 ? ` 밖에 ${a.length - 6}칸` : ''}</i></span></label>`; }).join('') || '<div class="nh-desc">알릴 분이 없어요.</div>'}</div>
+    ${none.length ? `<div class="nh-desc" style="margin-top:8px">맡은 선생님이 정해지지 않은 칸 ${none.length}개는 알릴 분이 없어요: ${esc(none.slice(0, 5).map(lab).join(', '))}${none.length > 5 ? ' …' : ''}</div>` : ''}
+    <div class="fl" style="margin-top:10px"><label>덧붙일 말 <small>(없어도 돼요)</small></label><input class="nh-in" data-dmsg maxlength="120" placeholder="예: 내일까지 부탁드려요"></div>`,
+    '<button class="nh-btn" data-c>닫기</button><button class="nh-btn p" data-dsend>📣 알림 보내기</button>');
+  const box = m.box; box.querySelector('[data-c]').onclick = () => m.close();
+  box.querySelectorAll('[data-dall]').forEach(b => b.onclick = () => box.querySelectorAll('[data-du]:not(:disabled)').forEach(c => { c.checked = b.dataset.dall === '1'; }));
+  box.querySelector('[data-dsend]').onclick = async () => {
+    if(DUE_BUSY) return;
+    if(!A.TERM || A.TERM.id !== termId){ m.close(); return A.toast('학기가 바뀌었어요 — 다시 열어 주세요', 'err'); }
+    by = {}; overdueCells().forEach(x => x.to.forEach(u => { (by[u] = by[u] || []).push(x); }));      // 창을 연 사이 넘긴 칸은 빼고 (지금 기준으로 다시)
+    const to = [...box.querySelectorAll('[data-du]:checked')].map(c => c.dataset.du).filter(u => u !== A.CU.uid && by[u]);
+    if(!to.length) return A.toast('받는 분을 한 분 이상 골라 주세요 (그새 마감 지난 칸이 없어진 분은 빠져요)', 'err');
+    const msg = (box.querySelector('[data-dmsg]').value || '').trim().slice(0, 120);
+    DUE_BUSY = true; const btn = box.querySelector('[data-dsend]'); btn.disabled = true; btn.textContent = '보내는 중…';
+    try{
+      for(let i = 0; i < to.length; i += 300){
+        const bt = writeBatch(db);
+        to.slice(i, i + 300).forEach(u => { const a = by[u], d = a.filter(x => x.s.state === 'draft').length, r = a.length - d;
+          const text = `${[d ? `작성 중 ${d}칸` : '', r ? `검토할 ${r}칸` : ''].filter(Boolean).join(' · ')}이 마감을 지났어요 — ${a.slice(0, 4).map(lab).join(', ')}${a.length > 4 ? ` 밖에 ${a.length - 4}칸` : ''}${msg ? ' · ' + msg : ''}`;
+          bt.set(doc(collection(db, 'nhpNotifs')), { toUid: u, fromUid: A.CU.uid, fromName: A.CU.name || '', kind: 'due', termId, subjectId: a.length === 1 ? a[0].s.id : '', text: text.slice(0, 300), read: false, createdAt: serverTimestamp() }); });
+        await bt.commit();
+      }
+    }catch(e){ DUE_BUSY = false; btn.disabled = false; btn.textContent = '📣 알림 보내기'; return A.toast('알림을 보내지 못했어요 — ' + A.errText(e), 'err'); }
+    try{ notifyStaff(auth, db, { uids: to, kind: 'etc', title: '⏰ 나학평 — 마감이 지난 칸이 있어요', body: `«내 할 일»에서 확인해 주세요${msg ? ' · ' + msg : ''}`, link: 'nhp.html' }); }catch(e){}
+    try{ await updateDoc(doc(db, 'nhpTerms', termId), { dueNote: { at: new Date().toISOString(), by: A.CU.uid, n: to.length } }); A.TERM.dueNote = { at: new Date().toISOString(), by: A.CU.uid, n: to.length }; }catch(e){}
+    DUE_BUSY = false; m.close(); A.toast(`${to.length}분께 알렸어요 ✓`); softRender();
+  };
 }
 /* v144 한 칸 카드 — 줄 맞춤용 (같은 높이) */
 function rowCellHTML(s, label, sub){
@@ -1762,16 +1826,17 @@ function homeHTML(){
   const t = A.TERM;
   let h = '';
   h += undoBarHTML();
+  h += dueBarHTML();
   if(t.src === 'import') h += `<div class="nh-info">🗂 이 학기는 <b>예전 나학평에서 옮겨 온 지난 자료</b>예요. «🗂 지난 나학평»에서 학생별 원본을 보고 출력본(가리기 · 고치기 · 영문)을 만들 수 있어요.</div>`;
   if(A.NOTIFS.length){
     h += `<div class="nh-sec">🔔 <b>알림</b> ${A.NOTIFS.length}개 <span class="nh-sp"></span><button class="nh-btn xs ghost" data-act="readall">모두 읽음</button></div>`;
-    h += A.NOTIFS.slice(0, 8).map(n => `<div class="nh-note" data-notif="${esc(n.id)}"><div style="font-size:18px">${n.kind === 'redo' ? '↩️' : n.kind === 'done' ? '✅' : n.kind === 'tm' ? '⏱' : n.kind === 'undo' ? '↩' : '🔓'}</div><div><b>${esc(n.kind === 'redo' ? '수정 요청' : n.kind === 'done' ? '승인 완료' : n.kind === 'tm' ? '그때 모습으로 되살림' : n.kind === 'undo' ? '방금 한 것을 되돌림' : '다시 열림')}</b> · ${esc(n.text || '')}<small>${esc(n.fromName || '')}</small></div></div>`).join('');
+    h += A.NOTIFS.slice(0, 8).map(n => `<div class="nh-note" data-notif="${esc(n.id)}"><div style="font-size:18px">${n.kind === 'redo' ? '↩️' : n.kind === 'done' ? '✅' : n.kind === 'tm' ? '⏱' : n.kind === 'undo' ? '↩' : n.kind === 'due' ? '⏰' : '🔓'}</div><div><b>${esc(n.kind === 'redo' ? '수정 요청' : n.kind === 'done' ? '승인 완료' : n.kind === 'tm' ? '그때 모습으로 되살림' : n.kind === 'undo' ? '방금 한 것을 되돌림' : n.kind === 'due' ? '마감이 지났어요' : '다시 열림')}</b> · ${esc(n.text || '')}<small>${esc(n.fromName || '')}</small></div></div>`).join('');
   }
   /* 📥 v245 학기 마지막 날 — 내 반 출결을 한 번 더 가져와야 함 */
   const attDue = mine.filter(s => { const a = C.attPullState(s, t); return a && a.k === 'due'; });
   if(attDue.length) h += `<div class="nh-warn" data-atthome>📥 <b>학기 마지막 날(${esc(C.mdKo(t.end))})이 됐어요 — 출결을 한 번 더 가져와 주세요.</b> 학기 끝까지의 출결이 성적표에 들어가야 해요.<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${attDue.map(s => `<button class="nh-btn sm g" data-open="${esc(s.id)}">${esc(C.secLabel(A.secOf(s.secId)))} 출결 칸 열기</button>`).join('')}</div></div>`;
   // 요약 줄 (한 번만)
-  const dd = t.due && t.due.entry ? (() => { const days = Math.ceil((new Date(t.due.entry + 'T23:59:59') - new Date()) / 864e5); const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(t.due.entry); return `${m ? `${+m[1]}월 ${+m[2]}일` : esc(t.due.entry)} <small style="color:${days < 0 ? 'var(--danger)' : '#8A6410'}">${days < 0 ? `${-days}일 지남` : days === 0 ? '오늘' : 'D-' + days}</small>`; })() : '<small>정하지 않음</small>';
+  const dd = t.due && t.due.entry ? (() => { const days = dueDays(t.due.entry); const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(t.due.entry); return `${m ? `${+m[1]}월 ${+m[2]}일` : esc(t.due.entry)} <small style="color:${days < 0 ? 'var(--danger)' : '#8A6410'}">${days < 0 ? `${-days}일 지남` : days === 0 ? '오늘' : 'D-' + days}</small>`; })() : '<small>정하지 않음</small>';
   h += `<div class="hsum"><div><span>내가 쓸 칸</span><b>${toWrite.length}칸</b></div><div><span>내가 검토할 칸</span><b>${turn.length}칸</b></div><div><span>입력 마감</span><b>${dd}</b></div><div><span>수정 요청</span><b${redo.length ? ' style="color:var(--danger)"' : ''}>${redo.length}칸</b></div></div>`;
   if(mine.length || turn.length) h += `<div class="rvbar"><span class="rvbar-t">🖨 <b>검토용 출력</b><small>내 칸만 · 모든 쪽에 «검토용» 표시</small></span><span class="nh-sp"></span>${mine.length ? `<button class="nh-btn sm" data-rvp="mine">✍️ 내가 맡은 칸 ${mine.length}</button>` : ''}${turn.filter(s => !mine.includes(s)).length ? `<button class="nh-btn sm" data-rvp="turn">🧐 내가 검토할 칸 ${turn.filter(s => !mine.includes(s)).length}</button>` : ''}</div>`;
   if(turn.length){
@@ -2391,6 +2456,7 @@ document.addEventListener('click', async e => {
   if(t.dataset.notif){ const n = A.NOTIFS.find(x => x.id === t.dataset.notif); if(n){ A.readNotif(n); if(n.subjectId) A.go('s/' + n.subjectId); } return; }
   const a = t.dataset.act;
   if(a === 'newterm'){ SETUP.openWizard(A); return; }
+  if(a === 'duenote') return dueDialog();
   if(a === 'readall'){ A.NOTIFS.forEach(n => A.readNotif(n)); return; }
 });
 document.addEventListener('change', e => {

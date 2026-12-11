@@ -2243,8 +2243,14 @@ async function saveMarkAt(path, v){
   }catch(e){ A.toast('학기 중 기록을 저장하지 못했어요 — ' + A.errText(e), 'err'); }
 }
 const canMark = () => SUB.state !== 'done' && (CAN.teacher || A.isMgr);
+/* 📝 v269 학기 중 기록의 점수 칸 — 시험 종류가 여럿이면 모든 시험의 항목 (그 학생이 보는 시험만 열림) · 하나뿐이면 예전 그대로 */
+function mkCols(st){
+  if(!C.examMany(st)) return C.scoreCols((st || {}).score).map(c => ({ c, x: C.EX_MAIN, lab: c.t }));
+  const out = []; C.examsOf(st).forEach((x, i) => C.scoreCols(x.sc).forEach(c => { if(!out.some(k => k.c.id === c.id)) out.push({ c, x: x.id, lab: `${EXL[i] || i + 1} · ${c.t || ''}`, ex: C.examName(x, i) }); }));
+  return out;
+}
 function marksHTML(){
-  const st = SUB.setup || {}; const items = st.items || []; const cols = C.scoreCols(st.score);
+  const st = SUB.setup || {}; const items = st.items || []; const cols = C.scoreCols(st.score); const MC = mkCols(st);
   const S = MARKS.sessions;
   if(!MK_SES || !S.find(s => s.id === MK_SES)) MK_SES = S.length ? S[S.length - 1].id : '';
   const ses = S.find(s => s.id === MK_SES);
@@ -2267,13 +2273,15 @@ function marksHTML(){
     h += `<div class="nh-tw" style="margin-top:8px;max-height:60vh"><table class="nh-t mk-tb" data-grid="mk"><thead><tr><th class="fc">평가 항목</th>${SIDS.map(sid => `<th class="c sv">${esc(shortName(sid))}</th>`).join('')}</tr></thead><tbody>${rowsH.join('')}</tbody></table></div>
       ${canMark() ? `<div class="nh-desc" style="margin-top:6px">이 회차에 볼 항목만 고를 수도 있어요: <button class="nh-btn xs" data-ej="mkitems">항목 고르기</button></div>` : ''}`;
   }
-  if(cols.length && (SUB.type === 'S' || SUB.type === 'M')){
-    h += `<div class="nh-tw" style="margin-top:10px"><table class="nh-t"><thead><tr><th class="fc">학생</th>${cols.map(c => `<th class="c">${esc(c.t)}</th>`).join('')}</tr></thead><tbody>${SIDS.map(sid => `<tr><td class="fc"><b>${esc(A.stuName(sid))}</b></td>${cols.map(c => `<td class="c"><input class="nh-in num" inputmode="decimal" data-mksc="${esc(sid)}" data-col="${esc(c.id)}" value="${esc((((MARKS.sc[sid] || {})[ses.id]) || {})[c.id] ?? '')}"${dis}></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  if(MC.length && (SUB.type === 'S' || SUB.type === 'M')){
+    h += `<div class="nh-tw" style="margin-top:10px"><table class="nh-t"><thead><tr><th class="fc">학생</th>${MC.map(k => `<th class="c"${k.ex ? ` title="${esc(k.ex)}"` : ''}>${esc(k.lab)}</th>`).join('')}</tr></thead><tbody>${SIDS.map(sid => `<tr><td class="fc"><b>${esc(A.stuName(sid))}</b></td>${MC.map(k => C.takes(st, row(sid), k.x) || k.x === C.EX_MAIN && !C.examMany(st)
+      ? `<td class="c"><input class="nh-in num" inputmode="decimal" data-mksc="${esc(sid)}" data-col="${esc(k.c.id)}" value="${esc((((MARKS.sc[sid] || {})[ses.id]) || {})[k.c.id] ?? '')}"${dis}></td>`
+      : `<td class="c ix-off" title="${esc(A.stuName(sid))} — 이 시험은 보지 않아요">—</td>`).join('')}</tr>`).join('')}</tbody></table></div>${C.examMany(st) ? '<div class="nh-desc" style="margin-top:6px">시험 종류(A · B…)마다 그 시험을 보는 학생만 넣어요. «—»는 그 학생이 보지 않는 시험이에요.</div>' : ''}`;
   }
   return h + '</div>';
 }
 function marksAverage(){
-  const st = SUB.setup || {}; const items = st.items || []; const cols = C.scoreCols(st.score);
+  const st = SUB.setup || {}; const items = st.items || []; const cols = mkCols(st).map(k => k.c);
   const out = {};
   SIDS.forEach(sid => {
     const e = {}, s = {};
@@ -2285,10 +2293,10 @@ function marksAverage(){
 }
 async function marksFill(){
   const avg = marksAverage();
-  const st = SUB.setup || {}; const items = st.items || []; const cols = C.scoreCols(st.score);
+  const st = SUB.setup || {}; const items = st.items || []; const MC = mkCols(st); const exOf = {}; MC.forEach(k => { exOf[k.c.id] = k.x; });
   const m = A.modal('🧮 학기 중 기록 평균', `<div class="nh-desc">학생마다 <b>넣은 회차들만의 평균</b>이에요 (회차 ${MARKS.sessions.length}번 중 · 빈 회차는 세지 않음 · 5단계는 반올림해서 제안). 1회만 넣은 학생은 그 값 그대로, 아무것도 안 넣은 학생 · 항목은 비워 둬요 (·). 학기 말 평가에 채우면 선생님이 하나씩 고칠 수 있어요.</div>
-    <div class="nh-tw" style="max-height:55vh"><table class="nh-t"><thead><tr><th class="fc">학생</th>${items.map(it => `<th class="c sv" title="${esc(it.t)}">${esc(it.t.slice(0, 8))}…</th>`).join('')}${cols.map(c => `<th class="c">${esc(c.t)}</th>`).join('')}</tr></thead>
-    <tbody>${SIDS.map(sid => `<tr><td class="fc"><b>${esc(A.stuName(sid))}</b></td>${items.map(it => { const r = avg[sid].e[it.id]; return `<td class="c">${r ? `<span class="lv v${r.lv}" style="cursor:default" title="평균 ${r.avg} · ${r.n}회">${r.lv}</span>` : '·'}</td>`; }).join('')}${cols.map(c => `<td class="c">${esc(avg[sid].s[c.id] || '·')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`,
+    <div class="nh-tw" style="max-height:55vh"><table class="nh-t"><thead><tr><th class="fc">학생</th>${items.map(it => `<th class="c sv" title="${esc(it.t)}">${esc(it.t.slice(0, 8))}…</th>`).join('')}${MC.map(k => `<th class="c"${k.ex ? ` title="${esc(k.ex)}"` : ''}>${esc(k.lab)}</th>`).join('')}</tr></thead>
+    <tbody>${SIDS.map(sid => `<tr><td class="fc"><b>${esc(A.stuName(sid))}</b></td>${items.map(it => { const r = avg[sid].e[it.id]; return `<td class="c">${r ? `<span class="lv v${r.lv}" style="cursor:default" title="평균 ${r.avg} · ${r.n}회">${r.lv}</span>` : '·'}</td>`; }).join('')}${MC.map(k => `<td class="c${C.takes(st, row(sid), k.x) ? '' : ' ix-off'}">${C.takes(st, row(sid), k.x) ? esc(avg[sid].s[k.c.id] || '·') : '—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`,
     CAN.edit ? `<button class="nh-btn" data-c>닫기</button><button class="nh-btn" data-fill="empty">빈 칸만 채우기</button><button class="nh-btn p" data-fill="all">모두 덮어 채우기</button>` : `<button class="nh-btn" data-c>닫기</button>`, 'wide');
   const c = m.box.querySelector('[data-c]'); if(c) c.onclick = () => m.close();
   m.box.querySelectorAll('[data-fill]').forEach(b => b.onclick = async () => {
@@ -2297,7 +2305,7 @@ async function marksFill(){
     tmSnap('bulk', cloneV(ENT.rows || {}));
     SIDS.forEach(sid => {
       Object.entries(avg[sid].e).forEach(([it, r]) => { if(ixSkip(sid, it)) return; if(all || !(row(sid).e || {})[it]){ put(`rows.${sid}.e.${it}`, r.lv); n++; } });
-      Object.entries(avg[sid].s).forEach(([col, v]) => { if(!C.takes(st, row(sid), C.EX_MAIN)) return; if(all || !String((row(sid).s || {})[col] ?? '').trim()){ put(`rows.${sid}.s.${col}`, v); n++; } });
+      Object.entries(avg[sid].s).forEach(([col, v]) => { if(!C.takes(st, row(sid), exOf[col] || C.EX_MAIN)) return; if(all || !String((row(sid).s || {})[col] ?? '').trim()){ put(`rows.${sid}.s.${col}`, v); n++; } });
     });
     await flush(); m.close(); A.toast(`${n}칸을 채웠어요 ✓ — «✏️ 입력»에서 확인하세요`); TAB = 'in'; draw();
   });
