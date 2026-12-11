@@ -333,7 +333,7 @@ function paint(){
       ${agOn() ? `<button class="mt-btn ag-tg" data-e="agtog" id="ed-agtg" aria-controls="ed-ag" title="올라온 안건 — 보면서 쓰기">📮<span class="lb"> 안건</span> <b></b></button>` : ''}
       <button class="mt-btn" data-e="preview" title="문서로 미리보기">👁<span class="lb"> 문서로 미리보기</span></button>
       <button class="mt-btn" data-e="keep" title="게시하지 않고 나만 보이게 두기 — 목록 위 «내 임시 저장»에서 이어서 써요">📝<span class="lb"> 임시 저장</span></button>
-      <button class="mt-btn p" data-e="save">${pubLabel()}</button></div>
+      <span class="ed-jdw"></span><button class="mt-btn p" data-e="save">${pubLabel()}</button></div>
     <div class="ed-cols"><div class="ed-main">
     <div id="ed-rs"></div>
     <section class="ed-sec"><div class="ed-sh"><i>1</i>회의</div>
@@ -354,10 +354,11 @@ function paint(){
     <section class="ed-sec"><div class="ed-sh"><i>3</i>주제 <span>Tab 들여쓰기 · Shift+Tab 내어쓰기 — 번호는 (1) → 1) → I. → (I) 로 저절로 · Pages · 한글에서 복사해 붙여도 번호를 알아봐요</span></div>
       <div id="ed-topics">${ED.topics.map(topicHTML).join('')}</div>
       <button type="button" class="addb" data-e="addtopic">＋ 주제 추가</button> <button type="button" class="addb" data-e="pick">↩ 이전 회의 주제 가져오기</button></section>
-    <div class="ed-foot"><span id="ed-note" style="flex:1"></span><button class="mt-btn" data-e="keep">📝<span class="lb"> 임시 저장</span></button><button class="mt-btn p" data-e="save">${pubLabel()}</button></div>
+    <div class="ed-foot"><span id="ed-note" style="flex:1"></span><span class="ed-jdw"></span><button class="mt-btn" data-e="keep">📝<span class="lb"> 임시 저장</span></button><button class="mt-btn p" data-e="save">${pubLabel()}</button></div>
     </div>${agOn() ? `<aside class="ed-ag" id="ed-ag" aria-label="올라온 안건"></aside><div class="ed-agbg" data-e="agclose"></div>` : ''}</div>
   </div>`;
   ED.topics.forEach(t => { const el = R.querySelector(`.et[data-tid="${t.id}"]`); if(el) hydrate(el, t); });
+  jdCheck();
   paintAtt(); paintCont(); renumAll(); note();
   bind(); fit(); paintAg();
 }
@@ -718,6 +719,25 @@ function dirty(){
   ED._st = setTimeout(() => srvSave(), Date.now() - (ED._try || 0) > 20000 ? 0 : 3000);
 }
 const pubLabel = () => ED.isNew ? '게시' : '고친 것 게시';
+/* 📣 v266 게시할 때마다 «잔디에도 알리기»를 고름 — 새 회의록은 처음에 켬 · 고쳐 게시는 처음에 끔 (오타만 고쳤을 때 방이 시끄럽지 않게).
+   그 기관 잔디 알림이 꺼져 있거나 주임 회의록이면 체크 자체를 그리지 않음 */
+function jdPaint(){
+  if(!R) return;
+  const on = !!(ED && ED.jdAvail);
+  R.querySelectorAll('.ed-jdw').forEach(w => {
+    w.innerHTML = on ? `<label class="ed-jd${ED.jd ? ' on' : ''}" title="${ED.isNew ? '게시하면서 이 기관 잔디 방에 요약과 바로가기를 올려요' : '고친 회의록을 «✏️ 고친 회의록» 표시로 잔디 방에 다시 올려요'}"><input type="checkbox" data-jdp ${ED.jd ? 'checked' : ''}> 잔디에도 알리기<span class="lb"> · ${esc(X.C.MORG[ED.org] || '')} 방</span></label>` : '';
+  });
+}
+function jdCheck(){
+  if(!ED) return;
+  const E = ED, org = E.org;
+  if(typeof X.jandiOn !== 'function' || org === 'lead'){ E.jdAvail = false; jdPaint(); return; }
+  E.jdAvail = false;      // 확인이 끝날 때까지는 보내지 않음 (기관을 막 바꾼 때 이전 기관 값이 남지 않게)
+  Promise.resolve(X.jandiOn(org)).then(on => {
+    if(ED !== E || E.org !== org) return;
+    E.jdAvail = !!on; if(E.jd == null) E.jd = !!E.isNew; jdPaint();
+  }).catch(e => { console.warn('jandi', e); });
+}
 
 /* ═══ 묶기 ═══ */
 function bind(){
@@ -734,6 +754,7 @@ function bind(){
     }
   });
   root.addEventListener('change', e => {
+    if(e.target.matches('[data-jdp]')){ ED.jd = e.target.checked; jdPaint(); return; }      // 📣 v266 위 · 아래 체크를 함께
     if(e.target.id === 'ed-date'){ ED.date = e.target.value; paintCont(); dirty(); }
     if(e.target.id === 'ed-time' || e.target.matches('.kr-d')) dirty();
   });
@@ -1485,8 +1506,9 @@ async function save(force){
   E.saving = true; clearTimeout(E._st);
   const btns = R.querySelectorAll('[data-e="save"]'); btns.forEach(b => { b.disabled = true; b.textContent = '게시 중…'; });
   try{
+    const jd = !!(E.jdAvail && E.jd && E.org !== 'lead');      // 📣 v266 누른 그 순간의 체크대로
     const saved = await persist(X, E.id, d, { baseRev: E.baseRev, force: !!force, isNew: E.isNew });
-    if(E.isNew && saved && saved.rev === 1 && typeof X.published === 'function'){ try{ X.published(E.id, saved); }catch(_){} }   // 📣 v252 처음 게시 → 잔디 알림 (일반 회의록만 · 기다리지 않음)
+    if(jd && saved && typeof X.published === 'function'){ try{ X.published(E.id, saved, { edited: !E.isNew || (saved.rev || 1) > 1 }); }catch(_){} }   // 📣 v266 체크했을 때만 잔디 알림 (일반 회의록만 · 기다리지 않음)
     discardDraft(E);                                                 // 📝 v179 게시했으면 «내 임시 저장»은 지움
     E.dirty = false; window.__mtDirty = false; window.onbeforeunload = null;
     X.toast(E.isNew ? '게시했어요 ✓' : '고친 것을 게시했어요 ✓');

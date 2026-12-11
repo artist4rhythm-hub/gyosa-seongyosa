@@ -16,6 +16,12 @@
 .mt-btn{font-family:inherit;font-size:13px;font-weight:800;border-radius:10px;padding:0 14px;height:38px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;text-decoration:none}
 .mt-btn:hover{border-color:var(--sb-green)}
 .mt-btn.p{background:var(--sb-house);border-color:var(--sb-house);color:#fff}
+.ed-jdw:empty{display:none}
+.ed-jd{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);font-size:12.5px;font-weight:700;color:var(--ink-2,#4A5A53);cursor:pointer;white-space:nowrap;user-select:none}
+.ed-jd.on{border-color:#9FD0B6;background:#EEF8F2;color:#0B5A3C}
+.ed-jd input{width:16px;height:16px;margin:0;accent-color:#00704A;cursor:pointer}
+.ed-jd .lb{font-weight:500;opacity:.8}
+[data-theme="dark"] .ed-jd.on{background:#163A2B;border-color:#2F6E52;color:#CFEBDD}
 .mt-btn.g{background:var(--sb-green);border-color:var(--sb-green);color:#fff}
 .mt-btn.sm{height:32px;font-size:12px;padding:0 11px}
 .mt-btn.ghost{background:transparent}
@@ -1099,7 +1105,7 @@ async function undoPublish(mid, btn){
     paintDraftBar(); paintDocDraft(); return; }
   if(!confirm(`«${u.title || C.titleOf(m)}»을(를) 게시 전 모습으로 되돌릴까요?\n\n이번에 바뀐 곳: ${u.sum || '(적힌 것 없음)'}\n\n· 뺀 주제 · 임무는 돌아오고, 고친 글은 고치기 전 글로 돌아가요.\n· 임무의 진행 상태 · 댓글은 그대로예요.\n· 지금 모습도 기록에 남아요.`)){ back(); return; }
   try{
-    if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=252');
+    if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=266');
     await EDITOR_MOD.saveRevert(edCtx(), m, { rev: u.prevRev, data: u.data }, '게시 전 모습으로 되돌림', true);
     toast('게시 전 모습으로 되돌렸어요 ✓');
     if(VIEW === 'doc' && CUR && CUR.id === mid) go({ m: mid }, true);
@@ -1214,7 +1220,7 @@ async function route(){
   if(p.get('edit')){
     if(window.__mtDirty && !(await confirmLeave())) return;
     VIEW = 'edit'; closeDoc(); EDIT_URL = location.href;
-    if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=252');
+    if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=266');
     const id = p.get('edit');
     let m = null;
     if(id !== 'new'){
@@ -1250,7 +1256,8 @@ function edCtx(){
     defaultOrg: (ORG && ORG !== 'all' && WRITE.includes(ORG)) ? ORG : (WRITE.find(o => o !== 'da') || 'da'),
     typesOf, saveTypes, DEPTS, nameOf, pins: () => PINS, dailyEv: LEAD ? null : dailyEv,   // 🔒 v175 주임 회의록은 휴대폰 알림 서버가 아직 몰라서 화면 알림만
     onSaved: id => go({ m: id }, true),
-    published: LEAD ? null : (id, m) => jandiSend('pub', () => JD.buildPub(C, m, id, SITE_BASE)),   // 📣 v252 처음 게시할 때만 (고쳐 게시는 알리지 않음)
+    published: LEAD ? null : (id, m, o) => jandiSend('pub', () => JD.buildPub(C, m, id, SITE_BASE, o)),   // 📣 v266 게시할 때 «잔디에도 알리기»를 체크했을 때만
+    jandiOn: LEAD ? null : async org => { const cfg = await jandiCfg(); return !!(cfg && JD && JD.ready(cfg, org, 'pub')); },
     onCancel: id => { if(id) go({ m: id }, true); else go({ org: ORG }, true); },
     agendas: () => AGENDAS, agErr: () => AG_ERR, agReady: () => AG_READY, agNew: o => openAgendaForm(null, o),   // 📮 v180 오른쪽 «안건» 창
     agUrl: (LEAD ? 'minutes.html?book=lead&agenda=1' : 'minutes.html?agenda=1') };
@@ -1541,7 +1548,7 @@ const taskOf = key => TASKS[key] || DOC_TASKS[key] || MYTASKS.find(t => t.id ===
 /* 📣 v252 잔디 알림 — 일반 회의록 첫 게시 · 안건 올림을 기관별 잔디 방으로 (minutes-jandi.js). 🔒 주임 회의록에서는 아무것도 하지 않음.
    설정(minutesConfig/jandi)은 보낼 때 한 번 읽는다 (화면을 열 때 읽기를 늘리지 않게). 실패해도 게시 · 안건은 그대로 */
 let JCFG = null, JCFG_AT = 0, JD = null;
-const jdMod = async () => JD || (JD = await import('./minutes-jandi.js?v=252'));   // 늦게 불러옴 — 이 파일이 없어도 회의록 화면은 그대로
+const jdMod = async () => JD || (JD = await import('./minutes-jandi.js?v=266'));   // 늦게 불러옴 — 이 파일이 없어도 회의록 화면은 그대로
 const SITE_BASE = location.origin + location.pathname.replace(/[^/]*$/, '');
 async function jandiCfg(force){
   if(LEAD) return null;
@@ -1602,6 +1609,7 @@ function paintDoc(focus){
       <div class="dd" id="dd-more"><button class="mt-btn" data-act="moremenu" aria-label="더 보기">⋯</button>
         <div class="dd-m"><button data-act="copylink">🔗 이 회의록 주소 복사</button>
           ${canWrite(m.org) ? `<button data-act="dup">📋 이 회의록으로 새 회의록 쓰기</button>` : ''}
+          ${!LEAD && (mine || isSuper()) ? `<button data-act="jdsend">📣 잔디로 보내기</button>` : ''}
           ${(LEAD ? LEAD_ADM : (mine || isMinMgr()) && canWrite(m.org)) ? `<hr><button data-act="trash" style="color:#C0392B">🗑 휴지통으로</button>` : ''}</div></div>
     </div>
     <div id="dv-draft"></div>
@@ -1847,7 +1855,7 @@ async function openHistory(m, focus){
     }
     if(b.dataset.h === 'revert'){
       if(!confirm(`${sel.rev}번째 모습으로 되돌릴까요? 지금 모습도 이력에 그대로 남아요.`)) return;
-      if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=252');
+      if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=266');
       try{ await EDITOR_MOD.saveRevert(edCtx(), m, sel); md.close(); toast(`${sel.rev}번째 모습으로 되돌렸어요`); }
       catch(err){ toast(err.message === 'conflict' ? '그 사이 다른 분이 고쳤어요 — 다시 열어 주세요.' : '되돌리지 못했어요 — ' + (err.code || err.message), 'err'); }
     }
@@ -2096,8 +2104,8 @@ async function paintJandi(box){
   if(!box.isConnected) return;
   if(!cfg || !JD){ box.innerHTML = '<div class="dv-hint">잔디 설정을 불러오지 못했어요 — 잠시 뒤 이 탭을 다시 눌러 주세요. (지금 저장하면 있던 설정이 지워질 수 있어 막아 두었어요)</div>'; return; }
   const inp = 'font-family:inherit;height:38px;border:1px solid var(--line);border-radius:10px;padding:0 10px;width:100%;box-sizing:border-box';
-  box.innerHTML = `<div class="dv-hint" style="margin-bottom:10px">회의록을 <b>처음 게시</b>하거나 <b>안건이 올라오면</b> 기관별 잔디 방에 요약(주제 · 결정 · 임무)과 바로가기를 올려요.
-      고쳐서 다시 게시할 때는 올리지 않아요. <b>주임 회의록은 어떤 경우에도 올리지 않아요.</b> 잔디 방 주소는 여기 적지 않고 중계(Apps Script)에만 넣어요 — 방법은 도움말 «잔디 알림 연결하기».</div>
+  box.innerHTML = `<div class="dv-hint" style="margin-bottom:10px">회의록을 <b>게시할 때 «잔디에도 알리기»를 체크하면</b>(새 회의록은 처음부터 켜짐 · 고쳐 게시는 처음에 꺼짐) 또는 <b>안건이 올라오면</b> 기관별 잔디 방에 요약(주제 · 결정 · 임무)과 바로가기를 올려요.
+      게시된 회의록의 ⋯ › «📣 잔디로 보내기»로 지금 모습을 다시 알릴 수도 있어요. 여기서 «회의록 게시»를 끈 기관은 체크가 보이지 않아요. <b>주임 회의록은 어떤 경우에도 올리지 않아요.</b> 잔디 방 주소는 여기 적지 않고 중계(Apps Script)에만 넣어요 — 방법은 도움말 «잔디 알림 연결하기».</div>
     <div class="fld"><label for="jd-url">중계 주소 (Apps Script 웹 앱 · …/exec)</label><input type="url" id="jd-url" style="${inp}" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(cfg.url)}" autocomplete="off" spellcheck="false"></div>
     <div class="fld"><label for="jd-key">확인 열쇠 (중계의 KEY와 같은 글자)</label><div style="display:flex;gap:6px"><input type="text" id="jd-key" style="${inp};flex:1" value="${esc(cfg.key)}" maxlength="80" autocomplete="off" spellcheck="false"><button type="button" class="mt-btn sm" id="jd-gen">새로 만들기</button></div></div>
     <table class="vt"><thead><tr><th>기관 (잔디 방)</th><th>회의록 게시</th><th>안건 올림</th><th></th></tr></thead><tbody>
@@ -2785,6 +2793,14 @@ document.addEventListener('click', async e => {
     case 'out': if(a.dataset.f === 'pick') openExport(CUR); else { try{ await doExport([CUR], a.dataset.f, { sum: false, att: true, img: true, cmt: false, head: true, title: C.titleOf(CUR) }, `${C.titleOf(CUR)}_${CUR.date}`); }catch(err){ toast('만들지 못했어요 — ' + err.message, 'err'); } } break;
     case 'copylink': { const u = new URL(location.href); u.search = (LEAD ? '?book=lead&m=' : '?m=') + CUR.id; try{ await navigator.clipboard.writeText(u.href); toast('주소를 복사했어요 — 쪽지로 보내 보세요'); }catch(_){ prompt('이 주소를 복사하세요', u.href); } break; }
     case 'dup': go({ edit: 'new', to: CUR.org, from: CUR.id }); break;
+    case 'jdsend': {      // 📣 v266 이미 게시된 회의록을 고치지 않고 지금 모습 그대로 잔디에 다시 알림 (작성자 · 수퍼관리자 · 일반 회의록만)
+      if(LEAD || !CUR || CUR.deleted) break;
+      const m = CUR, cfg = await jandiCfg(true);
+      if(!cfg || !JD || !JD.ready(cfg, m.org, 'pub')){ toast(`${MORG[m.org] || '이 기관'}은(는) 잔디 알림이 꺼져 있어요 — 회의록 설정 › 잔디 알림에서 켜요`, 'err'); break; }
+      if(!confirm(`«${C.titleOf(m)}» 회의록을 ${MORG[m.org] || ''} 잔디 방에 지금 모습 그대로 다시 알릴까요?`)) break;
+      const r = await JD.send(cfg, JD.buildPub(C, m, m.id, SITE_BASE, { again: 1 }));
+      toast(r === 'ok' ? '잔디에 보냈어요 ✓' : r === 'sent?' ? '잔디로 보냈어요 — 방에서 확인해 주세요' : '잔디로 보내지 못했어요 — ' + JD.why(r), r === 'ok' || r === 'sent?' ? undefined : 'err');
+      break; }
     case 'trash':
       if(!confirm(LEAD ? '이 주임 회의록을 휴지통으로 옮길까요? (목록 아래 «지운 것»에서 관리자가 되살릴 수 있어요 · 공유받은 선생님 화면에서도 빠져요)' : '이 회의록을 휴지통으로 옮길까요? (목록 아래 «지운 것»에서 되살릴 수 있어요)')) break;
       try{ await updateDoc(doc(db, COL.m, CUR.id), { deleted: true, deletedAt: serverTimestamp(), deletedBy: CU.uid, deletedByName: CU.name || '' });

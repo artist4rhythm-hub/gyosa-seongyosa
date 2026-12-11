@@ -19,11 +19,12 @@ export function cleanCfg(x){
 export const ready = (cfg, org, kind) => !!(cfg && cfg.url && cfg.key && ORGS.includes(org) && cfg[kind] && cfg[kind][org]);
 
 /* 회의록 한 편 → 잔디 글. C = minutes-core (textOf · fmtMDY · titleOf · MORG) */
-export function buildPub(C, m, id, base){
+export function buildPub(C, m, id, base, o){
   if(!m || m.org === 'lead' || !ORGS.includes(m.org)) return null;
   const tx = h => C.textOf(h || '');
   const link = base + 'minutes.html?m=' + encodeURIComponent(id);
-  const head = `📝 [${C.MORG[m.org] || ''}] ${C.fmtMDY(m.date)} ${cut(md(C.titleOf(m)), 120)} 회의록이 올라왔어요`;
+  const what = o && o.edited ? '회의록을 고쳤어요' : o && o.again ? '회의록 (다시 알림)' : '회의록이 올라왔어요';      // 📣 v266
+  const head = `${o && o.edited ? '✏️' : '📝'} [${C.MORG[m.org] || ''}] ${C.fmtMDY(m.date)} ${cut(md(C.titleOf(m)), 120)} ${what}`;
   const info = [];
   const topics = (m.topics || []).slice(0, 12);
   topics.forEach((t, i) => {
