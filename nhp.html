@@ -1200,9 +1200,9 @@ import { getFirestore, initializeFirestore, doc, getDoc, getDocs, setDoc, addDoc
   onSnapshot, serverTimestamp, Timestamp, writeBatch, runTransaction, orderBy, limit }
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { cachedCol } from './listcache.js?v=137';
-import * as C from './nhp-core.js?v=265';
-import * as P from './nhp-print.js?v=265';
-import * as ENTRY from './nhp-entry.js?v=265';
+import * as C from './nhp-core.js?v=267';
+import * as P from './nhp-print.js?v=267';
+import * as ENTRY from './nhp-entry.js?v=267';
 import * as ACTS from './nhp-acts.js?v=238';
 import * as SETUP from './nhp-setup.js?v=253b';
 import * as EDIT from './nhp-edition.js?v=212';
@@ -1424,6 +1424,7 @@ A.act = async function(sub, act, msg){
   else if(act === 'approve'){ to = sub.teacherUids || []; kind = 'done'; title = '✅ 나학평 승인'; body = `${where} — 최종 승인되었어요`; }
   else if(act === 'reopen'){ to = sub.teacherUids || []; kind = 'reopen'; title = '🔓 나학평 다시 열림'; body = `${where}${msg ? ' — ' + msg : ''}`; }
   else if(act === 'undo'){ to = (sub.teacherUids || []).concat(C.turnOf(before), C.turnOf(after)); kind = 'undo'; title = '↩ 나학평 — 방금 한 것을 되돌렸어요'; body = `${where} — ${C.stateOf(Object.assign({}, before, { log: [] })).ko} → ${C.stateOf(Object.assign({}, after, { log: [] })).ko} (${A.CU.name || ''})`; }
+  else if(act === 'withdraw' && msg){ to = C.turnOf(before); kind = 'undo'; title = '↩ 나학평 — 맡은 선생님이 되돌려 갔어요'; body = `${where} — ${C.stateOf(Object.assign({}, before, { log: [] })).ko}에서 «작성 중»으로 (${A.CU.name || ''}) · ${msg}`; }      // v267 검토 중 · 최종 검토 중에 되돌려 옴 — 그때 차례이던 분께 (까닭과 함께)
   else if(act === 'submit' || act === 'ok'){ to = C.turnOf(after); kind = 'turn'; title = '📒 나학평 검토할 칸'; body = `${where} — ${C.stateOf(after).ko}`; }
   to = C.uniq(to).filter(u => u !== A.CU.uid);
   if(!to.length) return patch;
@@ -1722,14 +1723,15 @@ function rowsHTML(rows){
     return out.join(''); }).join('')}</div>`;
 }
 const gradeOrder = s => { const sec = A.secOf(s.secId); return (sec && sec.gradeNo) || 99; };
-/* ↩ v223 방금 내가 바꾼 칸 — 30분 안에는 되돌릴 수 있음 (한꺼번에 넘긴 것도) · 내 할 일과 진행 현황 맨 위 */
+/* ↩ v223 방금 내가 바꾼 칸 — 되돌릴 수 있음 (한꺼번에 넘긴 것도) · 내 할 일과 진행 현황 맨 위
+   v267 시간 제한(30분)을 없앰 — 다음 분이 손대기 전이면 언제든. 이 띠에는 하루 안에 바꾼 것만 (오래된 것은 칸 안의 단추로) */
 function undoBarHTML(){
   const uid = A.CU.uid; let h = '';
-  const UD = A.SUBS.filter(s => !s.removed).map(s => ({ s, u: C.undoOf(s, uid, false) })).filter(x => x.u && x.u.mine && x.u.act !== 'undo');
+  const UD = A.SUBS.filter(s => !s.removed).map(s => ({ s, u: C.undoOf(s, uid, false) })).filter(x => x.u && x.u.mine && x.u.act !== 'undo' && Date.now() - x.u.at < 864e5);
   if(UD.length){
     const AK = { submit: '작성완료', withdraw: '되찾기', ok: '검토완료', redo: '수정 요청', approve: '최종 승인', reopen: '다시 열기' };
-    h += `<div class="ud"><div class="ud-h"><b>↩ 방금 내가 바꾼 칸 ${UD.length}</b><small>잘못 눌렀다면 30분 안에 되돌릴 수 있어요</small><span class="nh-sp"></span>${UD.length > 1 ? `<button class="nh-btn xs" data-undo="*">${UD.length}칸 모두 되돌리기</button>` : ''}</div>
-      ${UD.slice(0, 12).map(({ s, u }) => `<div class="ud-i"><div class="a"><b>${esc(A.subLabel(s))}</b> <small>${esc(A.whereOf(s))}</small><br><small>${esc(AK[u.act] || u.act)} · ${esc(u.ko)} → ${esc(C.stateOf(Object.assign({}, s, { log: [] })).ko)} · ${Math.max(1, Math.round(u.left / 60000))}분 남음</small></div><button class="nh-btn xs" data-undo="${esc(s.id)}">되돌리기</button></div>`).join('')}${UD.length > 12 ? `<small style="color:var(--ink-2)">외 ${UD.length - 12}칸</small>` : ''}</div>`;
+    h += `<div class="ud"><div class="ud-h"><b>↩ 방금 내가 바꾼 칸 ${UD.length}</b><small>잘못 눌렀다면 되돌릴 수 있어요 — 다음 분이 손대기 전까지</small><span class="nh-sp"></span>${UD.length > 1 ? `<button class="nh-btn xs" data-undo="*">${UD.length}칸 모두 되돌리기</button>` : ''}</div>
+      ${UD.slice(0, 12).map(({ s, u }) => `<div class="ud-i"><div class="a"><b>${esc(A.subLabel(s))}</b> <small>${esc(A.whereOf(s))}</small><br><small>${esc(AK[u.act] || u.act)} · ${esc(u.ko)} → ${esc(C.stateOf(Object.assign({}, s, { log: [] })).ko)}</small></div><button class="nh-btn xs" data-undo="${esc(s.id)}">되돌리기</button></div>`).join('')}${UD.length > 12 ? `<small style="color:var(--ink-2)">외 ${UD.length - 12}칸</small>` : ''}</div>`;
   }
   return h;
 }
@@ -1971,8 +1973,8 @@ function peopleBoardHTML(live, secs, uid, filt){
 /* ↩ v223 방금 내가 바꾼 칸 되돌리기 (내 할 일) */
 async function undoMine(id){
   const uid = A.CU.uid;
-  const L = A.SUBS.filter(s => !s.removed && (id === '*' || s.id === id)).map(s => ({ s, u: C.undoOf(s, uid, false) })).filter(x => x.u && x.u.mine && x.u.act !== 'undo');
-  if(!L.length) return A.toast('되돌릴 수 있는 칸이 없어요 (30분이 지났거나 그 사이 다른 분이 상태를 바꿨어요).', 'err');
+  const L = A.SUBS.filter(s => !s.removed && (id === '*' || s.id === id)).map(s => ({ s, u: C.undoOf(s, uid, false) })).filter(x => x.u && x.u.mine && x.u.act !== 'undo' && (id !== '*' || Date.now() - x.u.at < 864e5));      // «모두 되돌리기»는 띠에 보이는 것(하루 안)만
+  if(!L.length) return A.toast('되돌릴 수 있는 칸이 없어요 (그 사이 다른 분이 칸을 고쳤거나 상태를 바꿨어요).', 'err');
   const list = L.slice(0, 10).map(({ s, u }) => `${esc(A.whereOf(s))} · ${esc(A.subLabel(s))} — <b>${esc(u.ko)}</b>(으)로`).join('<br>') + (L.length > 10 ? `<br><small>외 ${L.length - 10}칸</small>` : '');
   if(!(await A.confirm(`↩ 되돌리기 — ${L.length}칸`, `<div class="ck-sum">${list}</div>방금 바꾸기 전 상태로 돌아가요. 입력 내용은 그대로예요. (기록에 남고, 맡은 선생님 · 검토하실 분에게 알림이 가요)`, '되돌리기'))) return;
   window.showLoading && showLoading('되돌리는 중…'); let n = 0, f = 0, why = '';
@@ -1980,7 +1982,7 @@ async function undoMine(id){
     if(!cur || !C.undoOf(cur, uid, false)){ f++; continue; }
     try{ await A.act(cur, 'undo'); n++; }catch(e){ f++; why = A.errText(e); } }
   window.hideLoading && hideLoading();
-  A.toast(f ? `${n}칸 되돌림 · ${f}칸은 못 함${why ? ' — ' + why : ''}${/권한/.test(why) ? ' (그 사이 칸이 바뀌었거나 30분이 지났어요 · 🔐 보안 규칙 v61 게시 전이면 게시가 필요해요)' : ''}` : `${n}칸을 되돌렸어요 ✓`, f ? 'err' : '');
+  A.toast(f ? `${n}칸 되돌림 · ${f}칸은 못 함${why ? ' — ' + why : ''}${/권한/.test(why) ? ' (그 사이 칸이 바뀌었어요 · 30분이 지난 것은 🔐 보안 규칙 v65가 게시된 뒤부터 되돌릴 수 있어요)' : ''}` : `${n}칸을 되돌렸어요 ✓`, f ? 'err' : '');
   route(true);
 }
 async function bulkAct(secId){

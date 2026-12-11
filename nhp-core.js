@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=265';
+import * as TH from './nhp-theme.js?v=267';
 export { TH };
 
 export const ORG = 'daniel';
@@ -353,7 +353,8 @@ export function canDo(d, uid, isMgr){
     edit:     st !== 'done' && (isMgr || (st === 'draft' && teacher) || now),
     setup:    st !== 'done' && (isMgr || (st === 'draft' && teacher) || rvNow),
     submit:   st === 'draft' && (teacher || isMgr),
-    withdraw: st === 'review' && (d.stage || 0) === 0 && ((teacher && untouched) || isMgr),
+    withdraw: ((st === 'review' || st === 'final') && teacher) || (st === 'review' && (d.stage || 0) === 0 && isMgr),      // v267 맡은 선생님은 최종 승인 전이면 언제든 되돌려 와서 고침 (규칙 v65)
+    wdFree:   st === 'review' && (d.stage || 0) === 0 && untouched,      // 아직 아무도 검토를 시작하지 않음 — 까닭을 묻지 않음 (예전 «되찾기»)
     review:   st === 'review' && (rvNow || isMgr),
     approve:  st === 'final' && (fin || isMgr),
     redo:     (st === 'review' || st === 'final') && (rvNow || isMgr),
@@ -363,7 +364,7 @@ export function canDo(d, uid, isMgr){
 }
 /* ↩ v223 방금 한 상태 바꾸기 되돌리기 — 칸에 적어 둔 «직전 상태»(back · backAt)
    · 상태를 바꿀 때마다 { s · g: 바꾸기 전 상태 · 단계, ts · tg: 바꾼 뒤, by: 누가, act } 를 적음 (규칙 v61 이 «실제 전 · 후 상태와 같은지» 확인)
-   · 바꾼 본인은 30분 안에, 나학평 담당은 그 뒤에도 — 그 사이 다른 분이 상태를 또 바꾸지 않았을 때만 (지금 상태 = ts · tg)
+   · 바꾼 본인은 다음 분이 손대기 전이면 언제든 (v267 · 지금 «작성 중»인 칸만 30분 안에), 나학평 담당은 그 뒤에도 — 그 사이 다른 분이 상태를 또 바꾸지 않았을 때만 (지금 상태 = ts · tg)
    · 본인은 «그 뒤로 이 칸에 아무 저장도 없을 때»만 (updatedAt = backAt · 같은 저장에서 찍힘) — 맡은 선생님이 이미 고치기 시작했거나
      옛 화면에서 누가 상태를 바꿨다가 돌아온 경우를 막음. 작성완료 · 되찾기는 «되찾기» 단추가 따로 있어 본인 되돌리기에서 뺌 */
 export const UNDO_MS = 30 * 60 * 1000;
@@ -376,9 +377,10 @@ export function undoOf(d, uid, isMgr, now){
   const at = backMs(d.backAt), t = now || Date.now();
   const log = Array.isArray(d.log) ? d.log : [];
   const fresh = b.s !== 'draft' || !log.length || (log[log.length - 1] || {}).act === 'submit';
-  const mine = b.by === uid && at > 0 && t - at < UNDO_MS && fresh && backMs(d.updatedAt) === at && !['submit', 'withdraw'].includes(b.act);
+  const mine = b.by === uid && at > 0 && fresh && backMs(d.updatedAt) === at && !['submit', 'withdraw'].includes(b.act)
+    && ((d.state || 'draft') !== 'draft' || t - at < UNDO_MS);      // v267 시간 제한(30분)은 지금 «작성 중»인 칸에만 (맡은 선생님이 곧 고치기 시작하므로) — 그 밖에는 이 칸에 아무 저장도 없으면 언제든 (규칙 v65)
   if(!mine && !isMgr) return null;
-  return { act: b.act || '', s: b.s, g: b.g || 0, by: b.by || '', at, mine, left: mine ? Math.max(0, UNDO_MS - (t - at)) : 0, ko: stateOf(Object.assign({}, d, { state: b.s, stage: b.g || 0, log: [] })).ko };
+  return { act: b.act || '', s: b.s, g: b.g || 0, by: b.by || '', at, mine, left: mine && (d.state || 'draft') === 'draft' ? Math.max(0, UNDO_MS - (t - at)) : 0, ko: stateOf(Object.assign({}, d, { state: b.s, stage: b.g || 0, log: [] })).ko };
 }
 /* 상태 바꾸기 — 바꿀 칸만 돌려준다 (화면이 그대로 저장) */
 export function patchFor(d, act, me, msg){

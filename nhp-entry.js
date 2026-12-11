@@ -839,7 +839,7 @@ function draw0(){
 function lockNote(){
   if(CAN.edit) return (SUB.state === 'review' || SUB.state === 'final') && CAN.now && !CAN.teacher ? `<div class="nh-info">🧐 지금 <b>내가 검토할 차례</b>예요. 오타는 바로 고칠 수 있어요 (고친 기록이 남아요). 맡은 선생님이 다시 봐야 하면 «수정 요청»을 눌러 주세요.</div>` : '';
   if(SUB.state === 'done') return `<div class="nh-info">🔒 <b>승인되어 잠겼어요.</b> 고쳐야 하면 최종 검토관이 «다시 열기»를 해야 해요. (출력용으로만 고치려면 출력 › «출력본»을 쓰세요 — 원본은 그대로)</div>`;
-  if(SUB.state === 'review' || SUB.state === 'final') return `<div class="nh-info">📨 검토 중이라 입력이 잠겨 있어요 (${esc(C.stateOf(SUB).ko)}). ${CAN.withdraw ? '첫 단계 검토가 시작되기 전이면 «되찾기»로 다시 고칠 수 있어요.' : '고칠 것이 있으면 지금 검토관에게 «수정 요청»을 부탁하세요.'}</div>`;
+  if(SUB.state === 'review' || SUB.state === 'final') return `<div class="nh-info">📨 검토 중이라 입력이 잠겨 있어요 (${esc(C.stateOf(SUB).ko)}). ${CAN.withdraw ? (CAN.wdFree ? '아직 검토가 시작되지 않았어요 — «↩ 되찾기»로 바로 다시 고칠 수 있어요.' : '고칠 것이 생기면 위 «↩ 되돌려 와서 고치기»로 «작성 중»으로 가져와 고칠 수 있어요 (최종 승인 전까지 · 검토는 처음부터 다시).') : '고칠 것이 있으면 맡은 선생님이 «↩ 되돌려 와서 고치기»를 누르거나, 지금 검토관에게 «수정 요청»을 부탁하세요.'}</div>`;
   if(!CAN.teacher && !A.isMgr) return `<div class="nh-info">👀 보기만 할 수 있어요 — 이 칸을 맡은 분은 ${esc((SUB.teacherUids || []).map(A.staffName).join(', ') || '아직 없음')}이에요.</div>`;
   return '';
 }
@@ -931,13 +931,13 @@ const ACTK = { submit: '작성완료', withdraw: '되찾기', ok: '검토완료'
 function actsHTML(p){
   const b = [];
   if(CAN.submit) b.push(`<button class="nh-btn g" data-ej="submit">📨 작성완료 · 검토로</button>`);
-  if(CAN.withdraw) b.push(`<button class="nh-btn sm" data-ej="withdraw">↩ 되찾기</button>`);
+  if(CAN.withdraw) b.push(`<button class="nh-btn sm" data-ej="withdraw" title="${CAN.wdFree ? '아직 검토가 시작되지 않았어요 — 바로 되찾아요' : '검토 중인 칸을 «작성 중»으로 되돌려 와서 고쳐요 · 다시 «작성완료»를 누르면 검토는 처음부터'}">↩ ${CAN.wdFree ? '되찾기' : '되돌려 와서 고치기'}</button>`);
   if(CAN.review) b.push(`<button class="nh-btn g" data-ej="ok">✅ 검토완료</button>`);
   if(CAN.approve) b.push(`<button class="nh-btn pu" data-ej="approve">🔒 최종 승인</button>`);
   if(CAN.redo) b.push(`<button class="nh-btn w" data-ej="redo">↩️ 수정 요청</button>`);
   if(CAN.reopen) b.push(`<button class="nh-btn sm" data-ej="reopen">🔓 다시 열기</button>`);
   const u = C.undoOf(SUB, A.CU.uid, A.isMgr);      // ↩ v223 방금 한 상태 바꾸기 되돌리기
-  if(u && u.act !== 'undo') b.push(`<button class="nh-btn sm ud-b" data-ej="stundo" title="${esc(u.ko)}(으)로 돌아가요${u.mine ? ` · ${Math.max(1, Math.round(u.left / 60000))}분 남음` : ' (나학평 담당)'}">↩ «${esc(ACTK[u.act] || u.act)}» 되돌리기</button>`);
+  if(u && u.act !== 'undo') b.push(`<button class="nh-btn sm ud-b" data-ej="stundo" title="${esc(u.ko)}(으)로 돌아가요${u.mine ? ' · 다음 분이 손대기 전까지' : ' (나학평 담당)'}">↩ «${esc(ACTK[u.act] || u.act)}» 되돌리기</button>`);
   void p;
   return b.join('');
 }
@@ -2227,8 +2227,12 @@ async function doAct(act){
       if(amH.length) actH = `<b style="color:#9A5B00">⚠ ${amH.join(' · ')}</b><br>`;
       if(un.length || nd) actH += `<b style="color:#9A5B00">⚠ ${[nd ? `출결과 맞지 않는 학생 ${nd}건` : '', un.length ? `담임 확인 전인 활동 ${un.length}개 (${un.slice(0, 4).map(a2 => esc(a2.t)).join(', ')}${un.length > 4 ? ' …' : ''})` : ''].filter(Boolean).join(' · ')}</b><br><small style="color:var(--ink-2)">«✏️ 입력» 맨 위 «📋 확인할 학생»과 활동마다 «확인»을 봐 주세요. 그대로 보낼 수도 있어요.</small><br>`; }
     const tip = (ck.miss.length || ck.names.length) ? '<small style="color:var(--ink-2)">«✏️ 입력 › 🔎 빈 곳 · 이름 점검»에서 바로 고치러 갈 수 있어요.</small><br>' : '';
-    const ok = await A.confirm('📨 작성완료 · 검토로 보내기', `${missH}${nameH}${actH}${tip}보내면 <b>${esc(next || '')}</b> 단계로 넘어가고 입력이 잠겨요. (첫 단계 검토가 시작되기 전이면 «되찾기»로 다시 고칠 수 있어요)`, '보내기');
+    const ok = await A.confirm('📨 작성완료 · 검토로 보내기', `${missH}${nameH}${actH}${tip}보내면 <b>${esc(next || '')}</b> 단계로 넘어가고 입력이 잠겨요. (보낸 뒤에도 최종 승인 전이면 «↩ 되돌려 와서 고치기»로 다시 고칠 수 있어요)`, '보내기');
     if(!ok) return;
+  }
+  if(act === 'withdraw' && !CAN.wdFree && CAN.teacher && !(A.isMgr && SUB.state === 'review' && (SUB.stage || 0) === 0)){      // v267 검토가 시작된 뒤 · 최종 검토 중 — 까닭을 적고 되돌려 옴 (기록 · 알림에 남음)
+    msg = await A.prompt('↩ 되돌려 와서 고치기', `지금 <b>${esc(C.stateOf(SUB).ko)}</b> 단계예요. «작성 중»으로 되돌려 오면 다시 고칠 수 있고, 고친 뒤 «작성완료»를 누르면 <b>검토는 처음 단계부터</b> 다시 해요.<br>왜 되돌리는지 적어 주세요 (검토하시는 분이 기록에서 봐요)`, '', { multi: true, required: '까닭을 적어 주세요', ok: '되돌려 오기' });
+    if(msg == null) return;
   }
   if(act === 'redo'){
     msg = await A.prompt('↩️ 수정 요청', '무엇을 고쳐야 하는지 적어 주세요 (맡은 선생님에게 알림이 가요)', '', { multi: true, required: '고칠 내용을 적어 주세요', ok: '수정 요청' });
@@ -2243,7 +2247,7 @@ async function doAct(act){
     if(!ok) return;
   }
   if(act === 'undo'){
-    const u = C.undoOf(SUB, A.CU.uid, A.isMgr); if(!u) return A.toast('되돌릴 수 없어요 — 30분이 지났거나 그 사이 다른 분이 상태를 바꿨어요.', 'err');
+    const u = C.undoOf(SUB, A.CU.uid, A.isMgr); if(!u) return A.toast('되돌릴 수 없어요 — 그 사이 다른 분이 이 칸을 고쳤거나 상태를 바꿨어요.', 'err');
     const who = u.by && u.by !== A.CU.uid ? `${esc(A.staffName(u.by) || '')} 선생님이 한 ` : '방금 한 ';
     const ok = await A.confirm('↩ 되돌리기', `${who}<b>«${esc(ACTK[u.act] || u.act)}»</b>을 되돌려요.<br><b>${esc(C.stateOf(Object.assign({}, SUB, { log: [] })).ko)}</b> → <b>${esc(u.ko)}</b><br><br>입력 내용은 그대로예요. 기록에 남고, 맡은 선생님 · 검토하실 분에게 알림이 가요.${u.s === 'done' ? '<br>이 칸은 다시 <b>잠겨요</b>.' : ''}`, '되돌리기');
     if(!ok) return;
@@ -2263,7 +2267,7 @@ async function doAct(act){
     SUB = A.subOf(SUB.id);
     A.toast({ undo: '되돌렸어요 ✓', submit: '검토로 보냈어요 ✓', withdraw: '되찾았어요 — 다시 고칠 수 있어요', ok: '검토완료 ✓ 다음 단계로', redo: '수정 요청을 보냈어요', approve: '최종 승인했어요 🔒', reopen: '다시 열었어요', cmt: '코멘트를 남겼어요' }[act] || '됐어요');
     draw();
-  }catch(e){ A.toast('하지 못했어요 — ' + A.errText(e), 'err'); }
+  }catch(e){ A.toast('하지 못했어요 — ' + A.errText(e) + (/permission|권한/i.test(String((e && e.code) || '') + String((e && e.message) || '') + A.errText(e)) ? (act === 'withdraw' ? ' (🔐 보안 규칙 v65가 게시되면 검토 중에도 되돌려 올 수 있어요 — 그 전에는 검토하시는 분께 «수정 요청»을 부탁해 주세요)' : act === 'undo' ? ' (30분이 지난 것은 🔐 보안 규칙 v65가 게시된 뒤부터 되돌릴 수 있어요)' : '') : ''), 'err'); }
 }
 function levelPop(btn, onPick){
   A.popMenu(btn, C.LEVELS.map(l => ({ l: `<span class="lv v${l.v}" style="cursor:inherit">${l.v}</span> ${esc(l.ko)}`, f: () => onPick(l.v) })).concat([{ l: '<span class="lv">·</span> 지우기', f: () => onPick(0) }]));
