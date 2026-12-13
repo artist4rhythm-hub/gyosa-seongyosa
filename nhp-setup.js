@@ -326,6 +326,16 @@ function rvPatch(term, sec, cur){
   if((d.stage || 0) !== (cur.stage || 0)) p.stage = d.stage || 0;
   return p;
 }
+/* 🧐 v272 과목 이름이 바뀌면 «과목별 검토관»도 새 이름으로 따라가게 — 옛 이름의 칸이 하나도 안 남았을 때만 옮김 (새 이름에 이미 정해 둔 것이 있으면 그것을 둠) */
+async function rvRenamed(ids, newName, oldKeys){
+  const R0 = A.TERM && A.TERM.review; if(!R0 || !(R0.stages || []).some(st => st.subj && Object.keys(st.subj).length)) return;
+  const set = new Set(ids), neu = C.rvKeyOf({ kind: 'subj', name: newName });
+  const olds = [...new Set(oldKeys || [])].filter(k => k && k[0] === 's' && k !== neu);
+  const live = new Set(A.SUBS.filter(x => !x.removed && !set.has(x.id)).map(x => C.rvKeyOf(x)));
+  const R = JSON.parse(JSON.stringify(R0)); let ch = false;
+  olds.forEach(old => { if(live.has(old)) return; (R.stages || []).forEach(st => { if(st.subj && st.subj[old]){ if(!st.subj[neu]) st.subj[neu] = st.subj[old]; delete st.subj[old]; ch = true; } }); });
+  try{ if(ch) await saveTerm({ review: R }); await applyReview(A.TERM); }catch(e){ console.warn('rvRenamed', e); }
+}
 async function applyReview(term){
   mine();
   // v144 조별 칸은 «조별 칸» 자리(GRP_SEC)로 — 담임 검토는 건너뛰고 검토관 → 최종
@@ -418,8 +428,8 @@ export async function render(a, el, pane){
   if(rv){
     const R = JSON.parse(JSON.stringify(t.review || C.DEFAULT_REVIEW()));
     const secs2 = secs.concat(A.SUBS.some(x => x.grp && !x.removed) ? [C.GRP_SEC] : []);
-    const draw = () => { rv.innerHTML = reviewEditorHTML(R, secs2, false) + `<div class="frow" style="margin-top:12px"><button class="nh-btn p" data-st="saverv">💾 검토 순서 저장 · 모든 칸에 적용</button><span class="nh-desc" style="margin:0">이미 검토 중인 칸은 지금 단계를 그대로 두고 사람만 바뀌어요. «👥 조별 칸»(반이 섞인 칸)은 담임 검토를 건너뛰어요.</span></div>`;
-      bindReviewEditor(rv, R, secs2, draw); rv.querySelector('[data-st="saverv"]').onclick = () => saveReview(R); };
+    const draw = () => { rv.innerHTML = (A.RVM ? `<div class="nh-sec">🧐 <b>검토관 한눈에</b> <small>과목마다 누가 검토하는지 — 칸을 눌러 바꿔요</small></div>` + A.RVM.mapHTML(A, R, { edit: true }) + `<div class="nh-sec" style="margin-top:16px">🪜 <b>단계 · 기본 검토관</b> <small>단계를 더하거나 빼고, 과목에 따로 정하지 않았을 때의 검토관을 정해요</small></div>` : '') + reviewEditorHTML(R, secs2, false) + `<div class="frow" style="margin-top:12px"><button class="nh-btn p" data-st="saverv">💾 검토 순서 저장 · 모든 칸에 적용</button><span class="nh-desc" style="margin:0">이미 검토 중인 칸은 지금 단계를 그대로 두고 사람만 바뀌어요. «👥 조별 칸»(반이 섞인 칸)은 담임 검토를 건너뛰어요.</span></div>`;
+      bindReviewEditor(rv, R, secs2, draw); if(A.RVM) A.RVM.bindMap(rv, A, R, { edit: true, redraw: draw, pickPeople }); rv.querySelector('[data-st="saverv"]').onclick = () => saveReview(R); };
     draw();
   }
   el.querySelectorAll('details[data-pane]').forEach(d => d.addEventListener('toggle', () => { if(d.open){ PANE = d.dataset.pane; paneSave(PANE); } else if(PANE === d.dataset.pane){ PANE = ''; paneSave(''); } }));
@@ -889,8 +899,9 @@ async function mxRename(sel){
     if(md === 'set' && !pv) return A.toast('출력 과목명을 넣어 주세요.', 'err');
     const todo = ok.filter(s => (nv && s.name !== nv) || (md === 'clear' && s.printName) || (md === 'set' && s.printName !== pv));
     m.close(); if(!todo.length) return A.toast('바뀐 것이 없어요.');
+    const rnT = nv ? todo.filter(s => s.name !== nv && (s.kind || 'subj') === 'subj') : []; const rnIds = rnT.map(s => s.id), rnOld = rnT.map(s => C.rvKeyOf(s));
     const res = await mxEach(todo, s => { const p = nv ? { name: nv } : {}; if(md === 'clear') p.printName = ''; if(md === 'set') p.printName = pv; return A.saveSub(s.id, p); }, '이름을 바꾸는 중…');
-    A.toast(`${res.n}칸 ${nv ? `이름을 «${nv}»(으)로` : '출력 과목명을'} 바꿨어요 ✓${res.bad ? ` · ${res.bad}칸은 못 바꿈` : ''}${locked ? ` · 잠긴 ${locked}칸은 그대로` : ''} — 되돌리려면 ⏱ 설정 타임머신`, res.bad ? 'err' : ''); PANE = 'cells'; rerender();
+    A.toast(`${res.n}칸 ${nv ? `이름을 «${nv}»(으)로` : '출력 과목명을'} 바꿨어요 ✓${res.bad ? ` · ${res.bad}칸은 못 바꿈` : ''}${locked ? ` · 잠긴 ${locked}칸은 그대로` : ''} — 되돌리려면 ⏱ 설정 타임머신`, res.bad ? 'err' : ''); if(rnIds.length) await rvRenamed(rnIds, nv, rnOld); PANE = 'cells'; rerender();
   };
 }
 async function mxType(sel){
@@ -1738,7 +1749,8 @@ async function editCellName(id){
   m.box.querySelector('[data-ok]').onclick = async () => {
     const p = {}; m.box.querySelectorAll('[data-k]').forEach(i => { p[i.dataset.k] = i.value.trim(); });
     if(!p.name) return A.toast('이름을 넣어 주세요.', 'err');
-    try{ await save(id, p); m.close(); A.toast('저장했어요 ✓'); PANE = 'cells'; rerender(); }catch(e){ A.toast('저장하지 못했어요 — ' + A.errText(e), 'err'); }
+    const rn = s.kind === 'subj' && p.name !== s.name; const rnOld = rn ? [C.rvKeyOf(s)] : [];
+    try{ await save(id, p); m.close(); A.toast('저장했어요 ✓'); if(rn) await rvRenamed([id], p.name, rnOld); PANE = 'cells'; rerender(); }catch(e){ A.toast('저장하지 못했어요 — ' + A.errText(e), 'err'); }
   };
 }
 export async function editCellStudents(id, a){

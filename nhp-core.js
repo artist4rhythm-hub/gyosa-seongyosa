@@ -6,7 +6,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=269';
+import * as TH from './nhp-theme.js?v=272';
 export { TH };
 
 export const ORG = 'daniel';
@@ -254,14 +254,32 @@ export const DEFAULT_REVIEW = () => ({
   ],
   final: { label: '최종 승인', uids: [], per: {} },
 });
-export function rvFor(term, sec){
+/* 🧐 v272 과목별 검토관 — 사람 단계에 subj:{ 열쇠:{ uids:[], per:{ secId:[uids] } } } 를 더함
+   · 열쇠: 교과는 's:'+과목 이름(같은 이름은 모든 반이 한 줄) · 그 밖의 칸(출결 · 담임평가 · 특별활동 …)은 'k:'+종류
+   · 고르는 차례: 그 과목의 그 반 → 그 과목 → (반마다 다른 분) → 모든 반 기본 · subj 가 없으면 예전과 똑같음 */
+export const rvKeyOf = sub => !sub ? '' : (sub.kind && sub.kind !== 'subj') ? 'k:' + sub.kind : 's:' + String(sub.name || '').replace(/\s+/g, ' ').trim();
+export function rvStageUids(st, sec, sub){
+  const arr = a => (Array.isArray(a) && a.length) ? a : null;
+  const key = rvKeyOf(sub), bs = key && st.subj && st.subj[key];
+  if(bs){ const a = (sec && bs.per && arr(bs.per[sec.id])) || arr(bs.uids); if(a) return { u: a, src: (sec && bs.per && arr(bs.per[sec.id])) ? 'subjsec' : 'subj' }; }
+  const b = st.per && sec && arr(st.per[sec.id]);
+  return b ? { u: b, src: 'sec' } : { u: st.uids || [], src: 'all' };
+}
+/* 과목 검토관이 바로 그 칸을 쓴 선생님뿐이면 (예: 국어 검토관이 가르치는 반의 국어) 검토를 건너뛰지 않고 기본 검토관에게 */
+export function rvStageFor(st, sec, sub){
+  const r = rvStageUids(st, sec, sub);
+  const me = new Set((sub && sub.teacherUids) || []);
+  if(me.size && (r.src === 'subj' || r.src === 'subjsec') && !r.u.some(x => !me.has(x))){ const f = rvStageUids(st, sec, null); return { u: f.u, src: 'self' }; }
+  return r;
+}
+export function rvFor(term, sec, sub){
   const rv = {}, rvL = [];
   const R = (term && term.review) || DEFAULT_REVIEW();
   let k = 1;
   (R.stages || []).forEach(st => {
     let u;
     if(st.mode === 'homeroom') u = [sec && sec.hrUid].filter(Boolean);
-    else u = (st.per && sec && Array.isArray(st.per[sec.id]) && st.per[sec.id].length) ? st.per[sec.id] : (st.uids || []);
+    else u = rvStageFor(st, sec, sub).u;
     u = uniq(u);
     if(!u.length) return;
     rv['r' + k] = u; rvL.push(st.label || `${k}단계 검토`); k++;
@@ -273,7 +291,7 @@ export function rvFor(term, sec){
 /* 칸 하나의 검토 순서 — 본인이 쓴 칸은 본인이 검토하지 않는다
    (예: 담임이 맡은 출결 · 담임평가 · 예배 칸은 «담임 검토» 단계를 건너뛰고 다음 검토관에게 · 최종은 다른 분이 없을 때만 본인) */
 export function rvForSub(term, sec, sub){
-  const r = rvFor(term, sec);
+  const r = rvFor(term, sec, sub);
   const me = new Set((sub && sub.teacherUids) || []);
   if(!me.size) return r;
   const rv = {}, rvL = [];

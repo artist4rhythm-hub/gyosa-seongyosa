@@ -13,7 +13,7 @@
    · v202 🗄 가져오기 서랍: 내 다른 반 · 다른 선생님 · 지난 학기의 «내용»(모든 학생 같은 글 · 학생별 글 · 5단계)을 같은 학생끼리 · 문장 모음(나만 — userMemos.nhpPhrases)
    · v201 🎉 특별활동: 활동 날짜의 출결(결석 · 지각 · 조퇴 · 체험학습 · 휴학)을 학생 칸에 보여 줌 · 수업일 모두 빠진 학생은 출석부대로 자동으로 뺌 · «한 곳에서» 화면(nhp-acts.js)
    ═══════════════════════════════════════════════════════════ */
-import * as SETUP from './nhp-setup.js?v=253b';
+import * as SETUP from './nhp-setup.js?v=272';
 import * as ACTS from './nhp-acts.js?v=238';
 import * as CLUBS from './nhp-clubs.js?v=207';
 
@@ -236,6 +236,16 @@ document.addEventListener('keydown', e => {
   const t = e.target;
   if(t && (t.tagName === 'TEXTAREA' || t.isContentEditable || (t.tagName === 'INPUT' && !/^(checkbox|radio|button)$/.test(t.type)))) return;   // 글 칸 안에서는 브라우저의 되돌리기
   e.preventDefault(); undoRedo(k === 'y' || e.shiftKey);
+});
+/* 👀 v272 미리보기 — 키보드 ← → 로 이전 · 다음 학생 (글 칸 · 창이 떠 있을 때는 그대로) */
+document.addEventListener('keydown', e => {
+  if(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+  if(!SUB || !EL || !EL.isConnected || TAB !== 'pv' || !ENT || !EL.querySelector('.st-nav.pvn') || document.querySelector('.mm-ov, .dw, .rk-box')) return;
+  const t = e.target;
+  if(t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable || t.tagName === 'INPUT')) return;
+  const n = Math.max(0, Math.min(SIDS.length - 1, PV_I + (e.key === 'ArrowRight' ? 1 : -1)));
+  if(n === PV_I) return;
+  e.preventDefault(); PV_I = n; drawBody();
 });
 
 /* ═══════════ v198 💾 저장하지 못한 입력 — 이 기기에 보관 (창이 닫히거나 저장이 거절돼도 남음) ═══════════ */
@@ -2320,7 +2330,7 @@ function previewHTML(){
   const b = C.blockFor(SUB, { stu: { id: sid, name: A.stuName(sid) }, sec: SEC, entry: ENT, lists: A.LISTS, staffName: A.staffName, term: A.TERM, actGroup: A.actGroupOf, jointFor: () => JP });
   const nos = {}; if(b && b.k === 'subj') nos[b.id] = A.SUBS.filter(s => s.secId === SUB.secId && s.kind === 'subj' && !s.removed && (s.order || 0) <= (SUB.order || 0)).length || 1;
   const doc = { lang: 'ko', blocks: b ? [b] : [] };
-  return `<div class="st-nav"><button class="nh-btn sm" data-pvi="-1" ${PV_I ? '' : 'disabled'}>◀</button><b>${esc(A.stuName(sid))}</b><span class="nh-desc" style="margin:0">${PV_I + 1} / ${SIDS.length}</span><button class="nh-btn sm" data-pvi="1" ${PV_I < SIDS.length - 1 ? '' : 'disabled'}>▶</button>
+  return `<div class="st-nav pvn"><button class="nh-btn sm" data-pvi="-1" title="이전 학생 (키보드 ←)" ${PV_I ? '' : 'disabled'}>◀</button><button class="nh-btn sm" data-pvi="1" title="다음 학생 (키보드 →)" ${PV_I < SIDS.length - 1 ? '' : 'disabled'}>▶</button><span class="nh-desc pvn-n" style="margin:0">${PV_I + 1} / ${SIDS.length}</span><b>${esc(A.stuName(sid))}</b>
       <span class="nh-sp"></span><button class="nh-btn sm" data-ej="pvfull">📄 이 학생 나학평 전체 미리보기</button></div>
     <div class="nr-wrap">${b ? docWithNo(doc, nos) : '<div class="nh-desc">이 학생은 이 칸이 출력되지 않아요 (비었거나 «출력에서 빼기»).</div>'}</div>`;
 }
