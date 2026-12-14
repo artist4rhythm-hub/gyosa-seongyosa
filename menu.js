@@ -125,12 +125,15 @@ const MENU = [
         desc:'통신문 작성 · 발행 · 학부모 공유' },
       { key:'sharecenter', label:'공유 링크', sub:'발행한 공유 링크 대장 · 조회 흐름', icon:'link', href:'share-center.html',
         desc:'발행한 모든 공유 링크의 대장·조회 이력 — 살아있는 링크를 한눈에' },
-      { key:'psite', label:'학부모 사이트', icon:'diversity_3',
+      { key:'psite', label:'학부모 사이트 (게시판 · 연결)', icon:'diversity_3',
         href:'https://artist4rhythm-hub.github.io/daniel-parents/index.html?stay=1', acc:false,
-        desc:'학부모에게 보이는 그 화면 — 교사 모드로 열람·참여' },
+        desc:'게시판 · 자녀 연결 · 정보 수집 · 동아리 신청 — 학부모에게 보이는 그 화면을 교사 모드로 열람·참여' },
+      { key:'familysite', label:'학부모 전용 사이트', icon:'museum',   // v273 새 학부모 전용 사이트 (명단에 있는 구글 계정 + 관리자만 들어감)
+        href:'https://da-school-family.pages.dev/', acc:false, admin:true, roles:['super'],
+        desc:'학부모에게 보이는 전시실(세상 속으로) · 정보 공간 (da-school-family.pages.dev)' },
       { key:'pubsite', label:'공개 홈페이지', icon:'public',
         href:'https://danielamatz-school.pages.dev/', acc:false,   // v229 외부 공개 홈페이지 새 주소 (예전 public-web 대신)
-        desc:'대외 안내용 홈페이지 — 다니엘아마츠학교 «세상 속으로» (danielamatz-school.pages.dev)' },
+        desc:'대외 공개 홈페이지 — 학교 이름 · 공개 자료(예산안 · 결산) · 연락처 (danielamatz-school.pages.dev)' },
     ]
   },
   {
@@ -141,8 +144,11 @@ const MENU = [
       { key:'parentadm', label:'학부모 관리', sub:'학부모 사이트 — 연결 현황 · 가입 코드 · 게시판 · 바로가기', icon:'family_restroom', href:'parent-admin.html',
         desc:'학부모 사이트 — 가입 코드·게시판·바로가기 링크·연결 현황',
         tabs:['가입 코드','바로가기 링크','게시판 관리','금칙어','연결 현황'], admin:true, roles:['super','org_admin'] },
-      { key:'siteadm', label:'홈페이지 관리', sub:'공개 홈페이지 소식 — 작성 · 사진 · 게시 / 내리기', icon:'language', href:'site-admin.html',
-        desc:'공개 홈페이지 소식 — 작성·사진·게시/내리기 (별도 관리자 열쇠 필요)', admin:true, allow:true },
+      { key:'deskadm', label:'공개 사이트 관리', icon:'travel_explore',   // v273 새 공개 홈페이지의 관리 화면 (관리자 계정만)
+        href:'https://da-school-desk.pages.dev/', acc:false, admin:true, roles:['super'],
+        desc:'공개 홈페이지의 공개 자료(예산안 · 결산) · 개인정보 처리방침 (da-school-desk.pages.dev)' },
+      { key:'siteadm', label:'홈페이지 소식 (선교원)', sub:'선교원 홈페이지 소식 — 작성 · 사진 · 게시 / 내리기 · 예전 학교 홈페이지 소식', icon:'language', href:'site-admin.html',
+        desc:'선교원 홈페이지 소식 — 작성·사진·게시/내리기 · 예전 학교 홈페이지 소식 (별도 관리자 열쇠 필요)', admin:true, allow:true },
       { key:'adm', label:'관리자', icon:'admin_panel_settings', href:'admin.html',
         desc:'교직원 · 인사 · 보안 · 로그 · 오류 알림판', badge:'err',
         tabs:['통합관리','접근 권한','인사정보','부서·새 학년도','출근부 설정','접속·보안','로그인 기록','활동 로그','오류 알림판'], admin:true, acc:false },
