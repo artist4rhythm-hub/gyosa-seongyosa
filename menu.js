@@ -53,6 +53,10 @@ const MENU = [
       { key:'nhp', label:'나학평', icon:'menu_book', href:'nhp.html', badge:'nhp', orgs:['daniel'],
         desc:'나의 학교생활 평가서 — 과목 담당 입력 · 담임 · 검토관 · 최종 승인 · PDF · 영문판 · 지난 나학평',
         tabs:['내 할 일','진행 현황','출력 · 원본','지난 나학평','학기 설정'] },
+      // 🎓 v274 생활기록부 · 성적 증명 — 수퍼관리자가 고른 담당자에게만 보임 · 접근 권한 표에는 안 나옴
+      { key:'record', label:'생활기록부 · 성적 증명', icon:'workspace_premium', href:'record.html', rec:true, acc:false,
+        desc:'영문 성적 증명서(Transcript) — 나학평에서 과목 · 점수를 가져와 등급 · GPA 계산 · 발급 대장 (생활기록부는 다음 단계)',
+        tabs:['영문 성적 증명서','환산 기준 · 과목','발급 대장'] },
       { key:'consult', label:'학부모 상담', icon:'event_available', href:'consult.html', badge:'consult', orgs:['daniel','jihyebit'],   // 🏫 v192 그루터기도 (기관 단추로 따로)
         desc:'학부모 상담 일정 — 상담 기간 · 반별 자동 배치(형제 이어서 · 교직원 자녀 뒤로 · 순번 공정) · 끌어서 고치기 · 변경 요청 · 확정 · 지난 상담',
         tabs:['이번 상담','변경 요청','교직원 자녀','지난 상담','준비 · 설정'] },
@@ -179,6 +183,14 @@ function gmMenuState(u){
   try{ const j = JSON.parse(localStorage.getItem('gyosa_gm') || 'null'); if(j && j.uid === u.uid && j.s === 'm') return 'm'; }catch(e){}
   return '';
 }
+/* 🎓 v274 생활기록부 · 성적 증명 — 사이드바에 보일지 (이 기기에 기억한 확인 결과: rec-badge.js · 그 화면이 고친다) */
+function recMenuState(u){
+  u = u || (typeof SB_USER !== 'undefined' ? SB_USER : null);
+  if(!u) return '';
+  if(u.role === 'super') return 'm';
+  try{ const j = JSON.parse(localStorage.getItem('gyosa_rec') || 'null'); if(j && j.uid === u.uid && j.s === 'm') return 'm'; }catch(e){}
+  return '';
+}
 function menuLabelOf(it, u){
   if(!it || !it.lead) return (it && it.label) || '';
   return leadMenuState(u) === 'm' ? it.label : (it.label2 || it.label);
@@ -200,6 +212,7 @@ function menuAccess(it, u){
   if(!it) return { ok:false, kind:'role' };
   if(it.lead) return leadMenuState(u) ? { ok:true, kind:'base' } : { ok:false, kind:'role' };   // 🔒 v175 주임 회의록
   if(it.gm) return gmMenuState(u) ? { ok:true, kind:'base' } : { ok:false, kind:'role' };       // 📮 v270 공문함
+  if(it.rec) return recMenuState(u) ? { ok:true, kind:'base' } : { ok:false, kind:'role' };     // 🎓 v274 생활기록부 · 성적 증명
   const adm = !!(it.admin || it.groupAdmin);
   if(!u) return { ok:!adm, kind:'base' };
   if(u.role === 'super') return { ok:true, kind:'super' };

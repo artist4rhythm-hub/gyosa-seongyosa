@@ -168,6 +168,9 @@ async function computeBadges(db, uid){
   /* 📮 v270 공문함 — 보는 분인지 (사이드바에 보일지) + 안 읽은 공문 */
   try { const m = await import('./gongmun-badge.js?v=270'); b.gongmun = await m.badgeFor(db, uid, me); } catch(e){}
 
+  /* 🎓 v274 생활기록부 · 성적 증명 — 담당자인지 (사이드바에 보일지 · 숫자 뱃지는 없음) */
+  try { const m = await import('./rec-badge.js?v=274'); await m.check(db, uid, me); } catch(e){}
+
   /* 🩺 v121 수퍼관리자 — 오류 알림판에 새로 들어온 오류 (마지막으로 알림판을 본 뒤 · 최근 7일) */
   if(me && me.role === 'super'){
     try {
