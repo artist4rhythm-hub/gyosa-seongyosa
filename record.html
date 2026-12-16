@@ -65,6 +65,11 @@ table.t td .tg{display:flex;gap:4px;flex-wrap:wrap;justify-content:center}
 .seg button.on{background:var(--gd);color:#fff}.seg button:disabled{cursor:default}
 .sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .sum>div{border:1px solid var(--ivd);border-radius:10px;height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#FAFAF7}
+/* Credit 고치기 창 · 학기 단추 줄 */
+.crb{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}.crb .btn{height:32px;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cdl{display:flex;flex-direction:column;gap:6px}.cde{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 84px 84px;gap:8px;align-items:center;border:1px solid var(--ivd);border-radius:10px;padding:6px 8px;min-height:44px;background:#FAFAF7}
+.cde b{font-size:12.5px;color:var(--gd)}.cde span{font-size:12px;color:var(--tl);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cde .btn{width:100%}
+.sum.s3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .sum small{font-size:11px;color:var(--tl);font-weight:800}.sum b{font-size:17px;color:var(--gd)}
 .msg{border-radius:9px;padding:9px 12px;font-size:12.5px;line-height:1.6;font-weight:600}
 .msg.red{background:var(--redp);color:var(--red)}.msg.warn{background:#FFF1CC;color:#8A6410}.msg.gr{background:#E4F1EA;color:#1E6B45}.msg.gy{background:#EEECE6;color:#5E6762}
@@ -120,6 +125,8 @@ import * as C from './nhp-core.js?v=272';
 import * as K from './rec-calc.js?v=274';
 import * as PL from './rec-pull.js?v=274';
 import * as PP from './rec-paper.js?v=274';
+import * as NM from './rec-names.js?v=276';
+import * as CR from './rec-credits.js?v=276';
 
 const firebaseConfig = { apiKey: "AIzaSyCtgr79jKqkec6HwqkxYNxSubWAhfEkM7g", authDomain: "daniel-amatz.firebaseapp.com", projectId: "daniel-amatz",
   storageBucket: "daniel-amatz.firebasestorage.app", messagingSenderId: "455744290312", appId: "1:455744290312:web:3ce7e7d3e58f6f1d185bbd", measurementId: "G-E91V0S88T8" };
@@ -147,10 +154,14 @@ const courses = () => (RC && RC.courses) || {};
 const school = () => Object.assign({ en: 'Daniel Amatz School', addr: '', tel: '' }, (RC && RC.school) || {});
 const principal = () => Object.assign({ name: '', title: 'Principal' }, (RC && RC.principal) || {});
 /* 한 증명서에는 한 가지 기준만 — 가져올 때의 5단계 기준 · 확정할 때의 등급표 · 비율을 적어 두고, 그 뒤 기준이 바뀌면 알려 준다 */
-const lvKey = () => JSON.stringify([rules().lv, rules().lv3 || null]);
-const ruleKey = () => JSON.stringify([rules().scale, rules().mix]);
-const lvStale = T => !!(T && T.lk && T.lk !== lvKey());
-const fixStale = T => !!(T && T.fixed && T.rk && T.rk !== ruleKey());
+/* 기준 도장 — 열쇠 순서와 상관없이 같은 값이면 같은 글자 (서버가 열쇠를 다른 순서로 돌려줘도 «기준이 바뀜»으로 잘못 보지 않게) */
+const sortDeep = v => Array.isArray(v) ? v.map(sortDeep) : (v && typeof v === 'object') ? Object.keys(v).sort().reduce((o, k) => { o[k] = sortDeep(v[k]); return o; }, {}) : v;
+const canon = v => JSON.stringify(sortDeep(v));
+const reKey = s => { try{ return canon(JSON.parse(s)); }catch(e){ return String(s); } };      // 전에 찍어 둔 도장도 같은 모양으로
+const lvKey = () => canon([rules().lv, rules().lv3 || null]);
+const ruleKey = () => canon([rules().scale, rules().mix]);
+const lvStale = T => !!(T && T.lk && reKey(T.lk) !== lvKey());
+const fixStale = T => !!(T && T.fixed && T.rk && reKey(T.rk) !== ruleKey());
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('연결이 느려요 — 인터넷을 확인해 주세요')), ms))]);
 
 onAuthStateChanged(auth, async user => {
@@ -242,20 +253,22 @@ function termCardHTML(a){
   if(!T) return `<div class="box" data-tc="${esc(a.id)}"><h2>③ ${esc(a.label)} <span class="ch gy">${a.gradeNo ? a.gradeNo + '학년' : ''}</span><span class="sp"></span><button class="btn g sm" data-pull="${esc(a.id)}">나학평에서 가져오기</button></h2><div class="empty">아직 가져오지 않았어요.</div></div>`;
   const R = rules(), c = PP.termCalc(T.rows, R), lock = !!T.fixed, dis = lock ? ' disabled' : '';
   const badOf = id => c.bad.filter(b => b.id === id).map(b => b.why);
+  const enN = {}; T.rows.forEach(r => { const k = String(r.en || '').trim().toLowerCase(); if(k && !r.skip) enN[k] = (enN[k] || 0) + 1; });      // 한 학기에 같은 영문 이름이 둘 — 증명서에서 구분이 안 되니 알려 준다
+  const dupEn = r => !r.skip && enN[String(r.en || '').trim().toLowerCase()] > 1;
   const tr = r => { const b = badOf(r.id), sc = PP.rowScore(r, R), g = (!r.pass && sc != null) ? K.gradeOf(sc, R) : null, both = r.lv != null && r.ex != null, mix = r.mix || R.mix, id = `${a.id}__${r.id}`;
     return `<tr class="${r.skip ? 'off' : ''}"><td class="l"><b>${esc(r.ko)}</b></td>
-      <td><input class="in${b.includes('en') ? ' bad' : ''}" id="en_${esc(id)}" data-r="${esc(id)}" data-k="en" value="${esc(r.en || '')}" placeholder="영문 이름" maxlength="60"${dis}></td>
+      <td><input class="in${b.includes('en') ? ' bad' : ''}" id="en_${esc(id)}" data-r="${esc(id)}" data-k="en" value="${esc(r.en || '')}" placeholder="영문 이름" maxlength="60"${r.enSug ? ' title="추천 이름이에요 — 고쳐 적을 수 있어요"' : ''}${dis}></td>
       <td><div class="seg"><button data-r="${esc(id)}" data-k="pass" data-v="0" class="${r.pass ? '' : 'on'}"${dis}>점수</button><button data-r="${esc(id)}" data-k="pass" data-v="1" class="${r.pass ? 'on' : ''}"${dis}>Pass</button></div></td>
       <td>${r.lv == null ? '—' : K.fix(r.lv, 1)}${r.lvN ? `<br><small style="color:var(--tl)">${r.lvN}항목</small>` : ''}</td><td>${r.ex == null ? '—' : K.fix(r.ex, 1)}</td>
       <td>${both && !r.pass && !isN(r.man) ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px"><input class="in n" id="ml_${esc(id)}" data-r="${esc(id)}" data-k="mixlv" type="number" min="0" max="100" value="${esc(mix.lv)}" aria-label="5단계 비율"${dis}><input class="in n" id="me_${esc(id)}" data-r="${esc(id)}" data-k="mixex" type="number" min="0" max="100" value="${esc(mix.ex)}" aria-label="시험 비율"${dis}></div>` : '—'}</td>
       <td><input class="in n${b.includes('score') || b.includes('range') || b.includes('wip') ? ' bad' : ''}" id="mn_${esc(id)}" data-r="${esc(id)}" data-k="man" type="number" min="0" max="100" step="0.1" value="${r.pass ? '' : (isN(r.man) ? esc(r.man) : '')}" placeholder="${r.pass || sc == null ? '' : K.fix(sc, 1)}" aria-label="점수 직접 넣기"${dis}${r.pass ? ' disabled' : ''}></td>
       <td><b>${r.pass ? 'Pass' : (g ? esc(g.g) : '—')}</b></td>
-      <td><input class="in n${b.includes('credit') ? ' bad' : ''}" id="cr_${esc(id)}" data-r="${esc(id)}" data-k="credit" type="number" min="0" max="40" step="0.5" value="${r.credit == null ? '' : esc(r.credit)}" aria-label="Credit"${dis}></td>
-      <td><div class="tg">${(r.flags || []).map(f => FLAG[f] ? `<span class="ch ${FLAG[f][1]}">${FLAG[f][0]}</span>` : '').join('')}${isN(r.man) ? '<span class="ch warn">손으로 넣음</span>' : ''}${!(r.flags || []).length && !isN(r.man) ? '<span class="ch gr">자동</span>' : ''}</div></td>
+      <td><input class="in n${b.includes('credit') ? ' bad' : ''}" id="cr_${esc(id)}" data-r="${esc(id)}" data-k="credit" type="number" min="0" max="40" step="0.5" value="${r.credit == null ? '' : esc(r.credit)}" aria-label="Credit" title="${esc(crTip(r))}"${dis}></td>
+      <td><div class="tg">${(r.flags || []).map(f => FLAG[f] ? `<span class="ch ${FLAG[f][1]}">${FLAG[f][0]}</span>` : '').join('')}${isN(r.man) ? '<span class="ch warn">손으로 넣음</span>' : ''}${r.enSug ? '<span class="ch bl">영문 추천</span>' : ''}${dupEn(r) ? '<span class="ch warn">이름 겹침</span>' : ''}${r.crFrom === 'hand' && r.crBase != null && Number(r.credit) !== Number(r.crBase) ? '<span class="ch warn">Credit 고침</span>' : ''}${!(r.flags || []).length && !isN(r.man) ? '<span class="ch gr">자동</span>' : ''}</div></td>
       <td><button class="btn sm" data-r="${esc(id)}" data-k="skip"${dis}>${r.skip ? '넣기' : '빼기'}</button></td></tr>`; };
   const nb = c.bad.length, ls = lvStale(T), fs = fixStale(T);
   return `<div class="box" data-tc="${esc(a.id)}"><h2>③ ${esc(a.label)} <span class="ch gy">${a.gradeNo ? a.gradeNo + '학년' : ''}</span><span class="ch ${T.src === 'import' ? 'bl' : 'gr'}">${T.src === 'import' ? '지난 원본에서 읽음' : '지금 나학평'}</span>${lock ? '<span class="ch gr">확정</span>' : ''}${ls || fs ? '<span class="ch warn">기준이 바뀜</span>' : ''}
-      <span class="sp"></span><button class="btn sm" data-pull="${esc(a.id)}"${dis}>다시 가져오기</button><button class="btn sm ${lock ? '' : 'g'}" data-fix="${esc(a.id)}"${!lock && (nb || ls) ? ' disabled' : ''}>${lock ? '확정 풀기' : '이 학기 확정'}</button></h2>
+      <span class="sp"></span>${!lock && T.rows.some(r => !r.skip && (!String(r.en || '').trim() || r.credit == null)) ? `<button class="btn sm" data-sug="${esc(a.id)}">빈칸 채우기</button>` : ''}<button class="btn sm" data-crd="${esc(a.id)}">Credit · 기록</button><button class="btn sm" data-pull="${esc(a.id)}"${dis}>다시 가져오기</button><button class="btn sm ${lock ? '' : 'g'}" data-fix="${esc(a.id)}"${!lock && (nb || ls) ? ' disabled' : ''}>${lock ? '확정 풀기' : '이 학기 확정'}</button></h2>
     <div class="tw"><table class="t"><colgroup><col style="width:15%"><col style="width:17%"><col style="width:11%"><col style="width:7%"><col style="width:6%"><col style="width:10%"><col style="width:7%"><col style="width:5%"><col style="width:6%"><col style="width:10%"><col style="width:6%"></colgroup>
       <thead><tr><th class="l">나학평 과목</th><th>영문 이름</th><th>표시</th><th>5단계 환산</th><th>시험</th><th>비율 (5단계 : 시험)</th><th>점수</th><th>등급</th><th>Credit</th><th>상태</th><th>증명서</th></tr></thead>
       <tbody>${T.rows.map(tr).join('') || '<tr><td colspan="11" class="empty">과목이 없어요.</td></tr>'}</tbody></table></div>
@@ -283,12 +296,51 @@ function issueHTML(){
       <div class="fd"><label for="f-date">발급일</label><input class="in" id="f-date" data-g="date" type="date" value="${esc(DATE)}"></div>
       <div class="fd"><label>미리보기</label><button class="btn" data-a="show"${prev ? '' : ' disabled'} style="height:32px">${SHOW ? '접기' : '펼쳐 보기'}</button></div>
       <div class="fd"><label>발급 (번호가 매겨지고 대장에 남아요)</label><button class="btn g" data-a="issue"${P.length || BUSY ? ' disabled' : ''} style="height:32px">🖨 발급하고 인쇄</button></div></div>
+    ${T.length ? `<div class="fd"><label>Credit 확인 · 고치기 (고친 기록이 남고 · 불러올 수 있어요)</label><div class="crb">${T.map(t => `<button class="btn sm" data-crd="${esc(t.id)}">${esc(t.label)}</button>`).join('')}</div></div>` : ''}
     ${P.length ? `<div class="msg warn">발급 전에 — ${esc(P.slice(0, 5).join(' · '))}${P.length > 5 ? ' …' : ''}</div>` : '<div class="msg gr">발급할 준비가 됐어요.</div>'}
     ${SHOW && prev ? `<div class="pv" id="rc-pv">${PP.paperHTML(prev.issue)}</div>` : ''}</div>`;
 }
 
 /* ── 환산 기준 · 과목 ── */
+/* 학기별 시간표 Credit — 학기 · 학년을 골라 과목마다 (시간표에서 센 값이 기본 · 고치면 그 값이 먼저) */
+function ctTerms(E){
+  const S = new Set(CR.seedTerms()); TERMS.forEach(t => { if(t.year && t.term) S.add(CR.termKey(t.year, t.term)); });
+  Object.keys(E.courses).forEach(k => Object.keys((E.courses[k] || {}).cr || {}).forEach(t => { if(/^\d{4}-\d$/.test(t)) S.add(t); }));
+  return [...S].sort().reverse();
+}
+function ctRows(E){
+  const [y, t] = CT.term.split('-').map(Number); const g = CT.grade; const M = new Map();
+  CR.seedKeys(y, t, g).forEach(k => M.set(k, { k, ko: CR.labelOf(k), min: CR.seedMin(y, t, g, k) }));
+  Object.keys(E.courses).forEach(key => { const v = E.courses[key] || {}; const nk = CR.nkey(v.ko || key); const sv = CR.savedCredit(v, y, t, g);
+    if(M.has(nk)){ if(sv != null) M.get(nk).sv = sv; } else if(sv != null) M.set(nk, { k: nk, ko: v.ko || key, min: null, sv }); });
+  return [...M.values()].sort((a, b) => a.ko.localeCompare(b.ko, 'ko'));
+}
+function ctSet(E, nk, val){      // val = 숫자 → 그 값으로 · null → 고친 값 지우기 (시간표 값으로 돌아감)
+  const tk = CT.term, g = String(CT.grade); let hit = false;
+  Object.keys(E.courses).forEach(key => { if(key === '__proto__') return; const v = E.courses[key]; if(!v || CR.nkey(v.ko || key) !== nk) return; hit = true;
+    const cr = Object.assign({}, v.cr || {}); const m = Object.assign({}, cr[tk] || {});
+    if(val == null) delete m[g]; else m[g] = val;
+    if(Object.keys(m).length) cr[tk] = m; else delete cr[tk];
+    if(Object.keys(cr).length) v.cr = cr; else delete v.cr; });
+  if(!hit && val != null){ const ko = CR.labelOf(nk); const key = PL.keyOf(ko); if(key && key !== '__proto__') E.courses[key] = { ko, en: '', pass: null, credit: null, cr: { [tk]: { [g]: val } } }; }
+}
+function ctHTML(E){
+  const terms = ctTerms(E); if(!terms.includes(CT.term)) CT.term = terms[0] || ''; if(!CT.term) return '';
+  const rows = ctRows(E); const tl = t => { const [y, n] = t.split('-'); return `${y}년 ${n}학기`; };
+  const tot = rows.reduce((x, r) => x + (r.sv != null ? r.sv : (CR.toCredit(r.min) || 0)), 0);
+  return `<div class="box"><h2>학기별 시간표 Credit <span class="ch gy">1 Credit = 한 주 40분</span><span class="ch gy">${rows.length}과목 · 합 ${K.fix(tot, 1)}</span></h2>
+    <div class="hint">그 학기 · 학년을 가져올 때 이 값이 먼저 들어가요 · «쓰는 Credit»을 비우면 시간표에서 센 값을 써요 · 고친 뒤 «기준 저장».</div>
+    <div class="grid g4"><div class="fd"><label for="ct-term">학기</label><select class="in" id="ct-term" data-ct="term">${terms.map(t => `<option value="${t}"${t === CT.term ? ' selected' : ''}>${tl(t)}${CR.SEED[t] ? ' · 시간표 있음' : ''}</option>`).join('')}</select></div>
+      <div class="fd"><label for="ct-grade">학년</label><select class="in" id="ct-grade" data-ct="grade">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(g => `<option value="${g}"${g === CT.grade ? ' selected' : ''}>${g}학년</option>`).join('')}</select></div>
+      <div class="fd"><label for="ct-add">과목 더하기 (나학평 과목 이름)</label><input class="in" id="ct-add" maxlength="40" placeholder="예: 칼럼베껴쓰기"></div>
+      <div class="fd"><label>더하기</label><button class="btn" data-a="ctadd" style="height:32px">＋ 이 학기 · 학년에 더하기</button></div></div>
+    <div class="tw"><table class="t" style="min-width:560px"><colgroup><col style="width:40%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>
+      <thead><tr><th class="l">나학평 과목 이름</th><th>시간표 (주당 분)</th><th>시간표 Credit</th><th>쓰는 Credit</th></tr></thead><tbody>
+      ${rows.map((r, i) => `<tr><td class="l"><b>${esc(r.ko)}</b></td><td>${r.min == null ? '—' : esc(r.min)}</td><td>${r.min == null ? '—' : esc(CR.toCredit(r.min))}</td>
+        <td><input class="in n" id="ct-v${i}" data-ctk="${esc(r.k)}" type="number" min="0" max="40" step="0.5" value="${r.sv == null ? '' : esc(r.sv)}" placeholder="${r.min == null ? '' : esc(CR.toCredit(r.min))}" aria-label="${esc(r.ko)} 쓰는 Credit"></td></tr>`).join('') || '<tr><td colspan="4" class="empty">이 학기 · 학년에는 아직 값이 없어요 — 위에서 과목을 더해 주세요.</td></tr>'}</tbody></table></div></div>`;
+}
 let EDIT = null;      // 고치는 중인 기준 (저장 전)
+let CT = { term: '', grade: 1 };      // «학기별 시간표 Credit»에서 보고 있는 학기 · 학년
 function editing(){ if(!EDIT) EDIT = JSON.parse(JSON.stringify({ rules: rules(), courses: courses(), school: school(), principal: principal() })); return EDIT; }
 function confHTML(){
   if(!RC_OK) return '<div class="box"><div class="msg red">환산 기준을 불러오지 못했어요 — 잠시 뒤 새로 고침해 주세요. (불러오기 전에는 기준을 고칠 수 없어요)</div></div>';
@@ -312,13 +364,15 @@ function confHTML(){
         <tr>${R.scale.map((x, i) => `<td><input class="in n" id="c-smin${i}" data-c="rules.scale.${i}.min" type="number" min="0" max="100" value="${esc(x.min)}" aria-label="${esc(x.g)} 시작 점수"${i === R.scale.length - 1 ? ' disabled' : ''}></td>`).join('')}</tr>
         <tr>${R.scale.map((x, i) => `<td><input class="in n" id="c-sp${i}" data-c="rules.scale.${i}.p" type="number" min="0" max="5" step="0.1" value="${esc(x.p)}" aria-label="${esc(x.g)} 등급 점수"></td>`).join('')}</tr></tbody></table></div>
       <div class="hint">윗줄 = 그 등급이 시작하는 점수 · 아랫줄 = GPA에 쓰는 등급 점수</div></div>
-    <div class="box"><h2>과목 영문 이름 · 기본값 <span class="ch gy">${keys.length}과목</span><span class="sp"></span><button class="btn sm" data-a="cadd">＋ 과목 더하기</button></h2>
-      <div class="hint">여기에 적어 두면 나학평에서 가져올 때 저절로 채워져요. 시간표에 시수가 없는 과목 · 옛 학기는 «기본 Credit»을 써요.</div>
-      <div class="tw"><table class="t" style="min-width:720px"><colgroup><col style="width:26%"><col style="width:30%"><col style="width:18%"><col style="width:14%"><col style="width:12%"></colgroup>
-        <thead><tr><th class="l">나학평 과목 이름</th><th>영문 이름</th><th>기본 표시</th><th>기본 Credit</th><th>지우기</th></tr></thead><tbody>
-        ${keys.map((k, i) => { const v = E.courses[k]; return `<tr><td class="l"><b>${esc(v.ko || k)}</b></td><td><input class="in" id="c-en${i}" data-ck="${esc(k)}" data-cf="en" value="${esc(v.en || '')}" maxlength="60"></td>
+    <div class="box"><h2>과목 영문 이름 · 기본값 <span class="ch gy">${keys.length}과목</span><span class="sp"></span><button class="btn sm" data-a="csug">빈 영문 이름 추천으로 채우기</button><button class="btn sm" data-a="cadd">＋ 과목 더하기</button></h2>
+      <div class="hint">가져올 때 이름 순서 = 그 해에 고정한 이름 → 기본 영문 이름 → 추천 · 학기를 확정하면 그 해 이름으로 고정돼요 · 시수가 없는 과목 · 옛 학기는 «기본 Credit»을 써요.</div>
+      <div class="tw"><table class="t" style="min-width:820px"><colgroup><col style="width:22%"><col style="width:28%"><col style="width:14%"><col style="width:14%"><col style="width:11%"><col style="width:11%"></colgroup>
+        <thead><tr><th class="l">나학평 과목 이름</th><th>기본 영문 이름</th><th>연도별 고정</th><th>기본 표시</th><th>기본 Credit</th><th>지우기</th></tr></thead><tbody>
+        ${keys.map((k, i) => { const v = E.courses[k]; return `<tr><td class="l"><b>${esc(v.ko || k)}</b></td><td><input class="in" id="c-en${i}" data-ck="${esc(k)}" data-cf="en" value="${esc(v.en || '')}" placeholder="${esc(NM.suggest(v.ko || k))}" maxlength="60"></td>
+          <td><button class="btn sm" data-cy="${esc(k)}" style="width:100%">${Object.keys(v.y || {}).length ? Object.keys(v.y).length + '개 해' : '없음'}</button></td>
           <td><select class="in" id="c-ps${i}" data-ck="${esc(k)}" data-cf="pass"><option value=""${v.pass == null ? ' selected' : ''}>자동</option><option value="0"${v.pass === false ? ' selected' : ''}>점수</option><option value="1"${v.pass === true ? ' selected' : ''}>Pass</option></select></td>
-          <td><input class="in n" id="c-cr${i}" data-ck="${esc(k)}" data-cf="credit" type="number" min="0" max="40" step="0.5" value="${v.credit == null ? '' : esc(v.credit)}"></td><td><button class="btn sm r" data-cdel="${esc(k)}">지우기</button></td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">아직 과목이 없어요 — 학생의 성적을 가져와 영문 이름을 적으면 여기에 모여요.</td></tr>'}</tbody></table></div></div>
+          <td><input class="in n" id="c-cr${i}" data-ck="${esc(k)}" data-cf="credit" type="number" min="0" max="40" step="0.5" value="${v.credit == null ? '' : esc(v.credit)}"></td><td><button class="btn sm r" data-cdel="${esc(k)}">지우기</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">아직 과목이 없어요 — 학생의 성적을 가져와 영문 이름을 적으면 여기에 모여요.</td></tr>'}</tbody></table></div></div>
+    ${ctHTML(E)}
     <div class="box"><div class="grid g4"><div class="fd" style="grid-column:span 3"><label>확인</label><div class="msg ${bad.length ? 'red' : 'gr'}">${bad.length ? esc(bad.join(' · ')) : '기준이 올바른 모양이에요. 이미 발급한 증명서는 바뀌지 않아요.'}</div></div>
       <div class="fd"><label>저장</label><button class="btn g" data-a="csave"${bad.length ? ' disabled' : ''} style="height:36px">기준 저장</button></div></div></div>`;
 }
@@ -399,20 +453,98 @@ async function pull(tid){
       got = PL.liveCourses(C, t, mine, ent, SID, t.status === 'closed' ? [] : (LESSONS || []), rules());      // 마감한 학기는 지금 시간표와 다를 수 있어 과목 기본 Credit 을 쓴다
     }
     const CM = courses(); const was = new Map(((old && old.rows) || []).map(r => [r.id, r]));
-    const rows = got.courses.map(c => PL.mergeRow(was.get(c.id), PL.toRow(c, CM[PL.keyOf(c.ko)])));
+    const gNo = a.gradeNo || got.gradeNo || 0;
+    const rows = got.courses.map(c => { const cf = CM[PL.keyOf(c.ko)], o = was.get(c.id); const fresh = PL.toRow(c, Object.assign({}, cf, { en: NM.fixedName(cf, a.year) })); const fb = { v: fresh.credit, from: fresh.crFrom };
+      return creditRow(nameRow(PL.mergeRow(o, fresh), o, a.year), o, fb, a.year, a.term, gNo); });
     ((old && old.rows) || []).filter(r => r.add).forEach(r => rows.push(r));      // 직접 더한 과목은 남긴다
-    DOC.terms = DOC.terms || {}; DOC.terms[tid] = { year: a.year, term: a.term, label: a.label, gradeNo: a.gradeNo || got.gradeNo || 0, src: a.src, rows, fixed: false, lk: lvKey(), at: Date.now(), by: CU.uid };
+    DOC.terms = DOC.terms || {}; DOC.terms[tid] = { year: a.year, term: a.term, label: a.label, gradeNo: gNo, src: a.src, rows, fixed: false, lk: lvKey(), at: Date.now(), by: CU.uid };
+    if(old){ if(Array.isArray(old.crLog)) DOC.terms[tid].crLog = old.crLog; CR.logCredit(DOC.terms[tid], CR.snap(old.rows), ME(), 'pull'); }      // Credit 고친 기록은 이어 간다
     if(!a.gradeNo && got.gradeNo) a.gradeNo = got.gradeNo;
-    touch(tid); await save(); toast(`가져왔어요 ✓ 과목 ${rows.length}개`);
+    const crChg = rows.filter(r => { const o = was.get(r.id); return o && o.credit != null && r.credit != null && Number(o.credit) !== Number(r.credit); }).length;
+    touch(tid); await save(); toast(`가져왔어요 ✓ 과목 ${rows.length}개${crChg ? ` · Credit ${crChg}과목이 시간표 값으로 바뀌었어요 («Credit · 기록»에서 되돌릴 수 있어요)` : ''}`);
   }catch(e){ toast('가져오지 못했어요 — ' + errKo(e), 'err'); }
   BUSY = false; window.hideLoading && hideLoading(); draw();
+}
+
+/* 영문 이름 정하기 — 사람이 적은 것 → 그 해에 고정한 이름 · 과목 기본 이름(enFrom 'fix') → 추천(enSug)
+   · old = 다시 가져오기 전의 줄 (없으면 처음) */
+function nameRow(r, old, year){
+  if(old && old.en && !old.enSug && old.enFrom !== 'fix'){ r.en = old.en; delete r.enSug; delete r.enFrom; return r; }      // 사람이 적은 이름
+  const fx = NM.fixedName(courses()[PL.keyOf(r.ko)], year);
+  if(fx){ r.en = fx; r.enFrom = 'fix'; delete r.enSug; return r; }      // 표에서 온 이름 — 표를 고치면 다시 가져올 때 따라감 (확정한 학기는 그대로)
+  const s = NM.suggest(r.ko); delete r.enFrom;
+  if(s){ r.en = s; r.enSug = true; }
+  else if(old && old.en){ r.en = old.en; if(old.enSug) r.enSug = true; else delete r.enSug; if(old.enFrom) r.enFrom = old.enFrom; }      // 표에서 지워졌고 추천도 없으면 — 있던 이름을 비우지 않는다
+  else { r.en = ''; delete r.enSug; }
+  return r;
+}
+/* Credit 정하기 — 처음 값(crBase) = 학기표(학교가 고친 값) → 시간표에서 센 값 → 지금 시간표 수업 → 과목 기본 Credit
+   · 손으로 고친 Credit(crFrom 'hand')은 그대로 · 처음 값은 늘 따로 남긴다 (되돌릴 수 있게) */
+const ME = () => ({ uid: CU.uid, name: CU.name || '' });
+function baseOf(ko, fb, year, term, g){
+  const tc = CR.termCredit(CR.confsOf(courses(), ko), year, term, g, ko); if(tc && tc.v != null) return { v: tc.v, from: tc.from };
+  if(fb && fb.v != null && fb.from && fb.from !== 'hand') return { v: Number(fb.v), from: fb.from };
+  return null;
+}
+function creditRow(r, old, fb, year, term, g){
+  const b = baseOf(r.ko, fb, year, term, g);
+  if(b){ r.crBase = b.v; r.crBaseFrom = b.from; } else { delete r.crBase; delete r.crBaseFrom; }
+  if(old && old.crFrom === 'hand' && old.credit != null){ r.credit = old.credit; r.crFrom = 'hand'; }
+  else if(b){ r.credit = b.v; r.crFrom = b.from; }
+  else if(old && old.credit != null){ r.credit = old.credit; r.crFrom = old.crFrom || 'hand'; }      // 처음 값을 찾지 못하면 있던 값을 비우지 않는다
+  else { r.credit = null; r.crFrom = ''; }
+  return r;
+}
+const crTip = r => r.credit == null ? 'Credit = 한 주 수업 시간 (40분 = 1)' : `출처: ${CR.FROM_KO[r.crFrom || ''] || '손으로'}${r.crBase != null ? ' · 처음 값 ' + r.crBase : ''}`;
+/* 빈칸만 채우기 — 영문 이름 · Credit (이미 적힌 것은 그대로) → [이름 수, Credit 수] */
+function fillBlanks(tid){
+  const T = DOC && (DOC.terms || {})[tid]; if(!T || T.fixed) return [0, 0]; let k = 0, c = 0; const before = CR.snap(T.rows); const CM = courses();
+  T.rows.forEach(r => { if(!String(r.en || '').trim()){ nameRow(r, null, T.year); if(r.en) k++; }
+    const cf = CM[PL.keyOf(r.ko)]; const b = baseOf(r.ko, cf && isN(cf.credit) ? { v: Number(cf.credit), from: 'conf' } : null, T.year, T.term, T.gradeNo);
+    if(b && r.crBase == null){ r.crBase = b.v; r.crBaseFrom = b.from; }
+    if(r.credit == null && b){ r.credit = b.v; r.crFrom = b.from; c++; } });
+  if(c) CR.logCredit(T, before, ME(), 'fill');
+  return [k, c];
+}
+/* Credit 고치기 · 고친 기록 — 확정한 학기도 열 수 있다 (Credit 만 · 기록이 남음) */
+function creditDialog(tid){
+  const T = DOC && (DOC.terms || {})[tid]; const a = AVAIL.find(x => x.id === tid); if(!T) return toast('먼저 그 학기를 가져와 주세요', 'err');
+  if(BUSY) return toast('잠시 뒤 다시 눌러 주세요', 'err'); const sid0 = SID;
+  { const CM = courses(); T.rows.forEach(r => { if(r.crBase != null) return; const cf = CM[PL.keyOf(r.ko)]; const b = baseOf(r.ko, cf && isN(cf.credit) ? { v: Number(cf.credit), from: 'conf' } : null, T.year, T.term, T.gradeNo); if(b){ r.crBase = b.v; r.crBaseFrom = b.from; } }); }      // 전에 가져온 줄 — 처음 값만 찾아 붙인다 (Credit 은 그대로 · 저장할 때 함께 남음)
+  const rows = T.rows.filter(r => !r.skip); let why = 'edit'; const L = (Array.isArray(T.crLog) ? T.crLog : []).map((e, i) => ({ e, i })).reverse();
+  const sum = m => rows.reduce((x, r) => x + (isN(m[r.id]) ? Number(m[r.id]) : 0), 0); const base = CR.baseMap(T.rows);
+  const when = at => { const d = new Date(Number(at) || 0); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const m = modal(`<h3>Credit 고치기 · ${esc((a && a.label) || T.label || '')} ${T.fixed ? '<span class="ch gr">확정한 학기</span>' : ''}</h3>
+    <div class="sum s3"><div><small>처음 값 합 (시간표)</small><b>${K.fix(sum(base), 1)}</b></div><div><small>지금 합</small><b id="cd-sum">${K.fix(sum(CR.snap(rows)), 1)}</b></div><div><small>처음과 다른 과목</small><b id="cd-n">0</b></div></div>
+    <div class="tw"><table class="t" style="min-width:460px"><colgroup><col style="width:40%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>
+      <thead><tr><th class="l">과목</th><th>처음 값</th><th>지금 Credit</th><th>처음 값 출처</th></tr></thead><tbody>
+      ${rows.map((r, i) => `<tr><td class="l"><b>${esc(r.ko)}</b></td><td>${r.crBase == null ? '—' : esc(r.crBase)}</td>
+        <td><input class="in n" id="cd-${i}" data-cd="${esc(r.id)}" type="number" min="0" max="40" step="0.5" value="${r.credit == null ? '' : esc(r.credit)}" aria-label="${esc(r.ko)} Credit"></td>
+        <td><span class="ch gy">${esc(CR.FROM_KO[r.crBaseFrom || ''] || '없음')}</span></td></tr>`).join('') || '<tr><td colspan="4" class="empty">과목이 없어요.</td></tr>'}</tbody></table></div>
+    <div class="mact"><button class="btn" id="cd-base">처음 값으로 되돌리기</button><button class="btn" data-x>닫기</button><button class="btn g" id="cd-go">저장</button></div>
+    <h3 style="font-size:14px">고친 기록 <span class="ch gy">${L.length}번</span></h3>
+    <div class="cdl">${L.map(({ e, i }) => `<div class="cde"><b>${esc(when(e.at))}</b><span>${esc(CR.WHY_KO[e.why] || '고침')}${e.name ? ' · ' + esc(e.name) : ''}</span><span>합 ${K.fix(sum(e.cr || {}), 1)}</span><button class="btn sm" data-ld="${i}">불러오기</button></div>`).join('') || '<div class="empty">아직 고친 적이 없어요 — 지금 값이 처음 값이에요.</div>'}</div>`);
+  m.box.style.maxWidth = '640px';
+  const ins = () => [...m.box.querySelectorAll('[data-cd]')]; const cur = () => { const o = {}; ins().forEach(i => { o[i.dataset.cd] = isN(i.value) ? Number(i.value) : null; }); return o; };
+  const show = () => { const c = cur(); m.box.querySelector('#cd-sum').textContent = K.fix(sum(c), 1); m.box.querySelector('#cd-n').textContent = rows.filter(r => r.crBase != null && c[r.id] !== Number(r.crBase)).length; };
+  const put = map => { ins().forEach(i => { if(i.dataset.cd in map) i.value = map[i.dataset.cd] == null ? '' : map[i.dataset.cd]; }); show(); };
+  ins().forEach(i => i.addEventListener('input', () => { why = 'edit'; show(); })); show();
+  m.box.querySelector('#cd-base').onclick = () => { if(!Object.keys(base).length) return toast('처음 값이 없어요 — «다시 가져오기»나 «빈칸 채우기»를 먼저 해 주세요', 'err'); put(base); why = 'base'; toast('처음 값을 넣었어요 — «저장»을 눌러야 바뀌어요'); };
+  m.box.querySelectorAll('[data-ld]').forEach(b => b.onclick = () => { const e = (T.crLog || [])[Number(b.dataset.ld)]; if(!e) return; put(e.cr || {}); why = 'load'; toast('그때 값을 넣었어요 — «저장»을 눌러야 바뀌어요'); });
+  m.box.querySelector('#cd-go').onclick = () => { const c = cur();
+    if(BUSY || SID !== sid0 || !DOC || (DOC.terms || {})[tid] !== T){ m.close(); return toast('그사이 화면이 바뀌었어요 — 다시 열어서 고쳐 주세요', 'err'); }
+    if(ins().some(i => i.value.trim() !== '' && (!isN(i.value) || Number(i.value) < 0 || Number(i.value) > 40))) return toast('Credit은 0~40 사이로 적어 주세요', 'err');
+    if(T.fixed && rows.some(r => !(c[r.id] > 0))) return toast('확정한 학기는 Credit을 비울 수 없어요 — 0보다 큰 값을 적어 주세요', 'err');
+    const before = CR.snap(T.rows); const k = CR.applyCredits(T, c);
+    if(!k){ m.close(); return toast('바뀐 것이 없어요'); }
+    CR.logCredit(T, before, ME(), why); touch(tid); m.close(); toast(`Credit ${k}과목을 고쳤어요 ✓ 기록에 남겼어요`); draw(); };
 }
 
 /* ═══ 발급 ═══ */
 async function issue(){
   if(BUSY || problems().length) return;
-  await save();
-  const base = { terms: selTerms(), rules: rules(), student: { name: DOC.name, en: DOC.en, birth: DOC.birth, entrance: DOC.entrance, gradeNo: STU && STU.gradeNow }, school: school(), principal: principal(), date: DATE, style: STYLE };
+  if(!(await save())) return toast('저장하지 못해 발급을 멈췄어요 — 잠시 뒤 다시 눌러 주세요', 'err');      // 고친 Credit 이 저장되지 않은 채 발급되지 않게
+  const base = { terms: JSON.parse(JSON.stringify(selTerms())), rules: rules(), student: { name: DOC.name, en: DOC.en, birth: DOC.birth, entrance: DOC.entrance, gradeNo: STU && STU.gradeNow }, school: school(), principal: principal(), date: DATE, style: STYLE };
   const pre = PP.buildIssue(Object.assign({ no: '' }, base));
   if(pre.bad.length) return toast('채울 곳이 남아 있어요 — ' + pre.bad[0].ko, 'err');
   if(!(await ask('🖨 발급하고 인쇄', `<b>${esc(DOC.name)}</b> (${esc(pre.issue.student.name)}) · ${esc(pre.issue.period)}<br>누적 GPA <b>${esc(pre.issue.cum.gpa)}</b> · ${pre.issue.years.length}장<br><br>발급번호가 매겨지고 발급 대장에 남아요. 발급한 내용은 나중에 바뀌지 않아요.`, '발급'))) return;
@@ -476,14 +608,17 @@ function addRowDialog(tid){
 /* ═══ 누르기 · 고치기 ═══ */
 const rowOf = id => { const i = String(id).indexOf('__'); const tid = id.slice(0, i), rid = id.slice(i + 2); const T = DOC && (DOC.terms || {})[tid]; return { tid, T, r: T && T.rows.find(x => x.id === rid) }; };
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-tab],[data-a],[data-stu],[data-term],[data-dept],[data-pull],[data-fix],[data-add],[data-r],[data-re],[data-void],[data-cdel]'); if(!t || !$('main').contains(t) || t.disabled) return;
+  const t = e.target.closest('[data-tab],[data-a],[data-stu],[data-term],[data-dept],[data-pull],[data-fix],[data-add],[data-r],[data-re],[data-void],[data-cdel],[data-sug],[data-cy],[data-crd]'); if(!t || !$('main').contains(t) || t.disabled) return;
   const d = t.dataset;
   if(d.tab){ if(TAB === 'conf' && EDIT && JSON.stringify(EDIT) !== JSON.stringify({ rules: rules(), courses: courses(), school: school(), principal: principal() }) && !(await ask('저장하지 않은 기준', '고친 기준을 저장하지 않았어요. 버리고 나갈까요?', '버리기'))) return; EDIT = null; TAB = d.tab; draw(); return; }
   if(d.stu){ const s = STUS.find(x => x.id === d.stu); if(s) openStu(Object.assign({}, s)); return; }
   if(d.term){ SEL.has(d.term) ? SEL.delete(d.term) : SEL.add(d.term); draw(); return; }
   if(d.dept){ const [, lo, hi] = DEPTS[+d.dept]; const m = AVAIL.filter(a => a.gradeNo >= lo && a.gradeNo <= hi); const all = m.every(a => SEL.has(a.id)); m.forEach(a => all ? SEL.delete(a.id) : SEL.add(a.id)); draw(); return; }
   if(d.pull) return pull(d.pull);
-  if(d.fix){ const T = DOC.terms[d.fix]; if(!T) return; if(!T.fixed && PP.termCalc(T.rows, rules()).bad.length) return; if(!T.fixed && lvStale(T)) return; T.fixed = !T.fixed; T.fixAt = Date.now(); T.fixBy = CU.uid; if(T.fixed) T.rk = ruleKey(); else delete T.rk; touch(d.fix); draw(); return; }
+  if(d.sug){ const [k, c] = fillBlanks(d.sug); if(k || c){ touch(d.sug); toast(`${[k ? `영문 이름 ${k}개` : '', c ? `Credit ${c}개` : ''].filter(Boolean).join(' · ')}를 채웠어요 ✓ 고쳐 적을 수 있어요`); } else toast('채울 값을 찾지 못했어요 — 직접 적어 주세요', 'err'); draw(); return; }
+  if(d.crd) return creditDialog(d.crd);
+  if(d.cy) return yearDialog(d.cy);
+  if(d.fix){ const T = DOC.terms[d.fix]; if(!T) return; if(!T.fixed && PP.termCalc(T.rows, rules()).bad.length) return; if(!T.fixed && lvStale(T)) return; T.fixed = !T.fixed; T.fixAt = Date.now(); T.fixBy = CU.uid; if(T.fixed){ T.rk = ruleKey(); if(yOk(T.year)) T.rows.forEach(r => { if(!r.skip) learn(r, T.year); }); } else delete T.rk; touch(d.fix); draw(); return; }
   if(d.add) return addRowDialog(d.add);
   if(d.r && d.k){ const { tid, T, r } = rowOf(d.r); if(!r || T.fixed) return;
     if(d.k === 'pass'){ r.pass = d.v === '1'; r.passSet = true; r.touched = true; } else if(d.k === 'skip'){ r.skip = !r.skip; r.touched = true; } else return;
@@ -500,12 +635,28 @@ document.addEventListener('click', async e => {
   if(a === 'show'){ SHOW = !SHOW; draw(); return; }
   if(a === 'issue') return issue();
   if(a === 'cdef'){ editing().rules = K.DEFAULT_RULES(); draw(); return; }
+  if(a === 'csug'){ let k = 0; const E = editing(); Object.keys(E.courses).forEach(key => { const v = E.courses[key]; if(String(v.en || '').trim()) return; const t = NM.suggest(v.ko || key); if(t){ v.en = t; k++; } }); toast(k ? `영문 이름 ${k}개를 채웠어요 — «기준 저장»을 눌러야 저장돼요` : '채울 이름이 없어요', k ? '' : 'err'); draw(); return; }
+  if(a === 'ctadd'){ const ko = ($('ct-add') ? $('ct-add').value : '').replace(/\s+/g, ' ').trim().slice(0, 40); if(!ko) return toast('과목 이름을 적어 주세요', 'err'); const E = editing(); const nk = CR.nkey(ko);
+    if(ctRows(E).some(r => r.k === nk)) return toast('이미 있는 과목이에요 — 표에서 고쳐 주세요', 'err');
+    if(!Object.keys(E.courses).some(key => CR.nkey((E.courses[key] || {}).ko || key) === nk)){ const key = PL.keyOf(ko); if(!key || key === '__proto__') return; E.courses[key] = { ko, en: '', pass: null, credit: null }; }
+    ctSet(E, nk, 1); toast('더했어요 — «쓰는 Credit»을 고친 뒤 «기준 저장»을 눌러 주세요'); draw(); return; }
   if(a === 'cadd'){ const m = modal(`<h3>＋ 과목 더하기</h3><div class="fd"><label for="n-ko">나학평 과목 이름 (나학평에 적힌 그대로)</label><input class="in" id="n-ko" maxlength="40"></div><div class="mact"><button class="btn" data-x>닫기</button><button class="btn g" id="n-go">더하기</button></div>`);
-    m.box.querySelector('#n-go').onclick = () => { const ko = m.box.querySelector('#n-ko').value.trim(); if(!ko) return; const k = PL.keyOf(ko); if(!editing().courses[k]) editing().courses[k] = { ko, en: '', pass: null, credit: null }; m.close(); draw(); }; return; }
+    m.box.querySelector('#n-go').onclick = () => { const ko = m.box.querySelector('#n-ko').value.trim(); if(!ko) return; const k = PL.keyOf(ko); if(k === '__proto__') return; if(!editing().courses[k]) editing().courses[k] = { ko, en: '', pass: null, credit: null }; m.close(); draw(); }; return; }
   if(a === 'csave'){ const E = editing(); const bad = K.checkRules(E.rules); if(bad.length) return toast(bad[0], 'err'); if(!RC_OK) return toast('환산 기준을 불러오지 못했어요 — 새로 고침해 주세요', 'err');
     try{ const ref = doc(db, 'recConfig', 'rules');
       await runTransaction(db, async tx => { const c = await tx.get(ref); const at = c.exists() ? msOf(c.data().upAt) : 0;
-        if(at !== RC_AT) throw new Error('그사이 다른 분이 기준을 바꿨어요 — 새로 고침한 뒤 다시 고쳐 주세요');
+        if(at !== RC_AT){      // 그사이 바뀜 — 과목 이름만 더해진 것이면(다른 분이 학기를 확정) 그것만 받아서 잇고, 등급표 · 학교 · 교장이 바뀌었으면 멈춘다
+          const sv = c.exists() ? c.data() : null;
+          const base0 = (RC && RC.courses) || {};      // 내가 알던 과목 값(이름 · 표시 · Credit · 학기표 · 그 해 이름)을 다른 분이 고쳤으면 멈춘다 — 새로 더해진 이름만 이어 받는다
+          const keep = cs => Object.keys(base0).sort().map(k => { const b = base0[k] || {}, x = (cs || {})[k]; if(!x) return [k, null]; const y = {}; Object.keys(b.y || {}).forEach(q => { y[q] = (x.y || {})[q] || ''; });
+            return [k, b.en ? (x.en || '') : '', x.pass == null ? null : !!x.pass, x.credit == null ? null : Number(x.credit), x.cr || null, y]; });
+          if(!sv || !RC || canon([sv.rules, sv.school, sv.principal]) !== canon([RC.rules, RC.school, RC.principal]) || canon(keep(sv.courses)) !== canon(keep(base0))) throw new Error('그사이 다른 분이 기준을 바꿨어요 — 새로 고침한 뒤 다시 고쳐 주세요');
+          const base = RC.courses || {};
+          Object.keys(sv.courses || {}).forEach(k => { if(k === '__proto__') return; const x = sv.courses[k] || {}, b = base[k] || {}; const add = { ko: x.ko || k, en: (!b.en && x.en) ? x.en : '', y: {} };
+            Object.keys(x.y || {}).forEach(y => { if(!(b.y || {})[y]) add.y[y] = x.y[y]; });
+            if(!base[k] && !E.courses[k]) E.courses[k] = JSON.parse(JSON.stringify(x));      // 그사이 다른 분이 새로 더한 과목 — 통째로 이어 받는다 (학기표 · 기본 Credit 까지)
+            else if(add.en || Object.keys(add.y).length || !base[k]) learnInto(E.courses, k, add); });
+        }
         tx.set(ref, rcDoc(E)); });
       EDIT = null; await loadRC(); toast('기준을 저장했어요 ✓'); draw(); }
     catch(err){ toast('저장하지 못했어요 — ' + errKo(err), 'err'); } return; }
@@ -516,32 +667,60 @@ document.addEventListener('change', async e => {
   if(d.f && DOC){ DOC[d.f] = d.f === 'en' ? t.value.trim().toUpperCase().slice(0, 60) : t.value; touch(); draw(true); return; }
   if(d.g){ if(d.g === 'style') STYLE = t.value; if(d.g === 'date') DATE = t.value; draw(true); return; }
   if(d.r && d.k){ const { tid, T, r } = rowOf(d.r); if(!r || T.fixed) return; const v = t.value.trim();
-    if(d.k === 'en'){ r.en = v.slice(0, 60); learn(r); }
-    else if(d.k === 'credit'){ r.credit = isN(v) && Number(v) >= 0 && Number(v) <= 40 ? Number(v) : null; r.crFrom = 'hand'; r.touched = true; }
+    if(d.k === 'en'){ r.en = v.slice(0, 60); delete r.enSug; delete r.enFrom; learn(r); }
+    else if(d.k === 'credit'){ const before = CR.snap(T.rows); r.credit = isN(v) && Number(v) >= 0 && Number(v) <= 40 ? Number(v) : null; r.crFrom = 'hand'; r.touched = true; CR.logCredit(T, before, ME(), 'edit'); if(v !== '' && r.credit == null) toast('Credit은 0~40 사이로 적어 주세요', 'err'); }
     else if(d.k === 'man'){ r.man = isN(v) && Number(v) >= 0 && Number(v) <= 100 ? K.round(Number(v), 1) : null; r.touched = true; if(v !== '' && r.man == null) toast('점수는 0~100 사이로 적어 주세요', 'err'); }
     else if(d.k === 'mixlv' || d.k === 'mixex'){ const m = Object.assign({}, r.mix || rules().mix); const n = Math.max(0, Math.min(100, Number(v) || 0)); if(d.k === 'mixlv'){ m.lv = n; m.ex = 100 - n; } else { m.ex = n; m.lv = 100 - n; } r.mix = m; r.touched = true; }
     touch(tid); draw(true); return; }
   if(d.c){ const E = editing(); const p = d.c.split('.'); let o = E; for(let i = 0; i < p.length - 1; i++) o = o[p[i]] = o[p[i]] || {}; const last = p[p.length - 1];
     o[last] = t.type === 'number' ? (isN(t.value) ? Number(t.value) : '') : t.value.trim(); draw(true); return; }
+  if(d.ct){ if(d.ct === 'term') CT.term = t.value; if(d.ct === 'grade') CT.grade = Number(t.value) || 1; draw(true); return; }
+  if(d.ctk){ const v = t.value.trim(); if(v !== '' && (!isN(v) || Number(v) < 0.5 || Number(v) > 40)){ toast('Credit은 0.5~40 사이로 적어 주세요 (비우면 시간표 값)', 'err'); draw(true); return; } ctSet(editing(), d.ctk, v === '' ? null : Number(v)); draw(true); return; }
   if(d.ck){ const v = editing().courses[d.ck]; if(!v) return; if(d.cf === 'en') v.en = t.value.trim().slice(0, 60); if(d.cf === 'pass') v.pass = t.value === '' ? null : t.value === '1'; if(d.cf === 'credit') v.credit = isN(t.value) ? Number(t.value) : null; draw(true); return; }
 });
-/* 영문 이름을 적으면 과목 기본값에도 적어 둔다 (비어 있을 때만 — 다음 학생부터 저절로 채워지게) */
+/* 영문 이름을 과목 기본값 표에 적어 둔다 — 서버의 지금 값을 읽고 그 과목만 더한다 (등급표 · 다른 과목 · 다른 분이 고친 것은 그대로)
+   · 손으로 적은 이름 → «기본 영문 이름»이 비어 있을 때만
+   · year 를 주면(학기 확정) → 그 해의 이름으로 고정 (그 해에 이미 고정한 이름이 있으면 그대로) */
 const LEARN = new Map(); let LEARN_T = null;
-function learn(r){
-  const k = PL.keyOf(r.ko); if(!k || !r.en || !RC_OK) return;
-  if(((RC && RC.courses) || {})[k] && RC.courses[k].en) return;
-  LEARN.set(k, { ko: r.ko, en: r.en });
-  if(RC){ RC.courses = RC.courses || {}; RC.courses[k] = Object.assign({ ko: r.ko, pass: null, credit: null }, RC.courses[k] || {}, { en: r.en }); }
+const yOk = y => /^\d{4}$/.test(String(y));
+function learnInto(cs, key, v){
+  const c = Object.assign({ ko: v.ko, pass: null, credit: null }, cs[key] || {}); let ch = !cs[key];
+  if(v.en && !c.en){ c.en = v.en; ch = true; }
+  Object.keys(v.y || {}).forEach(y => { const Y = Object.assign({}, c.y || {}); if(!Y[y]){ Y[y] = v.y[y]; c.y = Y; ch = true; } });
+  if(ch) cs[key] = c; return ch;
+}
+function learn(r, year){
+  const k = PL.keyOf(r.ko); const en = String(r.en || '').trim().slice(0, 60); if(!k || k === '__proto__' || !en || !RC_OK) return;
+  const cur = ((RC && RC.courses) || {})[k] || {}; const v = { ko: r.ko, en: '', y: {} };
+  if(year == null){ if(cur.en) return; v.en = en; }
+  else { if(!yOk(year) || (cur.y || {})[String(year)]) return; v.y[String(year)] = en; }
+  const q = LEARN.get(k) || { ko: r.ko, en: '', y: {} }; if(v.en && !q.en) q.en = v.en; Object.keys(v.y).forEach(y => { if(!q.y[y]) q.y[y] = v.y[y]; }); LEARN.set(k, q);
+  if(RC){ RC.courses = RC.courses || {}; learnInto(RC.courses, k, v); }
+  if(EDIT && EDIT.courses) learnInto(EDIT.courses, k, v);      // 기준을 고치는 중이면 그 사본에도 (저장할 때 방금 배운 이름을 지우지 않게)
   clearTimeout(LEARN_T); LEARN_T = setTimeout(async () => {
     const add = [...LEARN]; LEARN.clear(); if(!add.length) return;
-    try{ const ref = doc(db, 'recConfig', 'rules');
-      // 서버의 지금 값을 읽고 그 과목 이름만 더한다 (등급표 · 다른 과목 · 다른 분이 고친 것은 그대로)
-      await runTransaction(db, async tx => { const c = await tx.get(ref); const cur = c.exists() ? c.data() : { rules: K.DEFAULT_RULES(), courses: {}, school: school(), principal: principal() };
-        const cs = Object.assign({}, cur.courses || {}); add.forEach(([key, v]) => { if(!(cs[key] && cs[key].en)) cs[key] = Object.assign({ ko: v.ko, pass: null, credit: null }, cs[key] || {}, { en: v.en }); });
-        tx.set(ref, rcDoc({ rules: cur.rules || K.DEFAULT_RULES(), courses: cs, school: cur.school || {}, principal: cur.principal || {} })); });
-      if(!EDIT) await loadRC(); else { try{ const r2 = await getDoc(ref); if(r2.exists()) RC_AT = msOf(r2.data().upAt); }catch(e){} }
-    }catch(e){}
-  }, 1500);
+    try{ const ref = doc(db, 'recConfig', 'rules'); let was = -1, wrote = false;
+      await runTransaction(db, async tx => { const c = await tx.get(ref); was = c.exists() ? msOf(c.data().upAt) : 0; wrote = false; const cur = c.exists() ? c.data() : { rules: K.DEFAULT_RULES(), courses: {}, school: school(), principal: principal() };
+        const cs = Object.assign({}, cur.courses || {}); let ch = false; add.forEach(([key, v]) => { if(learnInto(cs, key, v)) ch = true; });
+        if(ch){ wrote = true; tx.set(ref, rcDoc({ rules: cur.rules || K.DEFAULT_RULES(), courses: cs, school: cur.school || {}, principal: cur.principal || {} })); } });
+      if(!EDIT) await loadRC();
+      else if(wrote && was === RC_AT){ try{ const r2 = await getDoc(ref); if(r2.exists()) RC_AT = msOf(r2.data().upAt); }catch(e){} }      // 내가 알던 판 위에 쓴 때만 도장을 올린다 — 그사이 다른 분이 고쳤으면 그대로 두어 «기준 저장»이 확인하게
+    }catch(e){ if(!EDIT) await loadRC(); }
+  }, year == null ? 1500 : 250);
+}
+/* 연도별 영문 이름 고치기 (환산 기준 · 과목 탭 — «기준 저장»을 눌러야 저장) */
+function yearDialog(k){
+  const v = editing().courses[k]; if(!v) return; const Y = v.y || {}; const ys = Object.keys(Y).filter(yOk).sort();
+  const m = modal(`<h3>연도별 영문 이름 · ${esc(v.ko || k)}</h3><div class="hint">그 해 증명서에 찍히는 이름이에요 · 비우면 «기본 영문 이름»을 써요.</div>
+    <div class="grid g2">${ys.map(y => `<div class="fd"><label for="y-${y}">${y}년</label><input class="in" id="y-${y}" data-y="${y}" value="${esc(Y[y])}" maxlength="60"></div>`).join('')}
+      <div class="fd"><label for="y-new">연도 더하기</label><input class="in n" id="y-new" type="number" min="2000" max="2100" placeholder="예: 2024"></div>
+      <div class="fd"><label for="y-nen">그 해 영문 이름</label><input class="in" id="y-nen" maxlength="60"></div></div>
+    <div class="mact"><button class="btn" data-x>닫기</button><button class="btn g" id="y-go">적용</button></div>`);
+  m.box.querySelector('#y-go').onclick = () => { const out = {};
+    m.box.querySelectorAll('[data-y]').forEach(i => { const t = i.value.trim().slice(0, 60); if(t) out[i.dataset.y] = t; });
+    const ny = m.box.querySelector('#y-new').value.trim(), ne = m.box.querySelector('#y-nen').value.trim().slice(0, 60);
+    if(ny || ne){ if(!yOk(ny) || !ne) return toast('연도(네 자리)와 영문 이름을 함께 적어 주세요', 'err'); if(ys.includes(ny)) return toast(`${ny}년은 이미 있어요 — 위 칸에서 고쳐 주세요`, 'err'); out[ny] = ne; }
+    if(Object.keys(out).length) v.y = out; else delete v.y; m.close(); draw(); };
 }
 addEventListener('beforeunload', () => { if(DIRTY.size || HEAD) save(); });
 </script>
