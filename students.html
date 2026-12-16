@@ -97,6 +97,12 @@ body{font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;background:var
 .mtitle{font-size:18px;font-weight:800;color:var(--gd);margin-bottom:4px;}
 .msub{font-size:13px;color:var(--ts);margin-bottom:16px;}
 .mact{display:flex;gap:8px;justify-content:flex-end;margin-top:20px;}
+/* 🎓 v277 학적 기록 (과정별) */
+.stg{border:1px solid var(--ivd);border-radius:12px;padding:10px 12px 12px;margin-bottom:10px;background:var(--wh)}.stg.on{border-color:var(--g);box-shadow:0 0 0 2px var(--gl,#E7F1EA)}.stg.no{background:var(--iv,#FAFAF7)}
+.stg-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;min-height:24px}.stg-h b{font-size:13px;color:var(--gd)}.stg-h small{font-weight:500;color:var(--tl);font-size:11px;margin-left:6px}
+.stg .fg{margin-bottom:0;gap:8px 12px}.stg-chip{display:inline-flex;align-items:center;justify-content:center;min-width:64px;height:22px;padding:0 9px;border-radius:11px;font-size:11px;font-weight:800;background:var(--ivd);color:var(--tl);white-space:nowrap}.stg-chip.on{background:var(--gl,#E7F1EA);color:var(--g)}.stg-chip.dn{background:var(--info-bg);color:#0369a1}
+.stg-sum{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:2px 0 8px}.stg-sum div{border:1px solid var(--ivd);border-radius:10px;padding:7px 10px;min-height:48px;display:flex;flex-direction:column;justify-content:center}.stg-sum small{font-size:10.5px;font-weight:700;color:var(--tl)}.stg-sum b{font-size:13px;color:var(--gd)}
+.stg-msg{border-radius:10px;padding:8px 11px;font-size:12px;font-weight:600;line-height:1.6;background:var(--warn-bg);color:var(--warn);margin-bottom:8px}.stg-msg.ok{background:var(--gl,#E7F1EA);color:var(--g)}.stg-draft{display:flex;align-items:center;gap:8px;justify-content:space-between;border:1px dashed var(--gold);border-radius:10px;padding:7px 10px;font-size:12px;font-weight:600;color:var(--gd);margin-bottom:8px;min-height:40px}
 .seclb{font-size:13px;font-weight:800;color:var(--gold);margin:18px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--ivd);}
 .jc-box{background:var(--iv);border:1px solid var(--ivd);border-radius:10px;padding:12px 14px;}
 
@@ -277,6 +283,7 @@ html[data-theme="dark"] .sr-sub.w,html[data-theme="dark"] .ss-qc.w .material-sym
 <script src="modal-close.js"></script>
 <script src="org-core.js"></script>
 <script src="student-status.js"></script>
+<script src="student-stages.js?v=277"></script>
 <script src="orgbar.js"></script>
 <script src="menu.js"></script>
 <script src="timemachine.js?v=226"></script>
@@ -352,6 +359,9 @@ let CU = null;          // 현재 로그인 유저
 let STUDENTS = [];      // 학생 캐시
 // 🔁 오늘 기준 실제 상태 (재학/휴학/자퇴/졸업) — 반편성·출석부와 같은 규칙(student-status.js)
 const curSt = s => StuStatus.status(s);
+// 🎓 v277 재적 상태 글자 — 초등만 수료하고 떠난 학생은 «수료» (값은 졸업과 같이 다룬다 · student-stages.js)
+const stLb = (s, st) => StuStages.label(s, st, STATUS);
+const stBadge = (s, st) => `<span class="badge ${STATUS_BADGE[st]}">${stLb(s, st)}</span>`;
 
 function toast(msg, type='', ms){
   const t = $I('toast'); t.textContent = msg;
@@ -434,8 +444,8 @@ onAuthStateChanged(auth, async (user) => {
         {col:'students', scope:()=>({org__in:myOrgs()}), label:'학생 명부 (내 기관 전체)',
          name: d=>d.name, sub: d=>[d.studentNo, STATUS[d.status||'active']].filter(Boolean).join(' · '),
          ignore:['updatedAt','history','createdAt'],
-         fields:{name:'이름',gender:'성별',birth:'생년월일',admitDate:'입학일',transferDate:'편입일',quitDate:'자퇴일',status:'재적상태',phone:'학생연락처',email:'이메일',guardian:'보호자',guardianPhone:'보호자연락처',address:'주소',emergency:'비상연락처',homeTel:'집전화',memo:'특이사항',studentNo:'학번',org:'기관',siblings:'형제 연결',guardians:'보호자(어머니 · 아버지 · 그 외)',leaves:'휴학 기간',joinCode:'학부모 연결 코드'},
-         fmt:(k,v)=> k==='status' ? (STATUS[v||'active']||v) : k==='gender' ? ({M:'남',F:'여'}[v]||v||'(없음)') : k==='siblings' ? `${(v||[]).length}명` : k==='leaves' ? ((v||[]).map(l=>`${l.start||''}~${l.end||'미정'}`).join(', ')||'(없음)') : k==='guardians' ? (Array.isArray(v)&&v.length ? v.map(g=>[g.rel||g.role||'',g.name||'',g.phone||''].filter(Boolean).join(' ')).join(' / ').slice(0,60) : '(없음)') : null},
+         fields:{name:'이름',gender:'성별',birth:'생년월일',admitDate:'입학일',transferDate:'편입일',quitDate:'자퇴일',status:'재적상태',phone:'학생연락처',email:'이메일',guardian:'보호자',guardianPhone:'보호자연락처',address:'주소',emergency:'비상연락처',homeTel:'집전화',memo:'특이사항',studentNo:'학번',org:'기관',siblings:'형제 연결',guardians:'보호자(어머니 · 아버지 · 그 외)',leaves:'휴학 기간',joinCode:'학부모 연결 코드',stages:'학적 기록'},
+         fmt:(k,v)=> k==='stages' ? (StuStages.text(v)||'(없음)') : k==='status' ? (STATUS[v||'active']||v) : k==='gender' ? ({M:'남',F:'여'}[v]||v||'(없음)') : k==='siblings' ? `${(v||[]).length}명` : k==='leaves' ? ((v||[]).map(l=>`${l.start||''}~${l.end||'미정'}`).join(', ')||'(없음)') : k==='guardians' ? (Array.isArray(v)&&v.length ? v.map(g=>[g.rel||g.role||'',g.name||'',g.phone||''].filter(Boolean).join(' ')).join(' / ').slice(0,60) : '(없음)') : null},
       ],
       // 🗑 v224 지운 학생 — 타임머신 서랍 맨 위 «지운 것» (되살리면 같은 학생으로 돌아와 출결 · 나학평 · 학부모 연결이 이어짐)
       trash:[{col:'students', label:'학생', ok:d=>myOrgs().includes(d.org), name:d=>d.name, sub:d=>[d.studentNo, STATUS[d.status||'active']].filter(Boolean).join(' · ')}],
@@ -559,6 +569,7 @@ async function renderMain(){
               <option value="leave">휴학</option>
               <option value="quit">자퇴</option>
               <option value="grad">졸업</option>
+              <option value="done">수료 (초등)</option>
             </select></label>
             <label>출생연도<select id="flt-birth" onchange="renderList()"><option value="">전체 출생연도</option></select></label>
             <label>성별<select id="flt-gender" onchange="renderList()">
@@ -672,7 +683,9 @@ function renderList(){
   };
   let list = STUDENTS.filter(s => {
     if(fOrg && s.org !== fOrg) return false;
-    if(fStatus && curSt(s) !== fStatus) return false;
+    if(fStatus === 'done'){ if(!StuStages.isCompleter(s, curSt(s))) return false; }
+    else if(fStatus === 'grad'){ const c = curSt(s); if(!(c === 'grad' || c === 'egrad') || StuStages.isCompleter(s, c)) return false; }
+    else if(fStatus && curSt(s) !== fStatus) return false;
     if(fBirth && (s.birth||'').slice(0,4) !== fBirth) return false;
     if(fGender && s.gender !== fGender) return false;
     if(fGuard === 'none' && stuGuardOf(s)) return false;
@@ -699,7 +712,7 @@ function renderList(){
     const cl = stuClassLine(s), gd = stuGuardOf(s);
     const mob = [cl || (ORGS[s.org]||s.org), lvNote, gd ? [gd.name, gd.phone].filter(Boolean).join(' ') : '보호자 정보 받기 전'].filter(Boolean).join(' · ');
     return `<div class="sitem${st==='quit'?' quit':''}${STU_SHEET===s.id?' cur':''}" data-sid="${escA(s.id)}" onclick="openStudentDetail('${escA(s.id)}')" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openStudentDetail('${escA(s.id)}')}">
-      <span class="sr-nm"><span class="sr-av ${gcls}">${esc((s.name||'?').charAt(0))}</span><span style="min-width:0"><b>${esc(s.name||'')}</b><span class="badge ${STATUS_BADGE[st]}">${STATUS[st]}</span>
+      <span class="sr-nm"><span class="sr-av ${gcls}">${esc((s.name||'?').charAt(0))}</span><span style="min-width:0"><b>${esc(s.name||'')}</b>${stBadge(s, st)}
         <span class="sr-sub${gd?'':' w'}">${esc(mob)}</span></span></span>
       <span class="sr-sm">${esc(cl || '—')}<small>${esc([ORGS[s.org]||s.org, lvNote].filter(Boolean).join(' · '))}</small></span>
       <span class="sr-sm">${esc(s.birth || '—')}</span>
@@ -1725,17 +1738,20 @@ function openStudentForm(editId){
           <option value="남"${s?.gender==='남'?' selected':''}>남</option>
           <option value="여"${s?.gender==='여'?' selected':''}>여</option>
         </select></div>
-        <div class="fgrp"><label>생년월일 *</label><input type="date" id="f-birth" value="${s?.birth||''}"></div>
+        <div class="fgrp"><label>생년월일 *</label><input type="date" id="f-birth" value="${s?.birth||''}" onchange="stgDraw()"></div>
         <div class="fgrp"><label>기관 *</label><select id="f-org">${orgOptionsHTML(false, s?.org)}</select>
           ${s?`<span style="font-size:11px;color:var(--gm);margin-top:3px">기관을 바꾸면 기존 반 편성에서는 빠지니, 새 기관에서 다시 반 편성을 해주세요.</span>`:''}</div>
         <div class="fgrp"><label>입학일</label><input type="date" id="f-admit" value="${s?.admitDate||''}"></div>
         <div class="fgrp"><label>편입일</label><input type="date" id="f-transfer" value="${s?.transferDate||''}"></div>
         <div class="fgrp"><label>자퇴일</label><input type="date" id="f-quit" value="${s?.quitDate||''}"></div>
-        <div class="fgrp"><label>재적 상태 <span style="font-weight:400;color:var(--tl);font-size:11px">(오늘 기준)</span></label><select id="f-status" onchange="onStatusPick()">
-          ${Object.entries(STATUS).map(([k,v])=>`<option value="${k}"${(s?curSt(s):'active')===k?' selected':''}>${v}</option>`).join('')}
+        <div class="fgrp"><label>재적 상태 <span style="font-weight:400;color:var(--tl);font-size:11px">(오늘 기준)</span></label><select id="f-status" onchange="onStatusPick();stgDraw()">
+          ${(() => { const cur = s ? curSt(s) : 'active', dn = !!s && StuStages.isCompleter(s, cur); return Object.entries(STATUS).map(([k,v])=>`<option value="${k}"${(!dn && cur===k)?' selected':''}>${v}</option>`).join('') + `<option value="done"${dn?' selected':''}>수료 (초등만 마침)</option>`; })()}
         </select>
           <span id="f-status-hint" style="font-size:11px;color:var(--warn);margin-top:3px;line-height:1.5">${statusHint(s)}</span></div>
       </div>
+
+      <div class="seclb">학적 기록 <span style="font-weight:400;color:var(--tl);font-size:11px">(과정별 · 초등 1~5 · 중등 6~9 · 고등 10~12학년)</span></div>
+      <div id="stg-box"></div>
 
       <div class="seclb">연락처</div>
       <div class="fg">
@@ -1764,9 +1780,54 @@ function openStudentForm(editId){
       </div>
     </div></div>`;
   _formStu = s || null;
+  stgOpen(s);
   renderLeaveRows(StuStatus.periods(s));
 }
 window.openStudentForm = openStudentForm;
+
+// ── 🎓 v277 학적 기록 (과정별) — 초등 · 중등 · 고등을 다닌 기록 (student-stages.js)
+//   · 기록이 없는 학생은 입학일 · 편입일 · 생년월일로 짐작한 «초안»을 보여 준다 — 이 칸을 고치거나 «이대로 기록»을 눌러야 저장된다
+let _stg = { v:{}, draft:false, touched:false };
+function stgOpen(s){
+  const had = !!(s && s.stages && typeof s.stages === 'object');      // 한 번이라도 기록했으면(모두 비웠어도) 초안을 다시 내밀지 않는다
+  _stg = { v: had ? StuStages.clean(s.stages) : (s ? StuStages.guess(s, StuStatus.today()) : {}), draft: !!s && !had, touched: false };
+  if(_stg.draft && !Object.keys(_stg.v).length) _stg.draft = false;
+  stgDraw();
+}
+function stgDraw(){
+  const box = $I('stg-box'); if(!box) return; const v = _stg.v, cur = StuStages.current(v);
+  const stNow = $I('f-status') ? $I('f-status').value : 'active'; const goneKo = stNow === 'quit' ? '자퇴' : (stNow === 'grad' || stNow === 'egrad' || stNow === 'done') ? '마치지 않음' : '';
+  const one = S => { const x = v[S.k]; const on = cur && cur.k === S.k && cur.open; const dis = x ? '' : ' disabled';
+    const chip = !x ? '<span class="stg-chip">다니지 않음</span>' : x.out ? `<span class="stg-chip dn">${S.outKo}</span>` : goneKo ? `<span class="stg-chip">${goneKo}</span>` : '<span class="stg-chip on">다니는 중</span>';
+    return `<div class="stg${on?' on':''}${x?'':' no'}"><div class="stg-h"><b>${S.name} 과정<small>${S.g0}~${S.g1}학년${S.transferMax?` · 편입은 ${S.transferMax}학년까지`:''}${S.ins.length===1?' · 입학만':''}</small></b>${chip}</div>
+      <div class="fg">
+        <div class="fgrp"><label for="st-${S.k}-in">들어온 방법</label><select id="st-${S.k}-in" onchange="stgSet('${S.k}','in',this.value)"><option value="">다니지 않음</option>${S.ins.map(i=>`<option value="${i}"${x&&x.in===i?' selected':''}>${StuStages.IN_KO[i]}</option>`).join('')}</select></div>
+        <div class="fgrp"><label for="st-${S.k}-ind">들어온 날</label><input type="date" id="st-${S.k}-ind" value="${x?x.inDate:''}" onchange="stgSet('${S.k}','inDate',this.value)"${dis}></div>
+        <div class="fgrp"><label for="st-${S.k}-out">마친 방법</label><select id="st-${S.k}-out" onchange="stgSet('${S.k}','out',this.value)"${dis}><option value="">아직</option><option value="${S.out}"${x&&x.out?' selected':''}>${S.outKo}</option></select></div>
+        <div class="fgrp"><label for="st-${S.k}-outd">${S.outKo}일</label><input type="date" id="st-${S.k}-outd" value="${x?x.outDate:''}" onchange="stgSet('${S.k}','outDate',this.value)"${(x&&x.out)?'':' disabled'}></div>
+      </div></div>`; };
+  box.innerHTML = `${_stg.draft && !_stg.touched ? `<div class="stg-draft"><span>초안이에요 — 입학일 · 생년월일로 짐작했어요. 고치거나 «이대로 기록»을 눌러야 저장돼요.</span><button type="button" class="bm" onclick="stgKeep()" style="white-space:nowrap">이대로 기록</button></div>` : ''}
+    ${StuStages.STAGES.map(one).join('')}
+    <div id="stg-side"></div>`;
+  stgSide();
+}
+// 요약 상자 · 알림만 다시 그린다 — 날짜를 자판으로 적는 동안 칸이 다시 만들어져 글자가 엉키지 않게
+function stgSide(){
+  const el = $I('stg-side'); if(!el) return; const v = _stg.v, cur = StuStages.current(v);
+  const stNow = $I('f-status') ? $I('f-status').value : 'active'; const goneKo = stNow === 'quit' ? '자퇴' : (stNow === 'grad' || stNow === 'egrad' || stNow === 'done') ? '마치지 않음' : '';
+  const warn = StuStages.check(v, $I('f-birth') ? $I('f-birth').value : '');
+  el.innerHTML = `<div class="stg-sum"><div><small>처음 들어온 날</small><b>${esc(StuStages.firstIn(v) || '—')}</b></div><div><small>${goneKo ? '마지막 과정' : '지금 과정'}</small><b>${cur ? esc(cur.name + ' · ' + (cur.open ? (goneKo || '다니는 중') : cur.outKo)) : '—'}</b></div></div>
+    ${warn.length ? `<div class="stg-msg" id="stg-msg">확인해 주세요 — ${warn.map(esc).join(' · ')}</div>` : ''}`;
+}
+function stgSet(k, f, val){
+  const S = StuStages.byKey(k); if(!S) return; _stg.touched = true; let x = _stg.v[k];
+  if(f === 'in'){ if(!val){ delete _stg.v[k]; } else if(S.ins.includes(val)){ if(!x) x = _stg.v[k] = { in: val, inDate:'', out:'', outDate:'' }; else x.in = val; } }
+  else if(x){ if(f === 'inDate') x.inDate = val || ''; if(f === 'out'){ x.out = val === S.out ? S.out : ''; if(!x.out) x.outDate = ''; } if(f === 'outDate') x.outDate = val || ''; }
+  if(f === 'inDate' || f === 'outDate'){ const d = document.querySelector('#stg-box .stg-draft'); if(d) d.remove(); stgSide(); return; }      // 날짜 칸은 그대로 두고 옆만 새로
+  stgDraw(); const el = $I(`st-${k}-${f==='in'?'in':f==='inDate'?'ind':f==='out'?'out':'outd'}`); if(el) try{ el.focus(); }catch(e){}
+}
+function stgKeep(){ _stg.touched = true; stgDraw(); toast('학적 기록 초안을 그대로 기록해요 — «저장»을 누르면 남아요', 'ok'); }
+window.stgSet = stgSet; window.stgKeep = stgKeep; window.stgDraw = stgDraw;
 
 // 폼을 열 때 재적 상태 칸 아래 안내
 function statusHint(s){
@@ -1856,7 +1917,6 @@ window.closeMod = closeMod;
 
 // ── 학생 저장 ──
 async function saveStudent(editId){
-  await window.TM.snapBundle('students', {org__in:myOrgs()}, editId?'학생 정보 수정':'학생 추가');
   const name = $I('f-name').value.trim();
   const org = $I('f-org').value;
   const birth = $I('f-birth').value;
@@ -1864,6 +1924,23 @@ async function saveStudent(editId){
   if(!org) return toast('기관을 선택하세요.','err');
   if(!birth) return toast('생년월일을 입력하세요. (학번 부여에 필요합니다)','err');
   const lvErr = leaveRowsError(); if(lvErr) return toast(lvErr,'err');
+  // 🎓 v277 학적 기록 — «수료»를 고르면 값은 졸업으로 두고 초등 수료 기록을 맞춘다 · 규칙에 어긋나면 알리고 한 번 더 묻는다
+  const oldS = editId ? STUDENTS.find(x=>x.id===editId) : null;
+  let stVal = $I('f-status').value; const stagesWas = StuStages.clean(oldS && oldS.stages);
+  const V = JSON.parse(JSON.stringify(_stg.v)); let touched = _stg.touched;      // 사본으로 살핀다 — 중간에 멈추면 화면의 값은 그대로
+  const oldSt = oldS ? (oldS.status || 'active') : 'active';
+  if(stVal === 'done'){
+    if(!V.e) return toast('«수료»는 초등 과정 기록이 있어야 해요 — 학적 기록에서 초등 «들어온 방법»을 골라 주세요.','err');
+    ['m','h'].forEach(k => { const x = V[k]; if(x && _stg.draft && !x.inDate && !x.out){ delete V[k]; touched = true; } });      // 짐작으로 붙은 윗 과정(날짜 없음)은 뺀다
+    if(V.m || V.h) return toast('중등 · 고등 기록이 있어요 — 초등만 마친 학생이면 학적 기록에서 중등 · 고등을 «다니지 않음»으로 바꿔 주세요.','err');
+    if(V.e.out !== 'done'){ V.e.out = 'done'; touched = true; }
+    stVal = (oldSt === 'grad' || oldSt === 'egrad') ? oldSt : 'grad';      // 이미 졸업 · 조기졸업 값이면 그대로 둔다
+  }
+  const stagesNew = StuStages.clean(V);
+  const saveStages = touched || !!(oldS && oldS.stages && typeof oldS.stages === 'object');      // 초안을 건드리지 않았으면 기록하지 않는다
+  if(saveStages){ const w = StuStages.check(stagesNew, birth); if(w.length && !confirm('학적 기록을 확인해 주세요.\n\n· ' + w.join('\n· ') + '\n\n그래도 저장할까요?')) return; }
+  if(saveStages && (stVal === 'grad' || stVal === 'egrad') && $I('f-status').value !== 'done' && StuStages.elemOnlyDone(stagesNew)) toast('초등만 수료한 기록이라 목록에는 «수료»로 보여요 — «졸업»으로 보이게 하려면 중등 · 고등 과정을 넣어 주세요.', '', 6000);
+  await window.TM.snapBundle('students', {org__in:myOrgs()}, editId?'학생 정보 수정':'학생 추가');
 
   const admitDate = $I('f-admit').value;
   const admitYear = admitDate ? Number(admitDate.slice(0,4)) : Number($I('f-admit-year').value);
@@ -1872,7 +1949,7 @@ async function saveStudent(editId){
   const leaves = collectLeaves();
   const newData = {
     name, org,
-    status: StuStatus.canonical($I('f-status').value, leaves),   // 날짜가 정해진 휴학은 «재학 + 기간»으로 저장 (그 기간만 휴학)
+    status: StuStatus.canonical(stVal, leaves),   // 날짜가 정해진 휴학은 «재학 + 기간»으로 저장 (그 기간만 휴학)
     gender: $I('f-gender').value,
     birth,
     admitDate, admitYear,
@@ -1889,6 +1966,7 @@ async function saveStudent(editId){
     guardians: readGuardians(editId ? STUDENTS.find(x=>x.id===editId) : null),
     memo: $I('f-memo').value.trim(),
   };
+  if(saveStages) newData.stages = stagesNew;
 
   try {
     if(editId){
@@ -1903,6 +1981,7 @@ async function saveStudent(editId){
         if(ovd !== nvd) changes.push(`${fieldNames[k]}: ${ovd||'(없음)'} → ${nvd||'(없음)'}`);
       }
       const lvStr = a => StuStatus.periods({leaves:a}).map(l=>`${l.start}~${l.end||'미정'}`).join(', ');
+      if(saveStages && StuStages.text(stagesWas) !== StuStages.text(stagesNew)) changes.push(`학적 기록: ${StuStages.text(stagesWas)||'(없음)'} → ${StuStages.text(stagesNew)||'(없음)'}`);
       if(lvStr(old.leaves) !== lvStr(newData.leaves)) changes.push(`휴학기간: ${lvStr(old.leaves)||'(없음)'} → ${lvStr(newData.leaves)||'(없음)'}`);
       changes.push(...guardianChanges(old.guardians, newData.guardians));   // 👪 v156 어머니 · 아버지 · 그 외
       const hist = old.history || [];
@@ -2191,6 +2270,7 @@ function stuSheetRender(){
       ${dd('생년월일', s.birth ? `${esc(s.birth)}<small>${stuAge(s.birth)}</small>` : '', { always:1 })}
       ${dd('입학일', esc(s.admitDate || (s.admitYear ? s.admitYear + '년' : '')), { always:1 })}
       ${dd('편입일', esc(s.transferDate || ''))}${dd('자퇴일', esc(s.quitDate || ''))}
+      ${(() => { const c = StuStages.clean(s.stages); return StuStages.STAGES.map(S => c[S.k] ? dd(S.name + ' 과정', esc(StuStages.line(S, c[S.k], st === 'quit' ? '마치지 않음 (자퇴)' : (st === 'grad' || st === 'egrad') ? '마치지 않음' : ''))) : '').join(''); })()}
       ${dd('학생 연락처', esc(s.phone || ''), { always:1 })}${dd('학생 이메일', esc(s.email || ''))}
       ${dd('집 주소', esc(s.address || ''), { always:1 })}${dd('비상 연락처', esc(s.emergency || ''))}${dd('집 전화', esc(s.homeTel || ''))}
       ${Object.entries(s.infoExtra || {}).map(([k, v]) => dd(esc(k), esc(typeof v === 'object' ? (v && v.v) || '' : v))).join('')}
@@ -2231,7 +2311,7 @@ function stuSheetRender(){
   const prev = pos > 0 ? STUDENTS.find(x => x.id === STU_ORDER[pos - 1]) : null, next = pos >= 0 ? STUDENTS.find(x => x.id === STU_ORDER[pos + 1]) : null;
   box.innerHTML = `<div class="ss-h">
       <span class="ss-av ${gcls}">${esc((s.name||'?').charAt(0))}</span>
-      <div class="ss-nm"><b id="ss-name">${esc(s.name || '')}<span class="badge ${STATUS_BADGE[st]}">${STATUS[st]}</span></b>
+      <div class="ss-nm"><b id="ss-name">${esc(s.name || '')}${stBadge(s, st)}</b>
         <span>학번 ${esc(s.studentNo || '-')} · ${esc(ORGS[s.org] || s.org || '')}${cl ? ' · ' + esc(cl) : ''}${tn ? ` (담임 ${esc(tn)})` : ''}</span></div>
       ${adm ? `<button type="button" class="sh-b1" onclick="openStudentForm('${id}')"><span class="material-symbols-rounded">edit</span>고치기</button>` : ''}
       <button type="button" class="ss-x" onclick="stuSheetClose()" aria-label="닫기"><span class="material-symbols-rounded">close</span></button>
