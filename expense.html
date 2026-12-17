@@ -662,6 +662,7 @@ async function loadData(){
     } catch(e2){}
     try { EXP_MANAGERS = (mgr && mgr.exists()) ? (mgr.data()||{}) : {}; } catch(e3){ EXP_MANAGERS = {}; }
     try { EXP_ACCOUNT = (ac && ac.exists()) ? (ac.data()||{}) : {}; } catch(e5){ EXP_ACCOUNT = {}; }
+    setTimeout(()=>{ try{ syncExpAcctPublic(); }catch(e){} }, 1500);   // 💳 v279 학부모 링크 쪽 계좌 맞추기
     // ⏱ 타임머신 — 입금·환급 기록을 저장 직전에 자동 보관
     if(window.TM) TM.init({
       page:'expense', pageLabel:'수행성 경비', db,
@@ -783,16 +784,59 @@ window.showTab = showTab;
 let expOrg = '';
 let EXP_ACCOUNT = {};                // 💳 기관별 수행성 경비 계좌 {daniel:{bank,holder,number}, …}
 let SCHOOL_RETURNS = [];             // 📚 학교 귀속분 반납 기록
+/* 💳 v279 — 수행성 경비 계좌: 그 기관의 «수행성 경비 관리자»도 고친다 (전에는 수퍼관리자만)
+   · expenseConfig/account 의 그 기관 칸만 고침 (규칙 v68)
+   · 학부모 안내 링크가 읽는 expensePublic/{기관} 에도 같은 값을 둔다 — 링크의 «입금 계좌 안내»가 이 값을 따른다 */
+const EXP_ACCT_ORGS = ['daniel','jihyebit'];
+const expAcctKey = a => a ? [a.bank||'', a.holder||'', a.number||''].map(x=>String(x).trim()).join('|') : '';
+async function pubExpAcct(org, v){
+  if(!EXP_ACCT_ORGS.includes(org) || !v || !String(v.number||'').trim()) return false;
+  await setDoc(doc(db,'expensePublic',org), { bank:String(v.bank||'').trim(), holder:String(v.holder||'').trim(), number:String(v.number||'').trim(), updatedAt: Timestamp.now() });
+  return true;
+}
+// 이미 넣어 둔 계좌가 학부모 링크 쪽에 없거나 다르면 맞춰 둔다 (관리자가 화면을 열 때 · 조용히)
+async function syncExpAcctPublic(only){
+  let fresh = null;
+  for(const org of EXP_ACCT_ORGS){
+    try{
+      if(only && org !== only) continue;
+      if(!isExpManager(org)) continue;
+      // 화면을 연 뒤 다른 분이 바꿨을 수 있으니, 맞추기 직전에 저장된 값을 다시 읽는다
+      if(!fresh){ const s0 = await getDoc(doc(db,'expenseConfig','account')); fresh = s0.exists() ? (s0.data()||{}) : {}; }
+      const a = fresh[org];
+      if(!a || !String(a.number||'').trim()) continue;
+      EXP_ACCOUNT[org] = a;
+      const cur = await getDoc(doc(db,'expensePublic',org));
+      if(cur.exists() && expAcctKey(cur.data()) === expAcctKey(a)) continue;
+      await pubExpAcct(org, a);
+    }catch(e){ /* 규칙 게시 전 · 권한 없음 — 다음에 다시 */ }
+  }
+}
 window.saveExpAcct = async ()=>{
-  if(!(CU && CU.role==='super')){ toast('슈퍼관리자만 수정할 수 있습니다.','err'); return; }
   const org = reportOrg;
-  const v = { bank:($I('ea-bank')?.value||'').trim(), holder:($I('ea-holder')?.value||'').trim(), number:($I('ea-number')?.value||'').trim() };
+  if(!isExpManager(org)){ toast('이 기관의 수행성 경비 관리자만 고칠 수 있습니다.','err'); return; }
+  if(!EXP_ACCT_ORGS.includes(org)){ toast('기관을 먼저 골라 주세요.','err'); return; }
+  const v = { bank:($I('ea-bank')?.value||'').trim().slice(0,30), holder:($I('ea-holder')?.value||'').trim().slice(0,40), number:($I('ea-number')?.value||'').trim().slice(0,40) };
   if(!v.number){ toast('계좌번호를 넣어주세요.','err'); return; }
+  if(!/^[0-9][0-9\- ]{5,}$/.test(v.number)){ toast('계좌번호는 숫자와 «-»만 넣어 주세요.','err'); return; }
+  const old = EXP_ACCOUNT[org] || null;
+  if(old && old.number && expAcctKey(old) === expAcctKey(v)){
+    await syncExpAcctPublic(org);
+    toast('바뀐 것이 없어요.','ok');
+    return;
+  }
+  const oname = ORGS[org] || org;
+  const line = a => `${a.bank||''} ${a.number||''} (예금주 ${a.holder||'—'})`.trim();
+  if(!confirm(`${oname} 수행성 경비 계좌를 바꿉니다.\n\n` + (old && old.number ? `지금: ${line(old)}\n` : '') + `새로: ${line(v)}\n\n선생님 «개별 회비 반환» 화면과 학부모 안내 링크의 «입금 계좌 안내»가 이 계좌로 바뀝니다. 계좌번호를 다시 확인해 주세요.`)) return;
+  const rec = { ...v, updatedAt: Timestamp.now(), byName: CU.name||'', byUid: CU.uid||'' };
   try{
-    await setDoc(doc(db,'expenseConfig','account'), { [org]: { ...v, updatedAt: Timestamp.now(), byName: CU.name||'' } }, { merge:true });
-    EXP_ACCOUNT[org] = v;
-    toast('수행성 경비 계좌를 저장했습니다.','ok');
-  }catch(e){ toast('저장 실패: '+(e.code==='permission-denied'?'권한이 없습니다':(e.message||'')),'err'); }
+    await setDoc(doc(db,'expenseConfig','account'), { [org]: rec }, { merge:true });
+  }catch(e){ toast('저장 실패: '+(e.code==='permission-denied'?'권한이 없습니다 (보안 규칙 v68 게시 전일 수 있어요)':(e.message||'')),'err'); return; }
+  EXP_ACCOUNT[org] = rec;
+  let pub = false;
+  try{ pub = await pubExpAcct(org, v); }catch(e){ pub = false; }
+  toast(pub ? '수행성 경비 계좌를 저장했습니다 — 학부모 안내 링크에도 적용됐어요.' : '계좌는 저장했지만 학부모 안내 링크에는 아직 적용되지 않았어요 (보안 규칙 v68 게시 뒤 이 화면을 다시 열면 맞춰집니다).', pub?'ok':'err');
+  try{ const l=$I('ea-last'); if(l) l.textContent = `${ORGS[org]||org} 기준 · 기관마다 따로 등록합니다. · 마지막 변경 ${fmtDateTime(rec.updatedAt)} ${CU.name||''}`; }catch(e){}
 };
 window.paintExpAcct = ()=>{
   const box = $I('expacct-box'); if(!box) return;
@@ -802,7 +846,7 @@ window.paintExpAcct = ()=>{
        <button type="button" class="bs" style="margin-left:8px;font-size:11px;padding:3px 9px" onclick="copyExpAcct()">복사</button>
        <div style="font-size:11.5px;color:var(--tl);margin-top:3px">남은 회비(학생 몫 + 선생님 몫 + 학교 몫)를 이 계좌로 보내주세요. 관리자가 확인하면 «수령 확인» 쪽지가 갑니다.</div>`
     : `<span style="color:var(--warn,#B45309);font-weight:700">아직 수행성 경비 계좌가 등록되지 않았습니다.</span>
-       <div style="font-size:11.5px;color:var(--tl);margin-top:3px">슈퍼관리자가 «입금·환급 관리» 탭에서 한 번 등록하면 여기에 자동으로 표시됩니다.</div>`;
+       <div style="font-size:11.5px;color:var(--tl);margin-top:3px">수행성 경비 관리자가 «📊 취합» 탭의 «수행성 경비 계좌»에 한 번 등록하면 여기에 자동으로 표시됩니다.</div>`;
 };
 window.copyExpAcct = ()=>{
   const a = (EXP_ACCOUNT && EXP_ACCOUNT[expOrg]) || {};
@@ -3712,16 +3756,16 @@ async function renderReport(){
       </div>` : ''}
     </div>
 
-    ${CU && CU.role==='super' ? `<div class="acard" data-dw="exp-acct">
-      <h3 class="actitle">💳 수행성 경비 계좌 <span style="font-size:12px;color:var(--tl);font-weight:400">(선생님이 남은 회비를 보내는 곳 · 슈퍼관리자만 수정)</span></h3>
-      <p class="adesc">여기 등록한 계좌가 «개별 회비 반환» 신청 화면에 그대로 표시됩니다. 송금 사고를 막기 위해 <b>슈퍼관리자만</b> 바꿀 수 있어요.</p>
+    ${canManage ? `<div class="acard" data-dw="exp-acct">
+      <h3 class="actitle">💳 수행성 경비 계좌 <span style="font-size:12px;color:var(--tl);font-weight:400">(선생님 · 학부모가 돈을 보내는 곳 · 수행성 경비 관리자가 수정)</span></h3>
+      <p class="adesc">여기 등록한 계좌가 선생님 «개별 회비 반환» 화면과 <b>학부모 안내 링크의 «입금 계좌 안내»</b>에 그대로 나옵니다. <b>이 기관의 수행성 경비 관리자 · 수퍼관리자</b>가 바꿀 수 있어요.</p>
       <div style="display:grid;grid-template-columns:1fr 1fr 1.4fr auto;gap:8px;align-items:end;max-width:760px">
         <div class="fgrp" style="margin:0"><label>은행</label><input type="text" id="ea-bank" value="${esc((EXP_ACCOUNT[reportOrg]||{}).bank||'')}" placeholder="예: 신한"></div>
         <div class="fgrp" style="margin:0"><label>예금주</label><input type="text" id="ea-holder" value="${esc((EXP_ACCOUNT[reportOrg]||{}).holder||'')}" placeholder="예: 다니엘아마츠학교"></div>
-        <div class="fgrp" style="margin:0"><label>계좌번호</label><input type="text" id="ea-number" value="${esc((EXP_ACCOUNT[reportOrg]||{}).number||'')}" placeholder="숫자만"></div>
+        <div class="fgrp" style="margin:0"><label>계좌번호</label><input type="text" id="ea-number" value="${esc((EXP_ACCOUNT[reportOrg]||{}).number||'')}" placeholder="숫자와 -"></div>
         <button class="bp" style="height:42px" onclick="saveExpAcct()">저장</button>
       </div>
-      <div style="font-size:11.5px;color:var(--tl);margin-top:6px">${esc(ORGS[reportOrg]||reportOrg)} 기준 · 기관마다 따로 등록합니다.</div>
+      <div style="font-size:11.5px;color:var(--tl);margin-top:6px" id="ea-last">${esc(ORGS[reportOrg]||reportOrg)} 기준 · 기관마다 따로 등록합니다.${(EXP_ACCOUNT[reportOrg]||{}).updatedAt ? ` · 마지막 변경 ${esc(fmtDateTime((EXP_ACCOUNT[reportOrg]||{}).updatedAt))}${(EXP_ACCOUNT[reportOrg]||{}).byName?' '+esc((EXP_ACCOUNT[reportOrg]||{}).byName):''}` : ''}</div>
     </div>` : ''}
 
     <div class="acard" data-dw="exp-dep">
@@ -5756,7 +5800,7 @@ if(window.Drawer){
     lead:'받은 예치금 − 선생님께 지급한 돈 + 돌려받은 남은 회비 = 지금 통장에 있어야 할 금액이에요.',
     sum: el => { const t = el.querySelector('.exp-chk-total'); return t ? `통장에 있어야 할 금액 <b>${esc(T(t.textContent))}</b> · 실제 잔액과 대조` : ''; } });
   Drawer.def('exp-acct', { icon:'credit_card', title:'수행성 경비 계좌', space:16,
-    lead:'선생님이 남은 회비를 보내는 계좌예요. «개별 회비 반환» 신청 화면에 그대로 나와요.',
+    lead:'선생님이 남은 회비를, 학부모가 낼 돈을 보내는 계좌예요. «개별 회비 반환» 화면과 학부모 안내 링크에 그대로 나와요.',
     sum: () => { const b = T($I('ea-bank')?.value), h = T($I('ea-holder')?.value), n = T($I('ea-number')?.value);
       return (b||h||n) ? `<b>${esc(b)}</b> ${esc(h)} · ${esc(n.length>4 ? '•••• '+n.slice(-4) : n)}` : '아직 등록되지 않았어요'; },
     badge: () => (T($I('ea-number')?.value) ? [] : [['등록 필요','warn']]) });

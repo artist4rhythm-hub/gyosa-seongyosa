@@ -192,9 +192,9 @@
       <div class="desc">낼 금액이 있으신 경우 아래 계좌로 입금해 주세요.</div>
       <div class="acct">
         <div class="lbl">수행성 경비 전용 입금 계좌</div>
-        <div class="no" id="pay-no">1002-4071-9522</div>
-        <div class="bank">토스뱅크 · 예금주 이현우</div>
-        <button onclick="copyAcct()">📋 계좌번호 복사</button>
+        <div class="no" id="pay-no">불러오는 중…</div>
+        <div class="bank" id="pay-bank"></div>
+        <button id="pay-copy" style="display:none" onclick="copyAcct()">📋 계좌번호 복사</button>
       </div>
     </div>
 
@@ -247,6 +247,36 @@ window.addEventListener('DOMContentLoaded', ()=>{
   // 기관색으로 머리 배경 (다니엘=네이비 / 그루터기=잎 초록)
   const hd=document.querySelector('.hd'); if(hd) hd.style.background = FIXED_ORG==='jihyebit' ? '#4F7A36' : '#0C2A44';
 });
+/* 🏦 v279 입금 계좌 — 교사 선교사 «수행성 경비 계좌»(기관별)를 그대로 보여 준다 (expensePublic/{기관} · 누구나 읽기)
+   · 다니엘아마츠학교: 아직 등록 전이면 전부터 안내하던 계좌 그대로
+   · 그루터기 선교원: 등록된 계좌가 없으면 번호를 보이지 않고 선교원에 문의하도록 (다른 기관 계좌로 잘못 보내지 않게) */
+const DEF_ACCT = { daniel: { no: "1002-4071-9522", bank: "토스뱅크 · 예금주 이현우" } };   // 학교 — 등록 전에 쓰는 전부터의 안내 계좌
+let __fs = null, __seq = 0;
+function resetPayAcct(){ __seq++; const no=$('pay-no'), bk=$('pay-bank'), cp=$('pay-copy'); if(no) no.textContent='불러오는 중…'; if(bk) bk.textContent=''; if(cp) cp.style.display='none'; }
+async function loadPayAcct(org){
+  const no=$('pay-no'), bk=$('pay-bank'), cp=$('pay-copy'); if(!no || !bk) return;
+  resetPayAcct(); const my = __seq;
+  let a = null, failed = false;
+  try{
+    // Firestore 모듈은 여기서만 받는다 — 못 받아도 본인 확인 · 내역 조회는 그대로 된다
+    __fs = __fs || await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js');
+    const snap = await __fs.getDoc(__fs.doc(__fs.getFirestore(app), 'expensePublic', org));
+    if(snap.exists()){ const d = snap.data() || {}; if(String(d.number||'').trim()) a = d; }
+  }catch(e){ failed = true; }
+  if(my !== __seq) return;                      // 그새 다른 자녀 · 다른 기관으로 다시 조회함
+  const def = DEF_ACCT[org];
+  if(a){
+    no.textContent = String(a.number).trim();
+    bk.textContent = [String(a.bank||'').trim(), a.holder ? '예금주 '+String(a.holder).trim() : ''].filter(Boolean).join(' · ');
+    if(cp) cp.style.display = '';
+  } else if(def){
+    no.textContent = def.no; bk.textContent = def.bank; if(cp) cp.style.display = '';
+  } else {
+    no.textContent = '선교원으로 문의해 주세요';
+    bk.textContent = failed ? '계좌 정보를 불러오지 못했습니다. 잠시 후 다시 열어 주세요.' : '입금 계좌가 아직 안내되지 않았습니다.';
+    if(cp) cp.style.display = 'none';
+  }
+}
 const esc = s => (s==null?'':String(s)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const won = n => (Math.round(Number(n)||0)).toLocaleString('ko-KR');
 
@@ -322,6 +352,7 @@ window.doAuth = async function(){
       $('acc-saved').textContent='✅ 이미 입력하신 계좌가 있습니다. 수정하시려면 내용을 바꾸고 저장해 주세요.';
       $('acc-saved').classList.add('on');
     }
+    loadPayAcct(org);
     renderMyExpenses();
   }catch(e){
     const msg = e?.message || '';
@@ -338,7 +369,7 @@ window.logoutParent = function(){
   ME=null; TOKEN=''; MY_ITEMS=[]; MY_SEM='';
   $('auth-card').style.display='';
   $('main').style.display='none';
-  $('a-name').value=''; $('a-birth').value=''; $('a-grade').value=''; $('a-org').value=''; onOrgChange();
+  $('a-name').value=''; $('a-birth').value=''; $('a-grade').value=''; $('a-org').value=FIXED_ORG||''; onOrgChange(); resetPayAcct();
   $('hd-sub').innerHTML='자녀 정보를 확인한 뒤<br>경비 내역과 환급 계좌를 입력하실 수 있습니다.';
   window.scrollTo({top:0,behavior:'smooth'});
 };
@@ -396,6 +427,7 @@ window.saveAccount = async function(){
 /* ── 계좌번호 복사 ── */
 window.copyAcct = function(){
   const t=$('pay-no').textContent.replace(/[^0-9]/g,'');
+  if(!t) return;
   navigator.clipboard.writeText(t).then(
     ()=>{ const b=event.target; const o=b.textContent; b.textContent='✅ 복사되었습니다'; setTimeout(()=>b.textContent=o,1600); },
     ()=>{ alert('계좌번호: '+$('pay-no').textContent+'\n(길게 눌러 복사해 주세요)'); });
