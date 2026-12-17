@@ -109,7 +109,7 @@ export const PAPER_CSS = `
 .rp-g th{font-weight:600;padding:6px 8px;font-size:11.5px;letter-spacing:.04em}
 .rp-g td{padding:5px 8px;border-bottom:1px solid #e1e6e2}
 .rp-g td.c,.rp-g th{white-space:nowrap}
-.rp-g th.l{width:38%}
+.rp-g th.l{width:52%}
 .rp-g td:nth-child(2n){border-left:1px solid #cfd8d2}
 .rp-sm{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .rp-sm>div{border:1px solid #cfd8d2;padding:8px 12px;text-align:center;min-height:58px}

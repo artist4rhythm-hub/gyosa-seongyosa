@@ -124,8 +124,8 @@ import { getFirestore, initializeFirestore, doc, getDoc, getDocs, setDoc, update
 import * as C from './nhp-core.js?v=272';
 import * as K from './rec-calc.js?v=274';
 import * as PL from './rec-pull.js?v=274';
-import * as PP from './rec-paper.js?v=274';
-import * as NM from './rec-names.js?v=276';
+import * as PP from './rec-paper.js?v=278';
+import * as NM from './rec-names.js?v=278';
 import * as CR from './rec-credits.js?v=276';
 
 const firebaseConfig = { apiKey: "AIzaSyCtgr79jKqkec6HwqkxYNxSubWAhfEkM7g", authDomain: "daniel-amatz.firebaseapp.com", projectId: "daniel-amatz",
@@ -151,7 +151,9 @@ let RC_OK = false, RC_AT = 0;      // 기준을 제대로 읽었는지 (못 읽�
 const isSuper = () => CU && CU.role === 'super';
 const rules = () => (RC && RC.rules) || K.DEFAULT_RULES();
 const courses = () => (RC && RC.courses) || {};
-const school = () => Object.assign({ en: 'Daniel Amatz School', addr: '', tel: '' }, (RC && RC.school) || {});
+/* 학교 영문 주소 기본값 — 경기 용인시 기흥구 서그내로53번길 28, 108호, 지하 1층, 2층, 3층 (주소가 바뀌면 «환산 기준 · 과목» 탭에서 고쳐 저장) */
+const SCHOOL_ADDR = 'Unit 108, B1, 2F & 3F, 28 Seogeunae-ro 53beon-gil, Giheung-gu, Yongin-si, Gyeonggi-do, Republic of Korea';
+const school = () => { const sc = Object.assign({ en: 'Daniel Amatz School', addr: '', tel: '' }, (RC && RC.school) || {}); if(!String(sc.addr || '').trim()) sc.addr = SCHOOL_ADDR; return sc; };
 const principal = () => Object.assign({ name: '', title: 'Principal' }, (RC && RC.principal) || {});
 /* 한 증명서에는 한 가지 기준만 — 가져올 때의 5단계 기준 · 확정할 때의 등급표 · 비율을 적어 두고, 그 뒤 기준이 바뀌면 알려 준다 */
 /* 기준 도장 — 열쇠 순서와 상관없이 같은 값이면 같은 글자 (서버가 열쇠를 다른 순서로 돌려줘도 «기준이 바뀜»으로 잘못 보지 않게) */
@@ -257,7 +259,7 @@ function termCardHTML(a){
   const dupEn = r => !r.skip && enN[String(r.en || '').trim().toLowerCase()] > 1;
   const tr = r => { const b = badOf(r.id), sc = PP.rowScore(r, R), g = (!r.pass && sc != null) ? K.gradeOf(sc, R) : null, both = r.lv != null && r.ex != null, mix = r.mix || R.mix, id = `${a.id}__${r.id}`;
     return `<tr class="${r.skip ? 'off' : ''}"><td class="l"><b>${esc(r.ko)}</b></td>
-      <td><input class="in${b.includes('en') ? ' bad' : ''}" id="en_${esc(id)}" data-r="${esc(id)}" data-k="en" value="${esc(r.en || '')}" placeholder="영문 이름" maxlength="60"${r.enSug ? ' title="추천 이름이에요 — 고쳐 적을 수 있어요"' : ''}${dis}></td>
+      <td><input class="in${b.includes('en') ? ' bad' : ''}" id="en_${esc(id)}" data-r="${esc(id)}" data-k="en" value="${esc(r.en || '')}" placeholder="영문 이름" maxlength="80"${r.enSug ? ' title="추천 이름이에요 — 고쳐 적을 수 있어요"' : ''}${dis}></td>
       <td><div class="seg"><button data-r="${esc(id)}" data-k="pass" data-v="0" class="${r.pass ? '' : 'on'}"${dis}>점수</button><button data-r="${esc(id)}" data-k="pass" data-v="1" class="${r.pass ? 'on' : ''}"${dis}>Pass</button></div></td>
       <td>${r.lv == null ? '—' : K.fix(r.lv, 1)}${r.lvN ? `<br><small style="color:var(--tl)">${r.lvN}항목</small>` : ''}</td><td>${r.ex == null ? '—' : K.fix(r.ex, 1)}</td>
       <td>${both && !r.pass && !isN(r.man) ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px"><input class="in n" id="ml_${esc(id)}" data-r="${esc(id)}" data-k="mixlv" type="number" min="0" max="100" value="${esc(mix.lv)}" aria-label="5단계 비율"${dis}><input class="in n" id="me_${esc(id)}" data-r="${esc(id)}" data-k="mixex" type="number" min="0" max="100" value="${esc(mix.ex)}" aria-label="시험 비율"${dis}></div>` : '—'}</td>
@@ -368,7 +370,7 @@ function confHTML(){
       <div class="hint">가져올 때 이름 순서 = 그 해에 고정한 이름 → 기본 영문 이름 → 추천 · 학기를 확정하면 그 해 이름으로 고정돼요 · 시수가 없는 과목 · 옛 학기는 «기본 Credit»을 써요.</div>
       <div class="tw"><table class="t" style="min-width:820px"><colgroup><col style="width:22%"><col style="width:28%"><col style="width:14%"><col style="width:14%"><col style="width:11%"><col style="width:11%"></colgroup>
         <thead><tr><th class="l">나학평 과목 이름</th><th>기본 영문 이름</th><th>연도별 고정</th><th>기본 표시</th><th>기본 Credit</th><th>지우기</th></tr></thead><tbody>
-        ${keys.map((k, i) => { const v = E.courses[k]; return `<tr><td class="l"><b>${esc(v.ko || k)}</b></td><td><input class="in" id="c-en${i}" data-ck="${esc(k)}" data-cf="en" value="${esc(v.en || '')}" placeholder="${esc(NM.suggest(v.ko || k))}" maxlength="60"></td>
+        ${keys.map((k, i) => { const v = E.courses[k]; return `<tr><td class="l"><b>${esc(v.ko || k)}</b></td><td><input class="in" id="c-en${i}" data-ck="${esc(k)}" data-cf="en" value="${esc(v.en || '')}" placeholder="${esc(NM.suggest(v.ko || k))}" maxlength="80"></td>
           <td><button class="btn sm" data-cy="${esc(k)}" style="width:100%">${Object.keys(v.y || {}).length ? Object.keys(v.y).length + '개 해' : '없음'}</button></td>
           <td><select class="in" id="c-ps${i}" data-ck="${esc(k)}" data-cf="pass"><option value=""${v.pass == null ? ' selected' : ''}>자동</option><option value="0"${v.pass === false ? ' selected' : ''}>점수</option><option value="1"${v.pass === true ? ' selected' : ''}>Pass</option></select></td>
           <td><input class="in n" id="c-cr${i}" data-ck="${esc(k)}" data-cf="credit" type="number" min="0" max="40" step="0.5" value="${v.credit == null ? '' : esc(v.credit)}"></td><td><button class="btn sm r" data-cdel="${esc(k)}">지우기</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">아직 과목이 없어요 — 학생의 성적을 가져와 영문 이름을 적으면 여기에 모여요.</td></tr>'}</tbody></table></div></div>
@@ -597,7 +599,7 @@ function oldDialog(){
 }
 function addRowDialog(tid){
   const m = modal(`<h3>＋ 과목 직접 더하기</h3><div class="hint">나학평에 없는 과목을 이 학기에 더해요. 점수는 표에서 직접 넣어요.</div>
-    <div class="grid g2"><div class="fd"><label for="a-ko">과목 이름</label><input class="in" id="a-ko" maxlength="40"></div><div class="fd"><label for="a-en">영문 이름</label><input class="in" id="a-en" maxlength="60"></div></div>
+    <div class="grid g2"><div class="fd"><label for="a-ko">과목 이름</label><input class="in" id="a-ko" maxlength="40"></div><div class="fd"><label for="a-en">영문 이름</label><input class="in" id="a-en" maxlength="80"></div></div>
     <div class="mact"><button class="btn" data-x>닫기</button><button class="btn g" id="a-go">더하기</button></div>`);
   m.box.querySelector('#a-go').onclick = () => { const ko = m.box.querySelector('#a-ko').value.trim(), en = m.box.querySelector('#a-en').value.trim(); if(!ko) return toast('과목 이름을 적어 주세요', 'err');
     const T = DOC.terms[tid]; const k = courses()[PL.keyOf(ko)] || {};
@@ -667,7 +669,7 @@ document.addEventListener('change', async e => {
   if(d.f && DOC){ DOC[d.f] = d.f === 'en' ? t.value.trim().toUpperCase().slice(0, 60) : t.value; touch(); draw(true); return; }
   if(d.g){ if(d.g === 'style') STYLE = t.value; if(d.g === 'date') DATE = t.value; draw(true); return; }
   if(d.r && d.k){ const { tid, T, r } = rowOf(d.r); if(!r || T.fixed) return; const v = t.value.trim();
-    if(d.k === 'en'){ r.en = v.slice(0, 60); delete r.enSug; delete r.enFrom; learn(r); }
+    if(d.k === 'en'){ r.en = v.slice(0, 80); delete r.enSug; delete r.enFrom; learn(r); }
     else if(d.k === 'credit'){ const before = CR.snap(T.rows); r.credit = isN(v) && Number(v) >= 0 && Number(v) <= 40 ? Number(v) : null; r.crFrom = 'hand'; r.touched = true; CR.logCredit(T, before, ME(), 'edit'); if(v !== '' && r.credit == null) toast('Credit은 0~40 사이로 적어 주세요', 'err'); }
     else if(d.k === 'man'){ r.man = isN(v) && Number(v) >= 0 && Number(v) <= 100 ? K.round(Number(v), 1) : null; r.touched = true; if(v !== '' && r.man == null) toast('점수는 0~100 사이로 적어 주세요', 'err'); }
     else if(d.k === 'mixlv' || d.k === 'mixex'){ const m = Object.assign({}, r.mix || rules().mix); const n = Math.max(0, Math.min(100, Number(v) || 0)); if(d.k === 'mixlv'){ m.lv = n; m.ex = 100 - n; } else { m.ex = n; m.lv = 100 - n; } r.mix = m; r.touched = true; }
@@ -676,7 +678,7 @@ document.addEventListener('change', async e => {
     o[last] = t.type === 'number' ? (isN(t.value) ? Number(t.value) : '') : t.value.trim(); draw(true); return; }
   if(d.ct){ if(d.ct === 'term') CT.term = t.value; if(d.ct === 'grade') CT.grade = Number(t.value) || 1; draw(true); return; }
   if(d.ctk){ const v = t.value.trim(); if(v !== '' && (!isN(v) || Number(v) < 0.5 || Number(v) > 40)){ toast('Credit은 0.5~40 사이로 적어 주세요 (비우면 시간표 값)', 'err'); draw(true); return; } ctSet(editing(), d.ctk, v === '' ? null : Number(v)); draw(true); return; }
-  if(d.ck){ const v = editing().courses[d.ck]; if(!v) return; if(d.cf === 'en') v.en = t.value.trim().slice(0, 60); if(d.cf === 'pass') v.pass = t.value === '' ? null : t.value === '1'; if(d.cf === 'credit') v.credit = isN(t.value) ? Number(t.value) : null; draw(true); return; }
+  if(d.ck){ const v = editing().courses[d.ck]; if(!v) return; if(d.cf === 'en') v.en = t.value.trim().slice(0, 80); if(d.cf === 'pass') v.pass = t.value === '' ? null : t.value === '1'; if(d.cf === 'credit') v.credit = isN(t.value) ? Number(t.value) : null; draw(true); return; }
 });
 /* 영문 이름을 과목 기본값 표에 적어 둔다 — 서버의 지금 값을 읽고 그 과목만 더한다 (등급표 · 다른 과목 · 다른 분이 고친 것은 그대로)
    · 손으로 적은 이름 → «기본 영문 이름»이 비어 있을 때만
@@ -690,7 +692,7 @@ function learnInto(cs, key, v){
   if(ch) cs[key] = c; return ch;
 }
 function learn(r, year){
-  const k = PL.keyOf(r.ko); const en = String(r.en || '').trim().slice(0, 60); if(!k || k === '__proto__' || !en || !RC_OK) return;
+  const k = PL.keyOf(r.ko); const en = String(r.en || '').trim().slice(0, 80); if(!k || k === '__proto__' || !en || !RC_OK) return;
   const cur = ((RC && RC.courses) || {})[k] || {}; const v = { ko: r.ko, en: '', y: {} };
   if(year == null){ if(cur.en) return; v.en = en; }
   else { if(!yOk(year) || (cur.y || {})[String(year)]) return; v.y[String(year)] = en; }
@@ -712,13 +714,13 @@ function learn(r, year){
 function yearDialog(k){
   const v = editing().courses[k]; if(!v) return; const Y = v.y || {}; const ys = Object.keys(Y).filter(yOk).sort();
   const m = modal(`<h3>연도별 영문 이름 · ${esc(v.ko || k)}</h3><div class="hint">그 해 증명서에 찍히는 이름이에요 · 비우면 «기본 영문 이름»을 써요.</div>
-    <div class="grid g2">${ys.map(y => `<div class="fd"><label for="y-${y}">${y}년</label><input class="in" id="y-${y}" data-y="${y}" value="${esc(Y[y])}" maxlength="60"></div>`).join('')}
+    <div class="grid g2">${ys.map(y => `<div class="fd"><label for="y-${y}">${y}년</label><input class="in" id="y-${y}" data-y="${y}" value="${esc(Y[y])}" maxlength="80"></div>`).join('')}
       <div class="fd"><label for="y-new">연도 더하기</label><input class="in n" id="y-new" type="number" min="2000" max="2100" placeholder="예: 2024"></div>
-      <div class="fd"><label for="y-nen">그 해 영문 이름</label><input class="in" id="y-nen" maxlength="60"></div></div>
+      <div class="fd"><label for="y-nen">그 해 영문 이름</label><input class="in" id="y-nen" maxlength="80"></div></div>
     <div class="mact"><button class="btn" data-x>닫기</button><button class="btn g" id="y-go">적용</button></div>`);
   m.box.querySelector('#y-go').onclick = () => { const out = {};
-    m.box.querySelectorAll('[data-y]').forEach(i => { const t = i.value.trim().slice(0, 60); if(t) out[i.dataset.y] = t; });
-    const ny = m.box.querySelector('#y-new').value.trim(), ne = m.box.querySelector('#y-nen').value.trim().slice(0, 60);
+    m.box.querySelectorAll('[data-y]').forEach(i => { const t = i.value.trim().slice(0, 80); if(t) out[i.dataset.y] = t; });
+    const ny = m.box.querySelector('#y-new').value.trim(), ne = m.box.querySelector('#y-nen').value.trim().slice(0, 80);
     if(ny || ne){ if(!yOk(ny) || !ne) return toast('연도(네 자리)와 영문 이름을 함께 적어 주세요', 'err'); if(ys.includes(ny)) return toast(`${ny}년은 이미 있어요 — 위 칸에서 고쳐 주세요`, 'err'); out[ny] = ne; }
     if(Object.keys(out).length) v.y = out; else delete v.y; m.close(); draw(); };
 }
