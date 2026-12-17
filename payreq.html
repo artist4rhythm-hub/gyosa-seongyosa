@@ -761,6 +761,7 @@ html[data-theme="dark"] .pr-turn button{color:#06130E}
       <button class="subtbtn on" id="tb-new" onclick="showTab('new')">➕ 지급 요청</button>
       <button class="subtbtn" id="tb-list" onclick="showTab('list')">📋 내 신청내역<span class="n" id="tbn-list" hidden></span></button>
       <button class="subtbtn" id="tb-approve" onclick="showTab('approve')" style="display:none">✅ 결재함<span class="n w" id="tbn-approve" hidden></span></button>
+      <button class="subtbtn" id="tb-adv" onclick="showTab('adv')">🤝 선지급금<span class="n w" id="tbn-adv" hidden></span></button>
       <button class="subtbtn" id="tb-report" onclick="showTab('report')" style="display:none">📊 취합<span class="n w" id="tbn-report" hidden></span></button>
       <button class="subtbtn" id="tb-backup" onclick="showTab('backup')" style="display:none">⚙️ 설정·백업</button>
     </div>
@@ -768,6 +769,7 @@ html[data-theme="dark"] .pr-turn button{color:#06130E}
     <div id="tab-new"></div>
     <div id="tab-list" style="display:none"></div>
     <div id="tab-approve" style="display:none"></div>
+    <div id="tab-adv" style="display:none"></div>
     <div id="tab-report" style="display:none"></div>
     <div id="tab-backup" style="display:none"></div>
   </div>
@@ -806,9 +808,10 @@ html[data-theme="dark"] .pr-turn button{color:#06130E}
 <script type="module">
 import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
-import { getFirestore, initializeFirestore, doc, getDoc, setDoc, updateDoc, collection, getDocs, addDoc, deleteDoc, query, where, Timestamp, arrayUnion, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, initializeFirestore, doc, getDoc, setDoc, updateDoc, collection, getDocs, addDoc, deleteDoc, query, where, Timestamp, arrayUnion, writeBatch, runTransaction } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { cachedCol, dropLists } from './listcache.js?v=137';   // 📉 v137 명단을 같은 탭에서 잠깐 기억
 import { notifyStaff } from './push-client.js';
+import { initPayAdvance } from './pay-advance.js?v=280';   // 🤝 v280 행사 선지급금 (빌려 쓰고 갚는 돈 — 지급 요청서와 따로)
 // 🧾 영수증 사진 — 원본에서 자르고 글자 보존 (v125) · 따로 불러온다: 이 파일이 없거나 늦게 와도 화면은 그대로 열리게
 let RI = null;
 const RI_P = import('./receipt-image.js?v=125').then(m => (RI = m)).catch(() => null);
@@ -965,6 +968,7 @@ onAuthStateChanged(auth, async (user) => {
   // 사이드바 뱃지는 badges.js가 모든 페이지에서 동일하게 계산합니다.
 
   renderNew();
+  try{ const a = payAdv(); if(a) a.load(); }catch(e){}   // 🤝 v280 선지급금 탭 숫자
   refreshStaffLater();          // ⚡ v133 — 교직원 사본으로 띄웠으면 뒤에서 진짜 명단으로
 });
 
@@ -1133,17 +1137,33 @@ window.paintPrHead = paintPrHead;
 function showTab(t){
   curTab = t;
   try{ paintPrHead(); }catch(e){}
-  ['new','list','approve','report','backup'].forEach(k=>{
+  ['new','list','approve','adv','report','backup'].forEach(k=>{
     const b = $I('tb-'+k); if(b) b.classList.toggle('on', t===k);
     const p = $I('tab-'+k); if(p) p.style.display = t===k?'':'none';
   });
   if(t==='new') renderNew();
   if(t==='list') renderList();
   if(t==='approve') renderApprove();
+  if(t==='adv'){ const a = payAdv(); if(a) a.show(); }
   if(t==='report') renderReport();
   if(t==='backup') renderBackup();
 }
 window.showTab = showTab;
+/* 🤝 v280 행사 선지급금 — pay-advance.js 에 이 화면의 것들을 건네준다 (지급 요청서 자료는 건드리지 않음) */
+let PAY_ADV = null;
+function payAdv(){
+  if(PAY_ADV || !CU) return PAY_ADV;
+  try{
+    PAY_ADV = initPayAdvance({ db, ORGS, esc, toast, sendMsg,
+      fs: { doc, getDoc, setDoc, updateDoc, collection, getDocs, addDoc, deleteDoc, query, where, Timestamp, arrayUnion, runTransaction },
+      staffReady: () => staffFresh(), staffCount: () => (STAFF || []).filter(x => x.uid !== CU.uid).length,
+      me: () => CU, orgs: () => myOrgs(), depts: org => PR_DEPTS(org), bank: () => prBank,
+      chain: (amt, uid, dept, org) => buildApprovalChain(amt, uid, dept, org),
+      isMgr: () => isPayManager(), mgrUids: () => payManagerUids() });
+  }catch(e){ console.error('선지급금 준비 실패', e); PAY_ADV = null; }
+  return PAY_ADV;
+}
+window.openPayAdvNew = () => { try{ saveVisibleRows(); }catch(e){} showTab('adv'); const a = payAdv(); if(a) a.openNew(); };
 
 // ══════════ 경비 신청 ══════════
 let expOrg = '';
@@ -1203,6 +1223,7 @@ function renderNew(){
       <div class="pq-mode">
         <button class="pr-modebtn ${!isIncome?'on':''}" onclick="setPrMode('expense')">💸 지출 <small>경비 지급 요청</small></button>
         <button class="pr-modebtn ${isIncome?'on':''}" onclick="setPrMode('income')">💵 수입 <small>회계 담당</small></button>
+        <button class="pr-modebtn" id="pr-mode-adv" onclick="openPayAdvNew()">🤝 선지급금 <small>빌리는 돈</small></button>
       </div>
       <div class="pq-h"><span class="no">1</span>기본 정보</div>
       <div class="pq-basic">
