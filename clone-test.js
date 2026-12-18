@@ -146,7 +146,7 @@ async function cloneFrom(F, test, target, me){
 }
 
 /* ── 테스트 흔적 찾기·지우기 (테스트 계정이 «새로 만든» 기록만) ── */
-const TRACE_COLS = ['payRequests','expenses','actExpenses','bldExpenses','bldPrepays','messages','approvals','posts','familyNotices','studentAttendance','clubEnrollments'];
+const TRACE_COLS = ['payRequests','payAdvances','expenses','actExpenses','bldExpenses','bldPrepays','messages','approvals','posts','familyNotices','studentAttendance','clubEnrollments'];
 const TRACE_FIELDS = ['createdByUid','requesterUid','byUid','authorUid','fromUid','markedByUid'];
 async function findTraces(F, uid){
   const jobs = [];

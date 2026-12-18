@@ -26,7 +26,7 @@ const MENU = [
     icon: 'school',
     items: [
       { key:'students', label:'학생관리', icon:'group', href:'students.html',
-        desc:'명단 · 추출 · 통계 · 학부모 명단 · 보호자 정보 수집',
+        desc:'명단 · 추출 · 통계 · 학부모 명단 · 보호자 정보 수집 · 학적 기록(과정별)',
         tabs:['전체 목록','재학생 명단','명단 추출','재적 통계','생일 명단','학부모 명단','연락처','정보 수집'] },
       { key:'attend', label:'출석부', sub:'오늘 출석 체크 · 통계 · 학기말 출결표', icon:'fact_check', href:'attend.html',
         desc:'출석 체크 · 통계',
@@ -101,11 +101,11 @@ const MENU = [
     icon: 'payments',
     items: [
       { key:'payreq', label:'경비 지급 요청서', icon:'credit_card', href:'payreq.html',
-        desc:'지급 요청 · 결재 · 취합',
-        tabs:['지급 요청','내 신청내역','결재함','취합','설정·백업'],
+        desc:'지급 요청 · 결재 · 취합 · 선지급금',
+        tabs:['지급 요청','내 신청내역','결재함','🤝 선지급금','취합','설정·백업'],
         badge:'payreq' },
       { key:'expense', label:'수행성 경비', sub:'수행성 경비 신청 · 내역 · 취합 · 영수증', icon:'savings', href:'expense.html',
-        desc:'경비 신청 · 취합 · 영수증',
+        desc:'경비 신청 · 취합 · 영수증 · 입금 계좌',
         tabs:['경비 신청','신청 내역','취합','백업·정리'] },
       { key:'actexp', label:'활동 경비', sub:'행사별 회비 · 지출 · 회계 보고', icon:'festival', href:'act-expense.html',
         desc:'행사별 회비 · 지출 · 회계 보고',
