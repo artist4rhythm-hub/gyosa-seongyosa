@@ -25,7 +25,7 @@ body{font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;background:var
 .rc-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .rc-top h1{font-size:19px;font-weight:900;color:var(--gd)}
 .sp{flex:1}
-.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,220px));gap:10px}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,220px));gap:10px}
 .tab{font-family:inherit;height:44px;border:1px solid var(--ivd);background:var(--wh);border-radius:10px;font-weight:800;font-size:13.5px;color:var(--ts);cursor:pointer}
 .tab.on{background:var(--gd);color:#fff;border-color:var(--gd)}
 .box{background:var(--wh);border:1px solid var(--ivd);border-radius:12px;padding:14px;box-shadow:var(--sh);display:flex;flex-direction:column;gap:10px;min-width:0}
@@ -105,7 +105,7 @@ table.t td .tg{display:flex;gap:4px;flex-wrap:wrap;justify-content:center}
 .toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--gd);color:#fff;padding:12px 22px;border-radius:100px;font-size:14px;font-weight:600;opacity:0;transition:all .3s;pointer-events:none;z-index:200;max-width:92vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}.toast.err{background:#dc2626}
 #rc-print{display:none}
-@media (max-width:860px){ .tc{padding:10px} .tabs{grid-template-columns:repeat(3,minmax(0,1fr))} .tab{font-size:12px;padding:0 4px} .g4,.g6{grid-template-columns:repeat(2,minmax(0,1fr))} .g3{grid-template-columns:1fr} .sum{grid-template-columns:repeat(2,minmax(0,1fr))} .pv{padding:8px} .pv .rp{zoom:.46} }
+@media (max-width:860px){ .tc{padding:10px} .tabs{grid-template-columns:repeat(2,minmax(0,1fr))} .tab{font-size:12px;padding:0 4px} .g4,.g6{grid-template-columns:repeat(2,minmax(0,1fr))} .g3{grid-template-columns:1fr} .sum{grid-template-columns:repeat(2,minmax(0,1fr))} .pv{padding:8px} .pv .rp{zoom:.46} }
 @page{size:A4;margin:0}
 @media print{ html,body{background:#fff !important;min-height:0 !important;height:auto !important} body > *:not(#rc-print){display:none !important} #rc-print{display:block !important} }
 </style>
@@ -146,6 +146,7 @@ import * as PL from './rec-pull.js?v=274';
 import * as PP from './rec-paper.js?v=282';
 import * as NM from './rec-names.js?v=278';
 import * as CR from './rec-credits.js?v=276';
+import * as BOOK from './rec-book.js?v=284';      // 📘 v284 생활기록부(고등부) 1단계 — 항목 구성 · 담당자
 
 const firebaseConfig = { apiKey: "AIzaSyCtgr79jKqkec6HwqkxYNxSubWAhfEkM7g", authDomain: "daniel-amatz.firebaseapp.com", projectId: "daniel-amatz",
   storageBucket: "daniel-amatz.firebasestorage.app", messagingSenderId: "455744290312", appId: "1:455744290312:web:3ce7e7d3e58f6f1d185bbd", measurementId: "G-E91V0S88T8" };
@@ -202,6 +203,7 @@ onAuthStateChanged(auth, async user => {
     if(window.renderShell) renderShell('record', CU);
     if(window.setCrumb) setCrumb(['생활기록부 · 성적 증명']);
     const st = document.createElement('style'); st.textContent = PP.PAPER_CSS; document.head.appendChild(st);
+    BOOK.init({ db, fs: { doc, getDoc, getDocs, setDoc, collection, query, orderBy, limit, serverTimestamp, runTransaction }, esc, toast, modal, ask, isSuper, CU: () => CU, STAFF: () => STAFF, STUS: () => STUS, TERMS: () => TERMS, MEMBERS: () => (CFG.uids || []) });
     await loadBase(); draw();
   }catch(e){ $('gate-msg').textContent = '오류: ' + e.message; $('gate-btn').style.display = 'inline-block'; }
 });
@@ -227,8 +229,9 @@ function draw(soft){
   PEND = false;
   const keep = document.activeElement && document.activeElement.id;
   $('main').innerHTML = `<div class="rc-top"><h1>🎓 생활기록부 · 성적 증명</h1><span class="sp"></span>${isSuper() ? '<button class="btn" data-a="who">👥 담당자</button>' : ''}</div>
-    <div class="tabs" role="tablist">${[['tr', '영문 성적 증명서'], ['conf', '환산 기준 · 과목'], ['log', '발급 대장']].map(([k, t]) => `<button class="tab${TAB === k ? ' on' : ''}" role="tab" aria-selected="${TAB === k}" data-tab="${k}">${t}</button>`).join('')}</div>
-    <div id="rc-body" style="display:flex;flex-direction:column;gap:10px">${TAB === 'tr' ? trHTML() : TAB === 'conf' ? confHTML() : logHTML()}</div>`;
+    <div class="tabs" role="tablist">${[['tr', '영문 성적 증명서'], ['conf', '환산 기준 · 과목'], ['log', '발급 대장'], ['book', '생활기록부']].map(([k, t]) => `<button class="tab${TAB === k ? ' on' : ''}" role="tab" aria-selected="${TAB === k}" data-tab="${k}">${t}</button>`).join('')}</div>
+    <div id="rc-body" style="display:flex;flex-direction:column;gap:10px">${TAB === 'book' ? '<div id="rb-root"></div>' : TAB === 'tr' ? trHTML() : TAB === 'conf' ? confHTML() : logHTML()}</div>`;
+  if(TAB === 'book'){ BOOK.mount($('rb-root')); return; }      // 📘 v284 생활기록부 탭은 rec-book.js 가 그린다
   fitPreview();
   if(keep){ const e = $(keep); if(e){ e.focus(); try{ if(e.setSelectionRange && e.type !== 'number' && e.type !== 'date') e.setSelectionRange(e.value.length, e.value.length); }catch(x){} } }
 }
