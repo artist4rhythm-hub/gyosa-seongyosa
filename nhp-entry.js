@@ -937,7 +937,7 @@ function backNoteHTML(){
   return `<div class="stp-back"><b>${l.act === 'reopen' ? '다시 열린 칸' : '검토에서 돌아온 의견'}${N.length > 1 ? ` ${N.length}건` : ''}</b><span>${esc(l.name || '')}: «${esc(l.msg)}» <small>${esc(fmtAt(l.at))}</small></span><span class="nh-sp"></span>
     ${CAN.edit ? `<button class="nh-btn sm w" data-ej="backgo" data-i="${i}">${i >= 0 ? esc(A.stuName(SIDS[i])) + ' 고치러 가기' : '고치러 가기'}</button>` : ''}${N.length > 1 ? '<button class="nh-btn sm" data-tab="log">모두 보기</button>' : ''}</div>`;
 }
-const ACTK = { submit: '작성완료', withdraw: '되찾기', ok: '검토완료', redo: '수정 요청', approve: '최종 승인', reopen: '다시 열기', undo: '되돌리기' };
+const ACTK = { submit: '작성완료', withdraw: '되찾기', ok: '검토완료', redo: '수정 요청', approve: '최종 승인', reopen: '다시 열기', undo: '되돌리기', jump: '단계 옮김' };
 function actsHTML(p){
   const b = [];
   if(CAN.submit) b.push(`<button class="nh-btn g" data-ej="submit">📨 작성완료 · 검토로</button>`);
@@ -946,6 +946,8 @@ function actsHTML(p){
   if(CAN.approve) b.push(`<button class="nh-btn pu" data-ej="approve">🔒 최종 승인</button>`);
   if(CAN.redo) b.push(`<button class="nh-btn w" data-ej="redo">↩️ 수정 요청</button>`);
   if(CAN.reopen) b.push(`<button class="nh-btn sm" data-ej="reopen">🔓 다시 열기</button>`);
+  const pl = A.pullPlan ? A.pullPlan(SUB) : null;      // ⏩ v283 검토관 — 아직 내 단계에 오지 않은 칸을 (까닭을 적고) 당겨 오기
+  if(pl && pl.forced) b.push(`<button class="nh-btn sm" data-ej="pull" title="맡은 선생님이 아직 넘기지 않은 칸을 내 검토 단계로 당겨 와요 (까닭을 적어요 · 입력 내용은 그대로 · 되돌릴 수 있음)">⏩ 내 단계로 당겨 오기</button>`);
   const u = C.undoOf(SUB, A.CU.uid, A.isMgr);      // ↩ v223 방금 한 상태 바꾸기 되돌리기
   if(u && u.act !== 'undo') b.push(`<button class="nh-btn sm ud-b" data-ej="stundo" title="${esc(u.ko)}(으)로 돌아가요${u.mine ? ' · 다음 분이 손대기 전까지' : ' (나학평 담당)'}">↩ «${esc(ACTK[u.act] || u.act)}» 되돌리기</button>`);
   void p;
@@ -2341,7 +2343,7 @@ function docWithNo(doc, nos){
 }
 function logHTML(){
   const L = (SUB.log || []).slice().reverse();
-  const AN = { submit: '📨 작성완료', withdraw: '↩ 되찾기', ok: '✅ 검토완료', redo: '↩️ 수정 요청', approve: '🔒 최종 승인', reopen: '🔓 다시 열기', cmt: '💬 코멘트', edit: '✏️ 고침', undo: '↩ 되돌리기' };
+  const AN = { submit: '📨 작성완료', withdraw: '↩ 되찾기', ok: '✅ 검토완료', redo: '↩️ 수정 요청', approve: '🔒 최종 승인', reopen: '🔓 다시 열기', cmt: '💬 코멘트', edit: '✏️ 고침', undo: '↩ 되돌리기', jump: '🧭 단계 옮김' };
   const canCmt = A.isMgr || (SUB.state === 'draft' && CAN.teacher) || CAN.now;
   return `${canCmt ? `<div class="st-card"><div class="fl"><label>한 줄 코멘트 (이 칸 기록에 남아요 — 학과 개관 · 평가 항목 · 학생 평가에 대한 의견)</label><textarea class="nh-ta" rows="2" id="ej-cmt" placeholder="예: 3번 항목 표현을 다듬어 주세요"></textarea></div><button class="nh-btn sm p" data-ej="cmt">남기기</button></div>` : ''}
     <div class="st-card">${L.map(l => `<div class="lg-row"><div style="min-width:110px"><b>${esc(AN[l.act] || l.act)}</b><br><small>${esc(fmtAt(l.at))}</small></div><div style="flex:1"><b>${esc(l.name || A.staffName(l.uid))}</b>${l.act === 'undo' && l.of ? ` <span class="ch warn">«${esc(ACTK[l.of] || l.of)}»을 되돌림</span>` : ''}${l.fr && l.to ? ` <span class="ch gray">${esc(l.fr)} → ${esc(l.to)}</span>` : l.st ? ` <span class="ch gray">${esc(l.st)}</span>` : ''}${l.msg ? `<div style="white-space:pre-wrap;margin-top:2px">${esc(l.msg)}</div>` : ''}</div></div>`).join('') || '<div class="nh-desc">아직 기록이 없어요.</div>'}</div>
@@ -2490,6 +2492,7 @@ async function onClick(e){
   if(a === 'chg2tg'){ CHG2.on = !CHG2.on; return drawBody(); }
   if(a === 'chg2list') return chg2List();
   if(['submit', 'withdraw', 'ok', 'redo', 'approve', 'reopen', 'cmt'].includes(a)) return doAct(a);
+  if(a === 'pull'){ if(A.pullOne && await A.pullOne(SUB)){ SUB = A.subOf(SUB.id) || SUB; draw(); } return; }      // ⏩ v283
   if(a === 'stundo') return doAct('undo');      // 상태 되돌리기 (입력 되돌리기 단추 #ej-undo 의 'undo' 와 다른 이름)
   if(a === 'retry') return flush();
   if(a === 'undo') return undoRedo(false);

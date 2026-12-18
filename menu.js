@@ -51,7 +51,7 @@ const MENU = [
         desc:'문서24로 받은 교육청 공문 — 승인된 분만 · 공문 PDF 바로 보기 · 읽음 · 담당 · 기한 · 처리',
         tabs:['전체','안 읽음','할 일 있음','처리 끝'] },
       { key:'nhp', label:'나학평', icon:'menu_book', href:'nhp.html', badge:'nhp', orgs:['daniel'],
-        desc:'나의 학교생활 평가서 — 과목 담당 입력 · 담임 · 검토관 · 최종 승인 · PDF · 영문판 · 지난 나학평',
+        desc:'나의 학교생활 평가서 — 과목 담당 입력 · 담임 · 검토관 · 최종 승인 · 일괄 단계 적용 · PDF · 영문판 · 지난 나학평',
         tabs:['내 할 일','진행 현황','출력 · 원본','지난 나학평','학기 설정'] },
       // 🎓 v274 생활기록부 · 성적 증명 — 수퍼관리자가 고른 담당자에게만 보임 · 접근 권한 표에는 안 나옴
       { key:'record', label:'생활기록부 · 성적 증명', icon:'workspace_premium', href:'record.html', rec:true, acc:false,

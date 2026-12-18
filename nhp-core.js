@@ -1,12 +1,13 @@
 /* ═══════════════════════════════════════════════════════════
    📒 nhp-core.js — 나학평(나의 학교생활 평가서) 핵심 계산 (v141)
+   v283 🧭 patchFor 'jump'(정한 단계로 바로 — 당겨 오기 · 일괄 단계 적용) · 묶음 번호(bid) · rvCount · lastRvIdx
    · 화면(nhp.html)과 상관없는 «계산»만 모은 곳 — 브라우저와 Node 시험에서 똑같이 돈다
    · 학기 열기(반편성 → 반 · 시간표 수업 정의 → 과목 칸) · 지난 학기 이어받기
    · 검토 흐름(작성 중 → 검토 단계들 → 최종 검토 → 승인) — 보안 규칙 v35 와 같은 기준
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=272';
+import * as TH from './nhp-theme.js?v=283';      // v283 core · theme · print 는 늘 같은 주소 번호로 (파일 내용은 그대로)
 export { TH };
 
 export const ORG = 'daniel';
@@ -339,6 +340,9 @@ export function mapRow(row, from, to){
 }
 export const stageKeyOf = d => d.state === 'final' ? 'fin' : 'r' + ((d.stage || 0) + 1);
 export const hasNext = d => ('r' + ((d.stage || 0) + 2)) in (d.rv || {});
+/* v283 검토 단계 수 · 마지막 검토 단계 번호(0부터 · 검토 단계가 없으면 0) */
+export const rvCount = d => { let n = 0; while(('r' + (n + 1)) in ((d && d.rv) || {})) n++; return n; };
+export const lastRvIdx = d => Math.max(0, rvCount(d) - 1);
 /* 지금 손을 대야 하는 사람 — 사이드바 숫자 · «내 할 일»이 이 칸으로 바로 찾는다 */
 export function turnOf(d){
   if(!d) return [];
@@ -394,14 +398,15 @@ export function undoOf(d, uid, isMgr, now){
   if(b.s === 'review' && !(('r' + ((b.g || 0) + 1)) in (d.rv || {}))) return null;      // 그 단계가 지금 검토 순서에 없음
   const at = backMs(d.backAt), t = now || Date.now();
   const log = Array.isArray(d.log) ? d.log : [];
-  const fresh = b.s !== 'draft' || !log.length || (log[log.length - 1] || {}).act === 'submit';
+  const lastL = log[log.length - 1] || {};
+  const fresh = b.s !== 'draft' || !log.length || lastL.act === 'submit' || (lastL.act === 'jump' && lastL.uid === uid);      // v283 내가 «작성 중»에서 당겨 온 칸은 도로 «작성 중»으로 (규칙 v71)
   const mine = b.by === uid && at > 0 && fresh && backMs(d.updatedAt) === at && !['submit', 'withdraw'].includes(b.act)
     && ((d.state || 'draft') !== 'draft' || t - at < UNDO_MS);      // v267 시간 제한(30분)은 지금 «작성 중»인 칸에만 (맡은 선생님이 곧 고치기 시작하므로) — 그 밖에는 이 칸에 아무 저장도 없으면 언제든 (규칙 v65)
   if(!mine && !isMgr) return null;
   return { act: b.act || '', s: b.s, g: b.g || 0, by: b.by || '', at, mine, left: mine && (d.state || 'draft') === 'draft' ? Math.max(0, UNDO_MS - (t - at)) : 0, ko: stateOf(Object.assign({}, d, { state: b.s, stage: b.g || 0, log: [] })).ko };
 }
 /* 상태 바꾸기 — 바꿀 칸만 돌려준다 (화면이 그대로 저장) */
-export function patchFor(d, act, me, msg){
+export function patchFor(d, act, me, msg, to, bid){      // v283 to · bid — 🧭 정한 단계로 바로(jump) · 일괄 묶음 번호
   const at = new Date().toISOString();
   const log = (Array.isArray(d.log) ? d.log.slice(-79) : []);
   const entry = { at, uid: me.uid, name: me.name || '', act };
@@ -426,15 +431,24 @@ export function patchFor(d, act, me, msg){
     p = { state: b.s || 'draft', stage: b.g || 0 };
     if(b.s === 'done'){ p.doneAt = b.da || at; p.doneBy = b.db || me.uid; }
     entry.of = b.act || '';
+  } else if(act === 'jump'){      // v283 🧭 정한 단계로 바로 — 당겨 오기 · 일괄 단계 적용 (to = { s: 상태, g: 검토 단계 })
+    const t = to || {}; const li = lastRvIdx(d);
+    if(t.s === 'review') p = { state: 'review', stage: Math.max(0, Math.min(Number(t.g) || 0, li)) };
+    else if(t.s === 'final') p = { state: 'final', stage: li };
+    else if(t.s === 'done') p = { state: 'done', stage: li, doneAt: at, doneBy: me.uid };
+    else p = { state: 'draft', stage: 0 };
+    entry.st = p.state === 'review' ? ((d.rvL || [])[p.stage] || (p.stage + 1) + '단계 검토') : p.state === 'final' ? (d.finL || '최종 승인') : '';
   } else if(act === 'cmt'){
     p = {};
   }
+  if(bid && act !== 'cmt') entry.bid = String(bid).slice(0, 40);
   if(msg) entry.msg = String(msg).slice(0, 500);
   const next0 = Object.assign({}, d, p);
   if(act !== 'cmt'){      // 기록에 «무엇에서 → 무엇으로» · 칸에 «직전 상태»(되돌리기용)
     entry.fr = stateOf(Object.assign({}, d, { log: [] })).ko; entry.to = stateOf(Object.assign({}, next0, { log: [] })).ko;
     p.back = { s: d.state || 'draft', g: d.stage || 0, ts: next0.state || 'draft', tg: next0.stage || 0, by: me.uid, act };
     if((d.state || 'draft') === 'done'){ p.back.da = d.doneAt || ''; p.back.db = d.doneBy || ''; }
+    if(bid) p.back.bid = String(bid).slice(0, 40);
   }
   log.push(entry);
   p.log = log;
