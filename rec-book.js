@@ -6,9 +6,10 @@
      ─ 저장할 때마다 번호(rev)가 하나씩 오른다. 내가 읽은 번호와 다르면 저장하지 않고 새로 불러온다 (두 분이 함께 고쳐도 덮어쓰지 않게)
      ─ 뺀 항목은 지우지 않고 휴지통(trash)에 열쇠만 적는다 → 되살리면 그대로 돌아온다
    · 누가: 보기 = 생활기록부 · 성적 증명 담당자 / 고치기 = 수퍼관리자 · 그 학년도의 최종 담당 (보안 규칙 v72)
-   · 아직 없는 것(다음 단계): 나학평에서 가져오기 · 학생별 작성 · 사진 · 마감 · 출력 — 화면에 «준비 중»으로 보인다
+   · v285: 나학평에서 가져오기 · 학생별 작성 · 단계 · 기록은 rec-bookw.js / 아직 없는 것: 사진 · 마감 · 출력 — «준비 중»
    · 계산(defaultSections · normConf · visible · move · highSecs · rolesFromTerm)은 화면과 상관없이 Node 시험에서도 돈다
    ═══════════════════════════════════════════════════════════ */
+import * as W from './rec-bookw.js?v=285';      // ✍️ v285 2단계 — 가져오기 · 학생별 작성 · 단계 · 기록
 export const SRC = { stu: ['학적 기록', 'bl'], nhp: ['나학평 자동', 'gr'], hand: ['직접 입력', 'gy'], tr: ['성적 증명', 'gold'], mix: ['나학평 + 직접', 'gr'] };
 export const MAX_SECS = 40;
 export function defaultSections(){
@@ -68,7 +69,7 @@ export const plainConf = c => ({ year: c.year, sections: c.sections.map(s => ({ 
 
 /* ═══ 화면 ═══ */
 let FKEY = '';
-let X = null, ROOT = null, YEAR = 0, CONF = null, STATE = 'idle', LOGS = null, SUB = 'sec', BUSY = false;
+let X = null, ROOT = null, YEAR = 0, CONF = null, STATE = 'idle', LOGS = null, SUB = 'stu', BUSY = false;
 const ic = n => `<span class="material-symbols-rounded rb-ic" aria-hidden="true">${n}</span>`;
 const CSS = `
 .rb-ic{font-size:18px;line-height:1;vertical-align:-4px}
@@ -105,8 +106,9 @@ const CSS = `
 .rb-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px;max-height:46vh;overflow:auto;margin:10px 0}.rb-pick label{display:flex;align-items:center;gap:6px;min-height:38px;padding:0 10px;border:1px solid var(--ivd);border-radius:10px;font-size:13px;cursor:pointer}
 @media (max-width:860px){.rb-subs{grid-template-columns:repeat(2,minmax(0,1fr))}.rb-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.rb-row{grid-template-columns:34px minmax(0,1fr)}.rb-row .rb-ch{justify-self:start;grid-column:2}.rb-act{grid-column:1 / -1;grid-template-columns:40px 40px 1fr 1fr}.rb-act .btn,.rb-tr .btn,.rb-who .btn{height:40px}.rb-tr{grid-template-columns:1fr}.rb-who{grid-template-columns:1fr}.rb-log{grid-template-columns:1fr}.rb-sel{height:40px}}
 `;
-function css(){ if(document.getElementById('rb-css')) return; const s = document.createElement('style'); s.id = 'rb-css'; s.textContent = CSS; document.head.appendChild(s); }
-export function init(x){ X = x; }
+function css(){ if(document.getElementById('rb-css')) return; const s = document.createElement('style'); s.id = 'rb-css'; s.textContent = CSS + W.CSS; document.head.appendChild(s); }
+export function init(x){ X = x; try{ window.addEventListener('beforeunload', e => { if(W.dirty()){ e.preventDefault(); e.returnValue = ''; } }); }catch(e){}
+  W.init(x, { year: () => YEAR, conf: () => CONF, hs: () => HS(), redraw: () => draw(), ic, fmt }); }
 const termYears = () => [...new Set((X.TERMS() || []).map(t => Number(t.year)).filter(Boolean))].sort((a, b) => b - a);
 const years = () => { const s = new Set(termYears()); s.add(new Date().getFullYear()); return [...s].sort((a, b) => b - a); };
 const canEdit = () => X.isSuper() || (CONF && CONF.roles.final === X.CU().uid);
@@ -114,14 +116,15 @@ const nameOf = u => { const s = X.STAFF().get(u); return s ? s.name : ''; };
 const fmt = ms => { if(!ms) return ''; const d = new Date(ms); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const msOf = t => { try{ return t && t.toMillis ? t.toMillis() : t && t.seconds ? t.seconds * 1000 : (+t || 0); }catch(e){ return 0; } };
 const denied = e => /permission/i.test(String((e && e.code) || '') + String((e && e.message) || ''));
-const errKo = e => denied(e) ? '권한이 없어요 (🔐 보안 규칙 v72를 게시했는지 확인해 주세요)' : ((e && e.message) || String(e));
+const errKo = e => denied(e) ? '권한이 없어요 (🔐 보안 규칙 v73을 게시했는지 확인해 주세요)' : ((e && e.message) || String(e));
 const HS = () => highSecs(X.TERMS(), YEAR);
 
 export function mount(root){
   css(); ROOT = root;
   if(!YEAR) YEAR = termYears()[0] || years()[0];      // 처음에는 나학평 학기가 있는 가장 늦은 학년도 (해가 바뀌어도 아직 진행 중인 학년도가 먼저 보이게)
-  root.addEventListener('click', onClick);
-  root.addEventListener('change', e => { if(e.target.matches('[data-rbyear]')){ YEAR = +e.target.value; CONF = null; LOGS = null; STATE = 'idle'; load(); } });
+  root.addEventListener('click', e => { if(e.target.closest('[data-rwopen],[data-rwpull],[data-rwreload],[data-rwback],[data-rwsel],[data-rwsave],[data-rwpass],[data-rwreturn],[data-rwreopen],[data-rwhist],[data-rwpulled],[data-rwusep],[data-rwuseo],[data-rwuse]')) return void W.onClick(e); onClick(e); });
+  root.addEventListener('input', e => { W.onInput(e); });
+  root.addEventListener('change', e => { if(e.target.matches('[data-rbyear]')){ if(W.dirty()){ e.target.value = String(YEAR); X.toast('저장하지 않은 글이 있어요 — 먼저 저장해 주세요', 'err'); return; } YEAR = +e.target.value; CONF = null; LOGS = null; STATE = 'idle'; W.reset(); load(); } });
   if(STATE === 'idle') load(); else draw();
 }
 async function load(){
@@ -157,23 +160,13 @@ function draw0(){
   if(!CONF){
     h += `<div class="rb-card"><div class="rb-empty">${ic('menu_book')}<b>${YEAR}학년도 생활기록부가 아직 열리지 않았어요</b>
       ${hs.term ? `고등부 ${hs.secs.length}개 반 · 학생 ${nStu}명` : '이 학년도의 나학평 학기가 없어요 — 반 · 담임은 나중에 채워져요'}
-      <button class="btn g" data-rbopen ${BUSY ? 'disabled' : ''}>${ic('add_circle')} ${YEAR}학년도 열기</button>
+      ${X.MEMBER() ? `<button class="btn g" data-rbopen ${BUSY ? 'disabled' : ''}>${ic('add_circle')} ${YEAR}학년도 열기</button>` : ''}
       <small>항목 순서 · 이름은 지난 학년도 것을 이어받고, 담당자는 나학평 검토 순서에서 가져와요</small></div></div></div>`;
     return void (ROOT.innerHTML = h);
   }
-  h += `<div class="rb-subs">${sub('stu', 'groups', '학생 · 진행 현황', `${nStu}명`)}${sub('sec', 'list_alt', '항목 구성', `${vis}개 · 휴지통 ${tr}`)}${sub('who', 'badge', '담당자', CONF.roles.final ? '정해짐' : '설정 필요')}${sub('close', 'lock_clock', '마감', '준비 중', true)}${sub('out', 'print', '출력', '준비 중', true)}</div>`;
-  h += SUB === 'stu' ? stuHTML(hs) : SUB === 'who' ? whoHTML(hs) : secHTML();
+  h += `<div class="rb-subs">${sub('stu', 'groups', '학생 · 작성', `${nStu}명`)}${sub('sec', 'list_alt', '항목 구성', `${vis}개 · 휴지통 ${tr}`)}${sub('who', 'badge', '담당자', CONF.roles.final ? '정해짐' : '설정 필요')}${sub('close', 'lock_clock', '마감', '준비 중', true)}${sub('out', 'print', '출력', '준비 중', true)}</div>`;
+  h += SUB === 'stu' ? W.html(hs) : SUB === 'who' ? whoHTML(hs) : secHTML();
   ROOT.innerHTML = h + '</div>'; void esc;
-}
-function stuHTML(hs){
-  const { esc } = X; const stu = new Map((X.STUS() || []).map(s => [s.id, s]));
-  if(!hs.term) return `<div class="rb-card"><div class="rb-empty">${ic('school')}이 학년도의 나학평 학기가 없어요</div></div>`;
-  if(!hs.secs.length) return `<div class="rb-card"><div class="rb-empty">${ic('school')}이 학년도에는 고등부(10 ~ 12학년) 반이 없어요</div></div>`;
-  const byG = [10, 11, 12].map(g => ({ g, n: hs.secs.filter(s => s.gradeNo === g).reduce((a, s) => a + s.students.length, 0) })); const tot = Math.max(1, byG.reduce((a, x) => a + x.n, 0));
-  let h = `<div class="rb-tiles">${byG.map(x => `<div class="rb-tile"><small>${x.g}학년</small><b>${x.n}</b><div class="rb-meter" role="img" aria-label="${x.g}학년 ${x.n}명"><i style="width:${x.n / tot * 100}%"></i></div></div>`).join('')}<div class="rb-tile"><small>작성 끝난 학생</small><b class="gold">0</b><div class="rb-meter"><i style="width:0%"></i></div></div></div>`;
-  h += hs.secs.map(s => `<div class="rb-card"><div class="rb-h">${ic('school')} ${esc(s.name)} <small>${esc(s.grade)} · 담임 ${esc(nameOf(CONF.roles.homeroom[s.id]) || '미정')} · ${s.students.length}명</small></div>
-    ${s.students.length ? `<div class="rb-tw"><table class="rb-t"><thead><tr><th style="width:44px">번호</th><th>이름</th><th style="width:140px">단계</th><th style="width:120px">빈 항목</th></tr></thead><tbody>${s.students.map((id, i) => `<tr><td>${i + 1}</td><td><b>${esc((stu.get(id) || {}).name || '(명단에 없는 학생)')}</b></td><td><span class="rb-ch gy">가져오기 전</span></td><td>—</td></tr>`).join('')}</tbody></table></div>` : `<div class="rb-empty">${ic('person_off')}학생이 없어요</div>`}</div>`).join('');
-  return h;
 }
 function secHTML(){
   const { esc } = X; const vis = visible(CONF); const ed = canEdit(); const dis = ed && !BUSY ? '' : 'disabled';
@@ -187,15 +180,13 @@ function secHTML(){
 }
 function whoHTML(hs){
   const { esc } = X; const R = CONF.roles; const ed = canEdit(); const dis = ed && !BUSY ? '' : 'disabled';
-  const mem = new Set(X.MEMBERS()); const isSup = u => ((X.STAFF().get(u) || {}).role === 'super'); const out = u => !mem.has(u) && !isSup(u);
-  const P = u => `<span class="rb-p${out(u) ? ' no' : ''}"${out(u) ? ' title="«👥 담당자» 명단에 없어 아직 이 화면을 열 수 없어요"' : ''}>${esc(nameOf(u) || '(퇴직 · 없는 계정)')}${out(u) ? ' · 명단 밖' : ''}</span>`, NO = '<span class="rb-p no">미정</span>';
-  const nOut = [...new Set([R.final].concat(R.reviewers, Object.values(R.homeroom)).filter(Boolean))].filter(out).length;
+  const P = u => `<span class="rb-p">${esc(nameOf(u) || '(퇴직 · 없는 계정)')}</span>`, NO = '<span class="rb-p no">미정</span>';
   let h = `<div class="rb-card"><div class="rb-h">${ic('badge')} 단계별 담당자 <small>${YEAR}학년도 · 과목 선생님 → 담임 → 검토 → 최종</small><span class="sp"></span><button class="btn sm" data-rbcopy ${hs.term ? dis : 'disabled'}>나학평 검토 순서에서 가져오기</button></div>
     <div class="rb-who"><b>최종 담당 (1명)</b><div>${R.final ? P(R.final) : NO}</div><button class="btn sm" data-rbpick="final" ${X.isSuper() && !BUSY ? '' : 'disabled'}>고르기</button></div>
     <div class="rb-who"><b>검토 선생님</b><div>${R.reviewers.length ? R.reviewers.map(P).join('') : NO}</div><button class="btn sm" data-rbpick="reviewers" ${dis}>고르기</button></div>
     ${hs.secs.map(s => `<div class="rb-who"><b>담임 — ${esc(s.name)}</b><div>${R.homeroom[s.id] ? P(R.homeroom[s.id]) : NO}</div><button class="btn sm" data-rbpick="hr:${esc(s.id)}" ${dis}>고르기</button></div>`).join('')}
     ${hs.secs.length ? '' : `<div class="rb-empty">${ic('school')}이 학년도의 고등부 반이 없어 담임 칸이 비어 있어요</div>`}</div>
-    <div class="rb-card"><div class="rb-h">${ic('info')} 알아 둘 점</div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="rb-ch gy auto">과목 선생님은 가져올 때 저절로 정해져요</span><span class="rb-ch gy auto">최종 담당은 수퍼관리자가 정해요</span><span class="rb-ch gold auto">작성 화면은 다음 단계에서 열려요</span>${nOut ? `<span class="rb-ch red auto">«👥 담당자» 명단 밖 ${nOut}명 — 지금은 이 화면을 열 수 없어요</span>` : ''}</div></div>`;
+    <div class="rb-card"><div class="rb-h">${ic('info')} 알아 둘 점</div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="rb-ch gy auto">과목 선생님은 가져올 때 저절로 정해져요</span><span class="rb-ch gy auto">최종 담당은 수퍼관리자가 정해요</span><span class="rb-ch gr auto">맡은 분은 메뉴에 «생활기록부 · 성적 증명»이 보이고 이 탭만 열려요</span></div></div>`;
   return h + logHTML();
 }
 function logHTML(){
@@ -217,7 +208,7 @@ async function save(make, text, act){
       tx.set(fs.doc(fs.collection(db, 'recBookConfig', String(y), 'log')), { at: fs.serverTimestamp(), by: CU().uid, byName: str(CU().name, 40), act: str(act, 20), text: str(text, 200), rev: next.rev }); wrote = true;
     });
     if(y === YEAR && next) CONF = next;
-    if(stale) toast('다른 분이 먼저 고쳤어요 — 새로 불러왔어요. 다시 해 주세요', 'err'); else if(!wrote) toast('바뀐 것이 없어요'); else { toast('저장했어요 ✓'); if(y === YEAR){ LOGS = null; loadLogs(); } }
+    if(stale) toast('다른 분이 먼저 고쳤어요 — 새로 불러왔어요. 다시 해 주세요', 'err'); else if(!wrote) toast('바뀐 것이 없어요'); else { toast('저장했어요 ✓'); if(act === 'roles') W.syncPeople(next); if(y === YEAR){ LOGS = null; loadLogs(); } }
     return !stale && wrote;
   }catch(e){ toast('저장하지 못했어요 — ' + errKo(e), 'err'); return false; }
   finally{ BUSY = false; draw(); }
@@ -255,6 +246,7 @@ async function openYear(){
       tx.set(ref, Object.assign(plainConf(made), { rev: 1, upAt: fs.serverTimestamp(), upBy: CU().uid, upByName: str(CU().name, 40) }));
       tx.set(fs.doc(fs.collection(db, 'recBookConfig', String(y), 'log')), { at: fs.serverTimestamp(), by: CU().uid, byName: str(CU().name, 40), act: 'open', text: `${y}학년도 열기${prev ? ' — 지난 학년도 항목 순서 · 이름을 이어받음' : ''}`, rev: 1 });
     });
+    if(made) W.syncPeople(made);
     if(y === YEAR){ CONF = made; STATE = 'ready'; SUB = 'sec'; LOGS = null; loadLogs(); } toast(`${y}학년도를 열었어요 ✓`);
   }catch(e){ toast('열지 못했어요 — ' + errKo(e), 'err'); }
   finally{ BUSY = false; draw(); }

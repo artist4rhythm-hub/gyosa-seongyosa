@@ -138,7 +138,7 @@ table.t td .tg{display:flex;gap:4px;flex-wrap:wrap;justify-content:center}
    ═══════════════════════════════════════════════ */
 import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
-import { getFirestore, initializeFirestore, doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, orderBy, limit, serverTimestamp, runTransaction }
+import { getFirestore, initializeFirestore, doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, orderBy, limit, serverTimestamp, runTransaction, writeBatch }
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import * as C from './nhp-core.js?v=283';      // v283 나학평 핵심 계산 파일 주소만 새로 (성적 증명 동작은 그대로)
 import * as K from './rec-calc.js?v=274';
@@ -146,7 +146,7 @@ import * as PL from './rec-pull.js?v=274';
 import * as PP from './rec-paper.js?v=282';
 import * as NM from './rec-names.js?v=278';
 import * as CR from './rec-credits.js?v=276';
-import * as BOOK from './rec-book.js?v=284';      // 📘 v284 생활기록부(고등부) 1단계 — 항목 구성 · 담당자
+import * as BOOK from './rec-book.js?v=285';      // 📘 v284 생활기록부(고등부) 1단계 — 항목 구성 · 담당자
 
 const firebaseConfig = { apiKey: "AIzaSyCtgr79jKqkec6HwqkxYNxSubWAhfEkM7g", authDomain: "daniel-amatz.firebaseapp.com", projectId: "daniel-amatz",
   storageBucket: "daniel-amatz.firebasestorage.app", messagingSenderId: "455744290312", appId: "1:455744290312:web:3ce7e7d3e58f6f1d185bbd", measurementId: "G-E91V0S88T8" };
@@ -166,6 +166,7 @@ function toast(m, k){ const t = $('toast'); t.textContent = m; t.className = 'to
 const DEPTS = [['초등 전체', 1, 5], ['중등 전체', 6, 9], ['고등 전체', 10, 12]];      // 부서 = 초등 1~5 · 중등 6~9 · 고등 10~12
 const FLAG = { wip: ['승인 전', 'red'], blank: ['덜 채움', 'warn'], exams: ['시험 여럿', 'warn'], many: ['점수 칸 여럿', 'warn'], range: ['100점 밖', 'red'], lv3: ['3단계 표', 'bl'], odd: ['표시 확인', 'warn'], text: ['서술만', 'gy'], mixed: ['표 섞임', 'warn'] };
 let CU = null, CFG = { uids: [] }, RC = null, STAFF = new Map(), STUS = [], TERMS = [], LESSONS = null;
+let BOOKONLY = false;
 let TAB = 'tr', Q = '', SID = '', STU = null, DOC = null, AVAIL = [], SEL = new Set(), STYLE = 'B', DATE = today(), SHOW = false, ISSUES = null, BUSY = false;
 let RC_OK = false, RC_AT = 0;      // 기준을 제대로 읽었는지 (못 읽었으면 기준을 쓰지 않는다 — 빈 값으로 덮어쓰지 않게) · 읽었을 때의 저장 시각
 const isSuper = () => CU && CU.role === 'super';
@@ -198,12 +199,15 @@ onAuthStateChanged(auth, async user => {
     let ok = isSuper();
     try{ const c = await getDoc(doc(db, 'recConfig', 'main')); if(c.exists()) CFG = Object.assign({ uids: [] }, c.data()); ok = ok || (CFG.uids || []).includes(CU.uid); }catch(e){ if(!isSuper()) ok = false; }
     try{ localStorage.setItem('gyosa_rec', JSON.stringify({ uid: CU.uid, s: ok ? 'm' : '', at: Date.now() })); }catch(e){}
+    // 📘 v285 담당자가 아니어도 생활기록부에서 맡은 일(최종 · 검토 · 담임 · 과목)이 있으면 «생활기록부» 탭만 연다
+    if(!ok){ try{ const q = await getDocs(query(collection(db, 'recBookPeople'), where('uids', 'array-contains', CU.uid), limit(1))); if(!q.empty){ ok = true; BOOKONLY = true; TAB = 'book'; } }catch(e){}
+      try{ if(ok) localStorage.setItem('gyosa_rec', JSON.stringify({ uid: CU.uid, s: 'm', at: Date.now() })); }catch(e){} }
     if(!ok){ $('gate-msg').innerHTML = '생활기록부 · 성적 증명은 <b>지정된 담당자만</b> 볼 수 있어요.<br>필요하시면 수퍼관리자에게 말씀해 주세요.'; $('gate-btn').style.display = 'inline-block'; return; }
     $('gate').style.display = 'none'; $('ms').style.display = 'flex';
     if(window.renderShell) renderShell('record', CU);
     if(window.setCrumb) setCrumb(['생활기록부 · 성적 증명']);
     const st = document.createElement('style'); st.textContent = PP.PAPER_CSS; document.head.appendChild(st);
-    BOOK.init({ db, fs: { doc, getDoc, getDocs, setDoc, collection, query, orderBy, limit, serverTimestamp, runTransaction }, esc, toast, modal, ask, isSuper, CU: () => CU, STAFF: () => STAFF, STUS: () => STUS, TERMS: () => TERMS, MEMBERS: () => (CFG.uids || []) });
+    BOOK.init({ db, fs: { doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, orderBy, limit, serverTimestamp, runTransaction, writeBatch }, C, esc, toast, modal, ask, isSuper, CU: () => CU, STAFF: () => STAFF, STUS: () => STUS, TERMS: () => TERMS, MEMBERS: () => (CFG.uids || []), MEMBER: () => !BOOKONLY });
     await loadBase(); draw();
   }catch(e){ $('gate-msg').textContent = '오류: ' + e.message; $('gate-btn').style.display = 'inline-block'; }
 });
@@ -229,7 +233,7 @@ function draw(soft){
   PEND = false;
   const keep = document.activeElement && document.activeElement.id;
   $('main').innerHTML = `<div class="rc-top"><h1>🎓 생활기록부 · 성적 증명</h1><span class="sp"></span>${isSuper() ? '<button class="btn" data-a="who">👥 담당자</button>' : ''}</div>
-    <div class="tabs" role="tablist">${[['tr', '영문 성적 증명서'], ['conf', '환산 기준 · 과목'], ['log', '발급 대장'], ['book', '생활기록부']].map(([k, t]) => `<button class="tab${TAB === k ? ' on' : ''}" role="tab" aria-selected="${TAB === k}" data-tab="${k}">${t}</button>`).join('')}</div>
+    <div class="tabs" role="tablist">${[['tr', '영문 성적 증명서'], ['conf', '환산 기준 · 과목'], ['log', '발급 대장'], ['book', '생활기록부']].filter(x => !BOOKONLY || x[0] === 'book').map(([k, t]) => `<button class="tab${TAB === k ? ' on' : ''}" role="tab" aria-selected="${TAB === k}" data-tab="${k}">${t}</button>`).join('')}</div>
     <div id="rc-body" style="display:flex;flex-direction:column;gap:10px">${TAB === 'book' ? '<div id="rb-root"></div>' : TAB === 'tr' ? trHTML() : TAB === 'conf' ? confHTML() : logHTML()}</div>`;
   if(TAB === 'book'){ BOOK.mount($('rb-root')); return; }      // 📘 v284 생활기록부 탭은 rec-book.js 가 그린다
   fitPreview();
