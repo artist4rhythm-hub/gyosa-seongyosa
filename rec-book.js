@@ -1,5 +1,6 @@
 /* ═══════════════════════════════════════════════════════════
    📘 rec-book.js — 생활기록부(고등부) 1단계: 뼈대 (v284)
+   v286 화면 정리 — 항목 구성은 «고치기»를 눌러야 단추가 보임 · 휴지통 · 바꾼 기록 · 설명은 서랍 · 패드에서 한 줄 배치
    · 무엇을: 학년도마다 «항목 구성»(순서 · 이름 · 이번 연도에서 빼기 · 휴지통 보관함 · 되살리기)과
              «단계별 담당자»(최종 담당 1명 · 검토 선생님 · 반별 담임)를 정한다 — 고등부(10~12학년)만
    · 저장: recBookConfig/{학년도} 문서 하나 + 그 아래 log(바꾼 기록 · 더하기만)
@@ -9,7 +10,7 @@
    · v285: 나학평에서 가져오기 · 학생별 작성 · 단계 · 기록은 rec-bookw.js / 아직 없는 것: 사진 · 마감 · 출력 — «준비 중»
    · 계산(defaultSections · normConf · visible · move · highSecs · rolesFromTerm)은 화면과 상관없이 Node 시험에서도 돈다
    ═══════════════════════════════════════════════════════════ */
-import * as W from './rec-bookw.js?v=285';      // ✍️ v285 2단계 — 가져오기 · 학생별 작성 · 단계 · 기록
+import * as W from './rec-bookw.js?v=286';      // ✍️ v285 2단계 — 가져오기 · 학생별 작성 · 단계 · 기록
 export const SRC = { stu: ['학적 기록', 'bl'], nhp: ['나학평 자동', 'gr'], hand: ['직접 입력', 'gy'], tr: ['성적 증명', 'gold'], mix: ['나학평 + 직접', 'gr'] };
 export const MAX_SECS = 40;
 export function defaultSections(){
@@ -69,6 +70,8 @@ export const plainConf = c => ({ year: c.year, sections: c.sections.map(s => ({ 
 
 /* ═══ 화면 ═══ */
 let FKEY = '';
+let EDITSEC = false; const DW = { log: false, trash: false, info: false };      // v286 서랍 — 처음엔 지금 상태만 · 열면 할 일 · 더 열면 설명
+const dw = (k, icn, title, state, body) => `<details class="rb-card rb-dw" data-rbdw="${k}" ${DW[k] ? 'open' : ''}><summary>${ic(icn)} <b>${title}</b><span class="rb-ch gy auto">${state}</span><span class="sp"></span>${ic('expand_more')}</summary><div class="rb-dwb">${body}</div></details>`;
 let X = null, ROOT = null, YEAR = 0, CONF = null, STATE = 'idle', LOGS = null, SUB = 'stu', BUSY = false;
 const ic = n => `<span class="material-symbols-rounded rb-ic" aria-hidden="true">${n}</span>`;
 const CSS = `
@@ -84,14 +87,19 @@ const CSS = `
 .rb-card{background:var(--wh);border:1px solid var(--ivd);border-radius:14px;padding:14px 16px;box-shadow:var(--sh)}
 .rb-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:14px;font-weight:800;color:var(--gd)}.rb-h small{font-weight:600;font-size:12px;color:var(--ts)}
 .rb-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.rb-tile{border:1px solid var(--ivd);border-radius:14px;background:var(--wh);padding:10px 14px;min-height:72px;display:flex;flex-direction:column;justify-content:center;box-shadow:var(--sh)}
-.rb-tile small{font-size:12px;color:var(--ts);font-weight:700}.rb-tile b{font-size:24px;font-weight:800;color:var(--gd);line-height:1.2;font-variant-numeric:tabular-nums}.rb-tile b.gold{color:var(--goldd)}
+.rb-tile{border:1px solid var(--ivd);border-radius:14px;background:var(--wh);padding:8px 14px;min-height:60px;display:flex;flex-direction:column;justify-content:center;box-shadow:var(--sh)}
+.rb-tile small{font-size:12px;color:var(--ts);font-weight:700}.rb-tile b{font-size:20px;font-weight:800;color:var(--gd);line-height:1.2;font-variant-numeric:tabular-nums}.rb-tile b.gold{color:var(--goldd)}
 .rb-meter{height:8px;border-radius:100px;background:var(--ivd);overflow:hidden;margin-top:6px}.rb-meter i{display:block;height:100%;background:var(--gm)}
-.rb-row{display:grid;grid-template-columns:34px minmax(0,1fr) 120px 290px;gap:10px;align-items:center;min-height:48px;padding:6px 0;border-top:1px solid var(--ivd)}
+.rb-row{display:grid;grid-template-columns:34px minmax(0,1fr) 120px;gap:10px;align-items:center;min-height:48px;padding:6px 0;border-top:1px solid var(--ivd)}
 .rb-row:first-of-type{border-top:0}
 .rb-no{display:inline-flex;width:28px;height:28px;border-radius:50%;align-items:center;justify-content:center;background:var(--gp);color:var(--gm);font-weight:800;font-size:12.5px}
 .rb-nm{min-width:0;font-size:13.5px;font-weight:700;color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rb-nm small{font-weight:600;color:var(--ts);margin-left:6px}
-.rb-act{display:grid;grid-template-columns:32px 32px 1fr 1fr;gap:6px}.rb-act .btn{width:100%;padding:0 4px}
+.rb-row.ed{grid-template-columns:34px minmax(0,1fr) 120px 196px}
+.rb-act{display:grid;grid-template-columns:36px 36px 1fr 1fr;gap:6px}.rb-act .btn{width:100%;padding:0 4px}
+.rb .btn{white-space:nowrap;max-width:100%}
+.rb-ch[hidden]{display:none}
+.rb-dw{padding:0}.rb-dw>summary{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 16px;cursor:pointer;list-style:none;font-size:14px;color:var(--gd)}.rb-dw>summary::-webkit-details-marker{display:none}
+.rb-dw>summary>.rb-ic:last-child{transition:transform .18s}.rb-dw[open]>summary>.rb-ic:last-child{transform:rotate(180deg)}.rb-dwb{padding:0 16px 14px}
 .rb-ch{display:inline-flex;align-items:center;justify-content:center;width:112px;height:22px;border-radius:6px;font-size:11.5px;font-weight:800;white-space:nowrap}
 .rb-ch.gr{background:var(--gp);color:var(--gm)}.rb-ch.bl{background:var(--blp);color:var(--bl)}.rb-ch.gy{background:#EEF0EE;color:#5A6560}.rb-ch.gold{background:var(--goldp);color:var(--goldd)}.rb-ch.red{background:var(--redp);color:var(--red)}.rb-ch.auto{width:auto;padding:0 9px}
 .rb-tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) 110px;gap:10px;align-items:center;min-height:48px;padding:6px 0;border-top:1px solid var(--ivd)}.rb-tr:first-of-type{border-top:0}
@@ -104,7 +112,8 @@ const CSS = `
 .rb-tw{overflow-x:auto}.rb-t{width:100%;border-collapse:collapse;font-size:12.5px;min-width:460px}.rb-t th{text-align:left;font-size:11.5px;color:var(--ts);padding:7px 10px;border-bottom:1px solid var(--ivd)}.rb-t td{padding:7px 10px;border-bottom:1px solid var(--ivd);color:var(--tx)}
 .rb-in{font-family:inherit;width:100%;height:38px;border:1px solid var(--ivd);border-radius:10px;padding:0 10px;font-size:13.5px;color:var(--tx);background:var(--wh)}
 .rb-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px;max-height:46vh;overflow:auto;margin:10px 0}.rb-pick label{display:flex;align-items:center;gap:6px;min-height:38px;padding:0 10px;border:1px solid var(--ivd);border-radius:10px;font-size:13px;cursor:pointer}
-@media (max-width:860px){.rb-subs{grid-template-columns:repeat(2,minmax(0,1fr))}.rb-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.rb-row{grid-template-columns:34px minmax(0,1fr)}.rb-row .rb-ch{justify-self:start;grid-column:2}.rb-act{grid-column:1 / -1;grid-template-columns:40px 40px 1fr 1fr}.rb-act .btn,.rb-tr .btn,.rb-who .btn{height:40px}.rb-tr{grid-template-columns:1fr}.rb-who{grid-template-columns:1fr}.rb-log{grid-template-columns:1fr}.rb-sel{height:40px}}
+@media (max-width:1100px){.rb-sub{min-height:52px;padding:6px 10px}.rb-sub small{display:none}.rb-sub b{font-size:12.5px}.rb .btn.sm{height:36px}}
+@media (max-width:600px){.rb-subs{grid-template-columns:repeat(2,minmax(0,1fr))}.rb-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.rb-row,.rb-row.ed{grid-template-columns:34px minmax(0,1fr)}.rb-row .rb-ch{justify-self:start;grid-column:2}.rb-act{grid-column:1 / -1;grid-template-columns:40px 40px 1fr 1fr}.rb .btn.sm,.rb-act .btn,.rb-tr .btn,.rb-who .btn{height:40px}.rb-tr{grid-template-columns:1fr}.rb-who{grid-template-columns:1fr}.rb-log{grid-template-columns:1fr}.rb-sel{height:40px}}
 `;
 function css(){ if(document.getElementById('rb-css')) return; const s = document.createElement('style'); s.id = 'rb-css'; s.textContent = CSS + W.CSS; document.head.appendChild(s); }
 export function init(x){ X = x; try{ window.addEventListener('beforeunload', e => { if(W.dirty()){ e.preventDefault(); e.returnValue = ''; } }); }catch(e){}
@@ -122,8 +131,9 @@ const HS = () => highSecs(X.TERMS(), YEAR);
 export function mount(root){
   css(); ROOT = root;
   if(!YEAR) YEAR = termYears()[0] || years()[0];      // 처음에는 나학평 학기가 있는 가장 늦은 학년도 (해가 바뀌어도 아직 진행 중인 학년도가 먼저 보이게)
-  root.addEventListener('click', e => { if(e.target.closest('[data-rwopen],[data-rwpull],[data-rwreload],[data-rwback],[data-rwsel],[data-rwsave],[data-rwpass],[data-rwreturn],[data-rwreopen],[data-rwhist],[data-rwpulled],[data-rwusep],[data-rwuseo],[data-rwuse]')) return void W.onClick(e); onClick(e); });
+  root.addEventListener('click', e => { if(e.target.closest('[data-rwopen],[data-rwpull],[data-rwreload],[data-rwback],[data-rwsel],[data-rwsave],[data-rwpass],[data-rwreturn],[data-rwreopen],[data-rwhist],[data-rwpulled],[data-rwusep],[data-rwuseo],[data-rwuse],[data-rwtools]')) return void W.onClick(e); onClick(e); });
   root.addEventListener('input', e => { W.onInput(e); });
+  root.addEventListener('toggle', e => { const d = e.target.closest && e.target.closest('[data-rbdw]'); if(d && d.dataset.rbdw in DW) DW[d.dataset.rbdw] = d.open; }, true);
   root.addEventListener('change', e => { if(e.target.matches('[data-rbyear]')){ if(W.dirty()){ e.target.value = String(YEAR); X.toast('저장하지 않은 글이 있어요 — 먼저 저장해 주세요', 'err'); return; } YEAR = +e.target.value; CONF = null; LOGS = null; STATE = 'idle'; W.reset(); load(); } });
   if(STATE === 'idle') load(); else draw();
 }
@@ -143,7 +153,7 @@ async function loadLogs(){
   catch(e){ if(y !== YEAR) return; LOGS = []; }
   if(SUB === 'sec' || SUB === 'who') draw();
 }
-function draw(){ const a = document.activeElement; const key = a && ROOT && ROOT.contains(a) ? ['rbmv', 'rbname', 'rbdel', 'rbback', 'rbpick', 'rbsub'].map(k => a.dataset[k] != null ? `[data-${k}="${a.dataset[k]}"]` + (a.dataset.d ? `[data-d="${a.dataset.d}"]` : '') : '').find(Boolean) : '';
+function draw(){ const a = document.activeElement; const key = a && ROOT && ROOT.contains(a) ? ['rbmv', 'rbname', 'rbdel', 'rbback', 'rbpick', 'rbsub', 'rbedit', 'rwtools'].map(k => a.dataset[k] != null ? `[data-${k}="${a.dataset[k]}"]` + (a.dataset.d ? `[data-d="${a.dataset.d}"]` : '') : '').find(Boolean) : '';
   if(key) FKEY = key;      // 저장하는 동안 단추가 잠겨 초점이 풀려도, 끝난 뒤 같은 단추로 돌려놓음 (자판으로 이어 누를 수 있게)
   const k2 = key || ((!a || a === document.body) ? FKEY : '');
   draw0(); if(k2 && ROOT){ try{ const e = ROOT.querySelector(k2); if(e && !e.disabled){ e.focus(); if(!BUSY) FKEY = ''; } }catch(e){} } if(!BUSY && !k2) FKEY = ''; }
@@ -169,29 +179,29 @@ function draw0(){
   ROOT.innerHTML = h + '</div>'; void esc;
 }
 function secHTML(){
-  const { esc } = X; const vis = visible(CONF); const ed = canEdit(); const dis = ed && !BUSY ? '' : 'disabled';
-  let h = `<div class="rb-card"><div class="rb-h">${ic('list_alt')} 항목 구성 <small>${YEAR}학년도 · 작성 · 현황 · 마감 · 출력에 이 순서로 나와요</small></div>
-    ${vis.map((s, i) => `<div class="rb-row"><span class="rb-no">${i + 1}</span><div class="rb-nm" title="${esc(s.name)}">${esc(s.name)}${s.fixed ? '<small>늘 들어감</small>' : ''}</div><span class="rb-ch ${SRC[s.src][1]}">${SRC[s.src][0]}</span>
-      <div class="rb-act"><button class="btn sm" data-rbmv="${s.k}" data-d="-1" aria-label="위로" ${i ? dis : 'disabled'}>↑</button><button class="btn sm" data-rbmv="${s.k}" data-d="1" aria-label="아래로" ${i < vis.length - 1 ? dis : 'disabled'}>↓</button><button class="btn sm" data-rbname="${s.k}" ${dis}>이름 고치기</button><button class="btn sm r" data-rbdel="${s.k}" ${s.fixed ? 'disabled' : dis}>이번 연도에서 빼기</button></div></div>`).join('')}</div>`;
+  const { esc } = X; const vis = visible(CONF); const ed = canEdit(); const dis = ed && !BUSY ? '' : 'disabled'; const E = ed && EDITSEC;
+  let h = `<div class="rb-card"><div class="rb-h">${ic('list_alt')} 항목 구성 <small>이 순서대로 나와요</small><span class="sp"></span>${ed ? `<button class="btn sm ${E ? 'g' : ''}" data-rbedit>${ic(E ? 'check' : 'edit')} ${E ? '고치기 끝' : '고치기'}</button>` : ''}</div>
+    ${vis.map((s, i) => `<div class="rb-row ${E ? 'ed' : ''}"><span class="rb-no">${i + 1}</span><div class="rb-nm" title="${esc(s.name)}">${esc(s.name)}</div><span class="rb-ch ${SRC[s.src][1]}">${SRC[s.src][0]}</span>
+      ${E ? `<div class="rb-act"><button class="btn sm" data-rbmv="${s.k}" data-d="-1" aria-label="위로" title="위로" ${i ? dis : 'disabled'}>↑</button><button class="btn sm" data-rbmv="${s.k}" data-d="1" aria-label="아래로" title="아래로" ${i < vis.length - 1 ? dis : 'disabled'}>↓</button><button class="btn sm" data-rbname="${s.k}" ${dis}>이름</button><button class="btn sm r" data-rbdel="${s.k}" title="${s.fixed ? '늘 들어가는 항목이에요' : '이번 연도에서 빼기'}" ${s.fixed ? 'disabled' : dis}>빼기</button></div>` : ''}</div>`).join('')}</div>`;
   const T = CONF.sections.filter(s => CONF.trash[s.k]);
-  h += `<div class="rb-card"><div class="rb-h">${ic('delete')} 휴지통 보관함 <small>${T.length}개 · 적힌 글은 지워지지 않아요</small></div>
-    ${T.length ? T.map(s => { const t = CONF.trash[s.k]; return `<div class="rb-tr"><div><b>${esc(s.name)}</b></div><div title="${esc(t.why)}">${esc(t.byName || '')} · ${esc(fmt(t.at))}${t.why ? ' · ' + esc(t.why) : ''}</div><button class="btn sm" data-rbback="${s.k}" ${dis}>되살리기</button></div>`; }).join('') : `<div class="rb-empty">${ic('inventory_2')}뺀 항목이 없어요</div>`}</div>`;
+  h += dw('trash', 'delete', '휴지통 보관함', `${T.length}개`, T.length ? T.map(s => { const t = CONF.trash[s.k]; return `<div class="rb-tr"><div><b>${esc(s.name)}</b></div><div title="${esc(t.why)}">${esc(t.byName || '')} · ${esc(fmt(t.at))}${t.why ? ' · ' + esc(t.why) : ''}</div><button class="btn sm" data-rbback="${s.k}" ${dis}>되살리기</button></div>`; }).join('') : `<div class="rb-empty">${ic('inventory_2')}뺀 항목이 없어요</div>`);
   return h + logHTML();
 }
 function whoHTML(hs){
   const { esc } = X; const R = CONF.roles; const ed = canEdit(); const dis = ed && !BUSY ? '' : 'disabled';
   const P = u => `<span class="rb-p">${esc(nameOf(u) || '(퇴직 · 없는 계정)')}</span>`, NO = '<span class="rb-p no">미정</span>';
-  let h = `<div class="rb-card"><div class="rb-h">${ic('badge')} 단계별 담당자 <small>${YEAR}학년도 · 과목 선생님 → 담임 → 검토 → 최종</small><span class="sp"></span><button class="btn sm" data-rbcopy ${hs.term ? dis : 'disabled'}>나학평 검토 순서에서 가져오기</button></div>
+  let h = `<div class="rb-card"><div class="rb-h">${ic('badge')} 단계별 담당자 <small>과목 선생님 → 담임 → 검토 → 최종</small><span class="sp"></span><button class="btn sm" data-rbcopy title="나학평 검토 순서에서 가져오기" ${hs.term ? dis : 'disabled'}>${ic('download')} 나학평에서</button></div>
     <div class="rb-who"><b>최종 담당 (1명)</b><div>${R.final ? P(R.final) : NO}</div><button class="btn sm" data-rbpick="final" ${X.isSuper() && !BUSY ? '' : 'disabled'}>고르기</button></div>
     <div class="rb-who"><b>검토 선생님</b><div>${R.reviewers.length ? R.reviewers.map(P).join('') : NO}</div><button class="btn sm" data-rbpick="reviewers" ${dis}>고르기</button></div>
     ${hs.secs.map(s => `<div class="rb-who"><b>담임 — ${esc(s.name)}</b><div>${R.homeroom[s.id] ? P(R.homeroom[s.id]) : NO}</div><button class="btn sm" data-rbpick="hr:${esc(s.id)}" ${dis}>고르기</button></div>`).join('')}
     ${hs.secs.length ? '' : `<div class="rb-empty">${ic('school')}이 학년도의 고등부 반이 없어 담임 칸이 비어 있어요</div>`}</div>
-    <div class="rb-card"><div class="rb-h">${ic('info')} 알아 둘 점</div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="rb-ch gy auto">과목 선생님은 가져올 때 저절로 정해져요</span><span class="rb-ch gy auto">최종 담당은 수퍼관리자가 정해요</span><span class="rb-ch gr auto">맡은 분은 메뉴에 «생활기록부 · 성적 증명»이 보이고 이 탭만 열려요</span></div></div>`;
+`;
+  h += dw('info', 'info', '설명', '3가지', `<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="rb-ch gy auto">과목 선생님은 가져올 때 저절로 정해져요</span><span class="rb-ch gy auto">최종 담당은 수퍼관리자가 정해요</span><span class="rb-ch gr auto">맡은 분은 «생활기록부» 탭만 열려요</span></div>`);
   return h + logHTML();
 }
 function logHTML(){
   const { esc } = X;
-  return `<div class="rb-card"><div class="rb-h">${ic('history')} 바꾼 기록 <small>최근 40개</small></div>${LOGS == null ? `<div class="rb-empty">${ic('hourglass_top')}불러오는 중…</div>` : LOGS.length ? LOGS.map(l => `<div class="rb-log"><div>${esc(fmt(l.at))}</div><div><b>${esc(l.byName)}</b></div><div title="${esc(l.text)}">${esc(l.text)}</div></div>`).join('') : `<div class="rb-empty">${ic('history')}아직 기록이 없어요</div>`}</div>`;
+  return dw('log', 'history', '바꾼 기록', LOGS == null ? '…' : LOGS.length >= 40 ? '최근 40개' : `${LOGS.length}개`, LOGS == null ? `<div class="rb-empty">${ic('hourglass_top')}불러오는 중…</div>` : LOGS.length ? LOGS.map(l => `<div class="rb-log"><div>${esc(fmt(l.at))}</div><div><b>${esc(l.byName)}</b></div><div title="${esc(l.text)}">${esc(l.text)}</div></div>`).join('') : `<div class="rb-empty">${ic('history')}아직 기록이 없어요</div>`);
 }
 /* 저장 — 서버의 지금 번호가 내가 읽은 번호와 같을 때만 (아니면 새로 불러옴) · 기록 한 줄을 같은 묶음으로 */
 async function save(make, text, act){
@@ -252,10 +262,11 @@ async function openYear(){
   finally{ BUSY = false; draw(); }
 }
 async function onClick(e){
-  const t = e.target.closest('[data-rbsub],[data-rbopen],[data-rbreload],[data-rbmv],[data-rbname],[data-rbdel],[data-rbback],[data-rbpick],[data-rbcopy]'); if(!t || t.disabled) return;
+  const t = e.target.closest('[data-rbedit],[data-rbsub],[data-rbopen],[data-rbreload],[data-rbmv],[data-rbname],[data-rbdel],[data-rbback],[data-rbpick],[data-rbcopy]'); if(!t || t.disabled) return;
   const d = t.dataset; const { CU, ask } = X;
   if(d.rbsub){ SUB = d.rbsub; return draw(); }
   if('rbopen' in d) return openYear();
+  if('rbedit' in d){ EDITSEC = !EDITSEC; return draw(); }
   if('rbreload' in d) return load();
   if(!CONF) return;
   const secOf = k => CONF.sections.find(s => s.k === k);

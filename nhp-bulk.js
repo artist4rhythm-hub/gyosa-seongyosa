@@ -1,5 +1,6 @@
 /* ═══════════════════════════════════════════════════════════
    🧭 nhp-bulk.js — 나학평 «일괄 단계 적용» · «당겨 오기» · «묶음 되돌리기» (v283)
+   v286 패드 화면 — 단계 상자의 숫자 알약이 상자 밖으로 넘치던 것 고침
    · 무엇을: 여러 칸의 진행 단계를 한 번에 옮긴다 (검토로 · 다음 단계로 · 최종으로 · 승인으로 · 작성 중으로)
      ─ 범위: 교과(학년 · 반 × 과목) · 담임 칸(학년 · 반 × 칸 종류) · 조별 과목
      ─ 누가: 나학평 담당은 어디로든 · 선생님은 내가 맡은 칸을 «검토로» · 검토관은 내 차례인 칸을 넘기고,
@@ -107,7 +108,7 @@ const CSS = `
 .bk-sh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:13.5px;font-weight:800;color:var(--ink)}
 .bk-sh small{font-weight:600;color:var(--ink-2);font-size:12px}.bk-sp{flex:1}
 .bk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px}
-.bk-grid.g3{grid-template-columns:repeat(3,1fr)}.bk-grid.tg{grid-template-columns:repeat(auto-fill,minmax(168px,1fr))}
+.bk-grid.g3{grid-template-columns:repeat(3,1fr)}.bk-grid.tg{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
 .bk-box{display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:54px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;cursor:pointer;min-width:0;transition:transform .08s,border-color .12s,background .12s}
 .bk-box:active{transform:scale(.98)}
 .bk-box b{font-size:13px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -115,7 +116,8 @@ const CSS = `
 .bk-box.on{border-color:var(--sb-green);background:var(--sb-mint-2);box-shadow:inset 0 0 0 1px var(--sb-green)}
 .bk-box.on b{color:var(--sb-green)}
 .bk-box:disabled{opacity:.45;cursor:default}
-.bk-box.tg{min-height:92px;gap:4px}.bk-box.tg .n{display:flex;gap:6px;margin-top:2px}
+.bk-box.tg{min-height:104px;gap:4px}.bk-box.tg .n{display:flex;gap:4px 6px;margin-top:2px;flex-wrap:wrap;min-width:0}      /* v286 패드에서 숫자 알약이 상자 밖으로 나가지 않게 줄바꿈 */
+.bk-box{overflow:hidden}.bk-foot .nh-btn{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .bk-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
 .bk-tile{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:10px 14px;min-height:72px;display:flex;flex-direction:column;justify-content:center}
 .bk-tile small{font-size:12px;color:var(--ink-2);font-weight:700}.bk-tile b{font-size:24px;font-weight:800;color:var(--ink);line-height:1.2;font-variant-numeric:tabular-nums}

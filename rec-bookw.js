@@ -1,5 +1,6 @@
 /* ═══════════════════════════════════════════════════════════
    ✍️ rec-bookw.js — 생활기록부(고등부) 2단계: 나학평에서 가져오기 · 학생별 작성 · 단계 넘기기 · 기록 (v285)
+   v286 화면 정리(«더 보기» 서랍 · 패드 배치) · 진행 현황(학생마다 단계 막대 · 빈 칸 · 내 차례)
    · 자료: recBookConfig/{학년도}/books/{학생}            — 학생 한 명 × 한 학년도 (이름 · 반 · 가져온 때 · 쓰는 선생님들)
            recBookConfig/{학년도}/books/{학생}/secs/{칸}  — 칸 하나 (글 · 나학평 원본 · 단계 · 쓰는 선생님 · 저장 번호)
            recBookConfig/{학년도}/books/{학생}/hist/{자동} — 저장할 때마다 앞 글 · 뒤 글 (더하기만)
@@ -96,15 +97,22 @@ export function canWrite(sec, book, role, uid){
   const edit = st !== 'done' && (role.fin || mine);
   return { edit, turn: mine && st !== 'done', pass: st !== 'done' && (role.fin || mine), back: st !== 'write' && st !== 'done' && (role.fin || (role.rev && (st === 'review' || st === 'final'))) && !(st === 'home' && !(sec.writers || []).length) };
 }
+/* 학생 한 명의 진행 — 칸 목록에서 단계별 수 · 빈 칸 · 내 차례 (v286 진행 현황) */
+export function progOf(secs, book, role, uid, conf){
+  const by = { write: 0, home: 0, review: 0, final: 0, done: 0 }; let n = 0, empty = 0, mine = 0;
+  const ok = conf ? new Set(conf.sections.filter(s => !conf.trash[s.k]).map(s => s.k)) : null;      // 휴지통에 든 항목 · 지금 구성에 없는 항목은 세지 않음 (학생 화면과 같은 기준)
+  (secs || []).forEach(x => { if(!x || (ok && !ok.has(x.k))) return; if(!(x.stage in by)) x = Object.assign({}, x, { stage: 'home' }); n++; by[x.stage]++; if(!x.na && !String(x.text || '').trim()) empty++; if(canWrite(x, book, role, uid).turn) mine++; });
+  return { n, by, empty, mine, done: by.done };
+}
 export const prevStage = sec => { const i = STAGES.indexOf(sec.stage || 'home'); const p = STAGES[Math.max(0, i - 1)]; return p === 'write' && !(sec.writers || []).length ? 'home' : p; };
 export const peopleOf = (conf, writers) => [...new Set([conf.roles.final].concat(conf.roles.reviewers, Object.values(conf.roles.homeroom), writers || []).filter(Boolean))].slice(0, 300);
 
 /* ═══ 화면 ═══ */
 let X = null, G = null;      // X = record.html 이 준 것 · G = rec-book.js 가 준 것 { year(), conf(), hs(), redraw(), ic, fmt }
-let OTHER = null;
+let OTHER = null, TOOLS = false, PROG = new Map(), PLOAD = 0; let PCONF = -1;
 let BOOKS = null, BY = 0, CUR = null, SECS = null, SEL = '', HIST = null, BUSY = false, DIRTY = false, DRAFT = { text: '', na: false }, SHOWP = false;
 export function init(x, g){ X = x; G = g; }
-export function reset(){ BOOKS = null; CUR = null; SECS = null; SEL = ''; HIST = null; DIRTY = false; SHOWP = false; }
+export function reset(){ PROG = new Map(); PLOAD++; BOOKS = null; CUR = null; SECS = null; SEL = ''; HIST = null; DIRTY = false; SHOWP = false; }
 export const dirty = () => DIRTY;
 /* 맡은 분 명단을 새로 — 담당자를 바꾼 뒤 (쓰는 선생님 목록은 그대로 두고 담당자만 다시 합침) */
 export async function syncPeople(conf){
@@ -127,26 +135,44 @@ export async function loadBooks(){
     if(r.wide) add(await fs.getDocs(booksCol()));
     else { for(const s of r.homeSecs) add(await fs.getDocs(fs.query(booksCol(), fs.where('secId', '==', s))));
       add(await fs.getDocs(fs.query(booksCol(), fs.where('writerUids', 'array-contains', CU().uid)))); }
-    LOADING = 0; if(y !== G.year()) return; BOOKS = m; BY = y;
+    LOADING = 0; if(y !== G.year()) return; BOOKS = m; BY = y; PCONF = (G.conf() || {}).rev; loadProg();
   }catch(e){ LOADING = 0; if(y !== G.year()) return; BOOKS = new Map(); BY = y; if(!denied(e)) X.toast('학생 자료를 불러오지 못했어요 — ' + errKo(e), 'err'); else BOOKS.denied = true; }
   G.redraw();
+}
+/* 진행 현황 — 보이는 학생들의 칸을 읽어 단계별 수를 셈 (읽기만 · 학생마다 한 번) */
+async function loadProg(){
+  const { fs, CU } = X; const y = G.year(); const r = role(); const uid = CU().uid; const L = [...(BOOKS || new Map()).values()]; const tok = ++PLOAD; let i = 0;
+  const one = async () => { while(i < L.length){ const b = L[i++]; if(tok !== PLOAD || y !== G.year()) return;
+    try{ const col = fs.collection(fs.doc(booksCol(), b.id), 'secs'); const q = await fs.getDocs((r.wide || r.homeSecs.has(b.secId)) ? col : fs.query(col, fs.where('writers', 'array-contains', uid)));
+      const S = []; q.forEach(d => S.push(d.data())); if(tok !== PLOAD || y !== G.year()) return; PROG.set(b.id, progOf(S, b, r, uid, G.conf())); }catch(e){ if(tok === PLOAD && y === G.year()) PROG.set(b.id, { err: 1, n: 0, by: {}, empty: 0, mine: 0, done: 0 }); } } };
+  await Promise.all([one(), one(), one(), one()]);
+  if(tok === PLOAD && y === G.year() && !CUR) G.redraw();
+}
+const BARC = { write: '#B8C2BD', home: '#8FB1E3', review: '#D9B45A', final: '#7CC4A4', done: '#00704A' };
+function barHTML(p){
+  if(!p) return '<span class="rb-ch gy">세는 중</span>';
+  if(p.err) return '<span class="rb-ch red">못 읽음</span>';
+  const t = Math.max(1, p.n); const lab = STAGES.filter(k => p.by[k]).map(k => `${STAGE_KO[k]} ${p.by[k]}`).join(' · ');
+  return `<div class="rw-bar" role="img" aria-label="${lab || '칸 없음'}" title="${lab}">${STAGES.map(k => p.by[k] ? `<i style="width:${p.by[k] / t * 100}%;background:${BARC[k]}"></i>` : '').join('')}</div><small class="rw-bn"${role().wide || !CUR ? '' : ''}>완료 ${p.done} / ${p.n}</small>`;
 }
 export function html(hs){
   const { esc } = X; const { ic } = G; const r = role();
   if(CUR) return editorHTML();
   if(BOOKS == null || BY !== G.year()){ loadBooks(); return `<div class="rb-card"><div class="rb-empty">${ic('hourglass_top')}불러오는 중…</div></div>`; }
+  if(!BOOKS.denied && PCONF !== (G.conf() || {}).rev){ PCONF = (G.conf() || {}).rev; PROG = new Map(); loadProg(); }      // 항목 구성이 바뀌면(빼기 · 되살리기) 다시 셈
   if(BOOKS.denied) return `<div class="rb-card"><div class="rb-empty">${ic('lock')}<b>🔐 보안 규칙 v73을 게시하면 열려요</b>학생별 작성 자료를 아직 읽을 수 없어요<button class="btn" data-rwreload>다시 불러오기</button></div></div>`;
   const stu = new Map((X.STUS() || []).map(s => [s.id, s]));
   const secs = r.wide ? hs.secs : hs.secs.filter(s => r.homeSecs.has(s.id));
   const shown = new Set(); let h = '';
   const all = [...BOOKS.values()]; const nGot = all.length, nTot = hs.secs.reduce((a, s) => a + s.students.length, 0);
-  if(r.wide) h += `<div class="rb-tiles"><div class="rb-tile"><small>고등부 학생</small><b>${nTot}</b></div><div class="rb-tile"><small>가져온 학생</small><b>${nGot}</b><div class="rb-meter" role="img" aria-label="가져온 학생 ${nGot} / ${nTot}"><i style="width:${nTot ? Math.min(100, nGot / nTot * 100) : 0}%"></i></div></div><div class="rb-tile"><small>아직 가져오지 않음</small><b class="gold">${Math.max(0, nTot - nGot)}</b></div><div class="rb-tile"><small>마감</small><b>—</b></div></div>`;
-  const row = (id, i, secName) => { const b = BOOKS.get(id); shown.add(id); return `<tr><td>${i + 1}</td><td><b>${esc((stu.get(id) || {}).name || (b && b.name) || '(명단에 없는 학생)')}</b>${secName ? ` <small style="color:var(--ts)">${esc(secName)}</small>` : ''}</td><td>${b ? `<span class="rb-ch gr">가져옴</span>` : '<span class="rb-ch gy">가져오기 전</span>'}</td><td>${b ? esc(G.fmt(msOf(b.pulledAt))) : '—'}</td><td style="text-align:right">${b ? `<button class="btn sm" data-rwopen="${esc(id)}">열기</button>` : ''}</td></tr>`; };
-  const table = rows => `<div class="rb-tw"><table class="rb-t"><thead><tr><th style="width:44px">번호</th><th>이름</th><th style="width:130px">상태</th><th style="width:150px">가져온 때</th><th style="width:90px"></th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  h += secs.map(s => `<div class="rb-card"><div class="rb-h">${ic('school')} ${esc(s.name)} <small>${esc(s.grade)} · ${s.students.length}명</small><span class="sp"></span>${r.fin ? `<button class="btn sm g" data-rwpull="${esc(s.id)}" ${BUSY || !s.students.length ? 'disabled' : ''}>${ic('download')} 나학평에서 가져오기</button>` : ''}</div>
+  if(r.wide) h += `<div class="rb-tiles"><div class="rb-tile"><small>고등부 학생</small><b>${nTot}</b></div><div class="rb-tile"><small>가져온 학생</small><b>${nGot}</b><div class="rb-meter" role="img" aria-label="가져온 학생 ${nGot} / ${nTot}"><i style="width:${nTot ? Math.min(100, nGot / nTot * 100) : 0}%"></i></div></div><div class="rb-tile"><small>모두 완료한 학생</small><b>${all.every(b => PROG.has(b.id)) ? all.filter(b => { const p = PROG.get(b.id); return p && p.n && p.done === p.n; }).length : '…'}</b></div><div class="rb-tile"><small>빈 칸</small><b class="gold">${all.every(b => PROG.has(b.id)) ? all.reduce((a, b) => a + ((PROG.get(b.id) || {}).empty || 0), 0) : '…'}</b></div></div>`;
+  const row = (id, i, secName) => { const b = BOOKS.get(id); shown.add(id); return `<tr><td>${i + 1}</td><td><b>${esc((stu.get(id) || {}).name || (b && b.name) || '(명단에 없는 학생)')}</b>${secName ? ` <small style="color:var(--ts)">${esc(secName)}</small>` : ''}</td><td>${b ? barHTML(PROG.get(id)) : '<span class="rb-ch gy">가져오기 전</span>'}</td><td>${b && PROG.get(id) ? `${PROG.get(id).empty ? `<span class="rb-ch red auto">빈 칸 ${PROG.get(id).empty}</span>` : ''}${PROG.get(id).mine ? ` <span class="rb-ch gold auto">내 차례 ${PROG.get(id).mine}</span>` : ''}` : ''}</td><td style="text-align:right">${b ? `<button class="btn sm" data-rwopen="${esc(id)}">열기</button>` : ''}</td></tr>`; };
+  const table = rows => `<div class="rb-tw"><table class="rb-t"><thead><tr><th style="width:44px">번호</th><th>이름</th><th style="width:220px">진행</th><th style="width:170px">할 일</th><th style="width:90px"></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  if(all.length) h += `<div class="rw-legend" aria-hidden="true">${STAGES.map(k => `<span><i style="background:${BARC[k]}"></i>${STAGE_KO[k]}</span>`).join('')}</div>`;
+  h += secs.map(s => `<div class="rb-card"><div class="rb-h">${ic('school')} ${esc(s.name)} <small>${esc(s.grade)} · ${s.students.length}명</small><span class="sp"></span>${r.fin ? `<button class="btn sm ${s.students.every(id => BOOKS.has(id)) ? '' : 'g'}" data-rwpull="${esc(s.id)}" ${BUSY || !s.students.length ? 'disabled' : ''}>${ic('download')} ${s.students.every(id => BOOKS.has(id)) ? '다시 가져오기' : '나학평에서 가져오기'}</button>` : ''}</div>
     ${s.students.length ? table(s.students.map((id, i) => row(id, i)).join('')) : `<div class="rb-empty">${ic('person_off')}학생이 없어요</div>`}</div>`).join('');
   const rest = all.filter(b => !shown.has(b.id)).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko'));
-  if(rest.length) h += `<div class="rb-card"><div class="rb-h">${ic('edit_note')} ${r.wide ? '반 명단에 없는 학생' : '내가 쓰는 칸이 있는 학생'} <small>${rest.length}명</small></div>${table(rest.map((b, i) => row(b.id, i, b.secName)).join(''))}</div>`;
+  if(rest.length) h += `<div class="rb-card"><div class="rb-h">${ic('edit_note')} ${r.wide ? '반 명단에 없는 학생' : '내가 쓰는 칸이 있는 학생'} <small>${rest.length}명${r.wide ? '' : ' · 막대는 내 칸만 셈'}</small></div>${table(rest.map((b, i) => row(b.id, i, b.secName)).join(''))}</div>`;
   if(!h) h = `<div class="rb-card"><div class="rb-empty">${ic('inbox')}${hs.term ? '아직 내가 맡은 학생이 없어요 — 최종 담당이 «나학평에서 가져오기»를 하면 나와요' : '이 학년도의 나학평 학기가 없어요'}</div></div>`;
   return h;
 }
@@ -225,12 +251,13 @@ function editorHTML(){
   const cur = L.find(x => x.id === SEL) || L[0]; const s = cur.sec;
   if(!s) h += `<div class="rb-h">${ic('info')} ${esc(cur.name)}</div><div class="rb-empty">${ic('schedule')}${esc(cur.note || '')}</div>`;
   else { const c = canWrite(s, CUR, r, uid); const dis = c.edit && !BUSY ? '' : 'disabled'; const changed = (s.text || '') !== (s.pulled || '');
-    h += `<div class="rb-h">${ic('edit_note')} ${esc(cur.name)} <span class="rb-ch ${STAGE_CH[s.stage] || 'gy'} auto">${STAGE_KO[s.stage] || ''} 단계</span><span class="rb-ch ${s.src === 'nhp' ? (changed ? 'gold' : 'gr') : 'gy'} auto">${s.src === 'nhp' ? (changed ? '손으로 고침' : '나학평에서 가져옴') : '직접 입력'}</span>${c.edit ? '' : '<span class="rb-ch gy auto">보기 전용</span>'}</div>
+    h += `<div class="rb-h">${ic('edit_note')} <span class="rw-ttl" title="${esc(cur.name)}">${esc(cur.name)}</span> <span class="rb-ch ${STAGE_CH[s.stage] || 'gy'} auto">${STAGE_KO[s.stage] || ''} 단계</span><span class="rb-ch ${s.src === 'nhp' ? (changed ? 'gold' : 'gr') : 'gy'} auto">${s.src === 'nhp' ? (changed ? '손으로 고침' : '나학평에서 가져옴') : '직접 입력'}</span>${c.edit ? '' : '<span class="rb-ch gy auto">보기 전용</span>'}</div>
       <div class="rw-steps" role="img" aria-label="단계: ${STAGE_KO[s.stage]}">${STAGES.filter(k => k !== 'write' || (s.writers || []).length).map(k => `<span class="${STAGES.indexOf(k) < STAGES.indexOf(s.stage) ? 'ok' : k === s.stage ? 'on' : ''}">${STAGE_KO[k]}</span>`).join('')}</div>
       ${(s.writers || []).length ? `<div class="rw-who">${ic('person')} 쓰는 분 — ${esc(s.writers.map(nameOf).filter(Boolean).join(' · ') || '없는 계정')}</div>` : ''}
       <textarea class="rw-ta" id="rw-text" data-rwtext maxlength="${TEXT_MAX}" rows="8" ${dis} ${DRAFT.na ? 'disabled' : ''} placeholder="${c.edit ? '여기에 적어요' : ''}">${esc(DRAFT.text)}</textarea>
       <div class="rw-row"><label class="rw-na"><input type="checkbox" data-rwna ${DRAFT.na ? 'checked' : ''} ${dis}> 해당 없음</label><span class="rb-ch gy auto" id="rw-len">${DRAFT.text.length} / ${TEXT_MAX}자</span><span class="rb-ch gold auto" id="rw-dirty" ${DIRTY ? '' : 'hidden'}>저장 전</span><span class="sp"></span>
-        <button class="btn sm" data-rwhist>${ic('history')} 기록</button>${s.pulled ? `<button class="btn sm" data-rwpulled>${ic('compare')} 나학평 원본</button>` : ''}</div>
+        <button class="btn sm" data-rwtools aria-expanded="${TOOLS || !!HIST || SHOWP}">${ic('more_horiz')} 더 보기</button></div>
+      ${TOOLS || HIST || SHOWP ? `<div class="rw-row rw-tools"><button class="btn sm ${HIST ? 'g' : ''}" data-rwhist>${ic('history')} 기록</button>${s.pulled ? `<button class="btn sm ${SHOWP ? 'g' : ''}" data-rwpulled>${ic('compare')} 나학평 원본</button>` : ''}</div>` : ''}
       <div class="rw-row"><button class="btn g" data-rwsave ${c.edit && DIRTY && !BUSY ? '' : 'disabled'} ${c.edit ? '' : 'data-ro'}>저장</button><span class="sp"></span>
         ${c.back ? `<button class="btn" data-rwreturn ${BUSY ? 'disabled' : ''}>${ic('undo')} 되돌려 보내기</button>` : ''}${c.pass ? `<button class="btn g" data-rwpass ${BUSY ? 'disabled' : ''}>${s.stage === 'final' ? '확정' : `${STAGE_KO[nextStage(s.stage)]} 단계로 넘기기`} ${ic('arrow_forward')}</button>` : ''}
         ${s.stage === 'done' && r.fin ? `<button class="btn" data-rwreopen ${BUSY ? 'disabled' : ''}>${ic('lock_open')} 다시 열기</button>` : ''}</div>`;
@@ -280,15 +307,16 @@ function promptWhy(title, label){
 }
 async function leaveOk(){ readDraft(); if(!DIRTY) return true; return X.ask('저장하지 않은 글', '고친 글을 저장하지 않았어요. 버리고 갈까요?', '버리고 가기'); }
 export async function onClick(e){
-  const t = e.target.closest('[data-rwopen],[data-rwpull],[data-rwreload],[data-rwback],[data-rwsel],[data-rwsave],[data-rwpass],[data-rwreturn],[data-rwreopen],[data-rwhist],[data-rwpulled],[data-rwusep],[data-rwuseo],[data-rwuse]'); if(!t || t.disabled) return false;
+  const t = e.target.closest('[data-rwtools],[data-rwopen],[data-rwpull],[data-rwreload],[data-rwback],[data-rwsel],[data-rwsave],[data-rwpass],[data-rwreturn],[data-rwreopen],[data-rwhist],[data-rwpulled],[data-rwusep],[data-rwuseo],[data-rwuse]'); if(!t || t.disabled) return false;
   const d = t.dataset;
   if(d.rwopen){ openBook(d.rwopen); return true; }
   if(d.rwpull){ pull(d.rwpull); return true; }
   if('rwreload' in d){ BOOKS = null; G.redraw(); return true; }
-  if('rwback' in d){ if(await leaveOk()){ CUR = null; SECS = null; DIRTY = false; G.redraw(); } return true; }
+  if('rwback' in d){ if(await leaveOk()){ if(CUR && SECS) PROG.set(CUR.id, progOf([...SECS.values()], CUR, role(), X.CU().uid, G.conf())); CUR = null; SECS = null; DIRTY = false; G.redraw(); } return true; }
   if(d.rwsel){ if(d.rwsel !== SEL && await leaveOk()){ pick(d.rwsel); G.redraw(); } return true; }
   if('rwsave' in d){ saveText(); return true; }
-  if('rwhist' in d){ if(HIST){ HIST = null; G.redraw(); } else loadHist(); return true; }
+  if('rwtools' in d){ readDraft(); TOOLS = !(TOOLS || !!HIST || SHOWP); if(!TOOLS){ HIST = null; SHOWP = false; } G.redraw(); return true; }
+  if('rwhist' in d){ readDraft(); if(HIST){ HIST = null; G.redraw(); } else loadHist(); return true; }
   if('rwpulled' in d){ readDraft(); SHOWP = !SHOWP; G.redraw(); return true; }
   const s = SECS && SECS.get(SEL); if(!s) return true;
   if('rwusep' in d){ DRAFT = { text: s.pulled || '', na: false }; DIRTY = true; G.redraw(); return true; }
@@ -309,7 +337,10 @@ export function onInput(e){
   return false;
 }
 export const CSS = `
-.rw-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.rw-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:10px}.rw-sum .rb-tile{min-height:52px;flex-direction:row;align-items:center;justify-content:space-between;gap:8px}.rw-sum .rb-meter{display:none}
+.rw-bar{display:flex;height:10px;border-radius:100px;overflow:hidden;background:var(--ivd);gap:1px;min-width:120px}.rw-bar i{display:block;height:100%}.rw-bn{display:block;font-size:11.5px;color:var(--ts);margin-top:3px;font-variant-numeric:tabular-nums}
+.rw-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--ts);margin:0 0 8px}.rw-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.rw-tools{padding:8px 10px;border:1px dashed var(--ivd);border-radius:10px;background:#FAF9F6}
 .rw-grid{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;align-items:start}
 .rw-list{display:flex;flex-direction:column;gap:6px;max-height:70vh;overflow:auto;padding-right:2px}
 .rw-it{display:flex;flex-direction:column;gap:4px;min-height:56px;padding:8px 10px;border:1px solid var(--ivd);border-radius:10px;background:var(--wh);font-family:inherit;text-align:left;cursor:pointer;min-width:0}
@@ -318,6 +349,7 @@ export const CSS = `
 .rw-ed{min-width:0;border:1px solid var(--ivd);border-radius:14px;padding:14px 16px;background:var(--wh)}
 .rw-steps{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin-bottom:10px}.rw-steps span{display:flex;align-items:center;justify-content:center;height:28px;border-radius:8px;background:#EEF0EE;color:#5A6560;font-size:12px;font-weight:800}
 .rw-steps span.ok{background:var(--gp);color:var(--gm)}.rw-steps span.on{background:var(--gd);color:#fff}
+.rw-ttl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .rw-who{font-size:12.5px;color:var(--ts);margin-bottom:8px}
 .rw-ta{width:100%;min-height:170px;font-family:'MaruBuri','Noto Serif KR',serif;font-size:14.5px;line-height:1.8;border:1px solid var(--ivd);border-radius:10px;padding:10px 12px;color:var(--tx);background:var(--wh);resize:vertical}
 .rw-ta:disabled{background:#F6F5F1;color:var(--ts)}
@@ -325,5 +357,6 @@ export const CSS = `
 .rw-box{margin-top:12px;border:1px solid var(--ivd);border-radius:10px;padding:10px 12px;background:#FAF9F6}
 .rw-pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:13px;line-height:1.7;color:var(--tx);max-height:220px;overflow:auto;margin:4px 0}
 .rw-hi{padding:8px 0;border-top:1px solid var(--ivd);font-size:12.5px;color:var(--ts)}.rw-hi:first-of-type{border-top:0}.rw-hi b{color:var(--tx)}.rw-why{color:var(--tx);margin-top:2px}
-@media (max-width:860px){.rw-sum{grid-template-columns:repeat(2,minmax(0,1fr))}.rw-grid{grid-template-columns:1fr}.rw-list{max-height:none;flex-direction:row;overflow-x:auto;padding-bottom:4px}.rw-it{flex:0 0 200px}.rw-row .btn{height:40px}}
+@media (max-width:1100px){.rw-grid{grid-template-columns:230px minmax(0,1fr)}}
+@media (max-width:760px){.rw-sum{grid-template-columns:repeat(2,minmax(0,1fr))}.rw-grid{grid-template-columns:1fr}.rw-list{max-height:none;flex-direction:row;overflow-x:auto;padding-bottom:4px}.rw-it{flex:0 0 200px}.rw-row .btn{height:40px}}
 `;
