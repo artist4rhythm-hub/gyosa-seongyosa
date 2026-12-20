@@ -1,6 +1,7 @@
 /* ═══════════════════════════════════════════════════════════
    ✍️ rec-bookw.js — 생활기록부(고등부) 2단계: 나학평에서 가져오기 · 학생별 작성 · 단계 넘기기 · 기록 (v285)
    v286 화면 정리(«더 보기» 서랍 · 패드 배치) · 진행 현황(학생마다 단계 막대 · 빈 칸 · 내 차례)
+   v287 마감(rec-bookc.js)과 연결 — 마감된 학생 표시 · 마감된 학년은 가져오기 잠금 · 학생이 없는 반 상자는 숨김
    · 자료: recBookConfig/{학년도}/books/{학생}            — 학생 한 명 × 한 학년도 (이름 · 반 · 가져온 때 · 쓰는 선생님들)
            recBookConfig/{학년도}/books/{학생}/secs/{칸}  — 칸 하나 (글 · 나학평 원본 · 단계 · 쓰는 선생님 · 저장 번호)
            recBookConfig/{학년도}/books/{학생}/hist/{자동} — 저장할 때마다 앞 글 · 뒤 글 (더하기만)
@@ -114,6 +115,13 @@ let BOOKS = null, BY = 0, CUR = null, SECS = null, SEL = '', HIST = null, BUSY =
 export function init(x, g){ X = x; G = g; }
 export function reset(){ PROG = new Map(); PLOAD++; BOOKS = null; CUR = null; SECS = null; SEL = ''; HIST = null; DIRTY = false; SHOWP = false; }
 export const dirty = () => DIRTY;
+/* v287 마감 화면(rec-bookc.js)이 쓰는 것 — 학생 목록 · 진행 숫자를 같이 씀 */
+export function ensure(){ if(BOOKS == null || BY !== G.year()){ loadBooks(); return { ready: false }; }
+  if(!BOOKS.denied && PCONF !== (G.conf() || {}).rev){ PCONF = (G.conf() || {}).rev; PROG = new Map(); loadProg(); }
+  return { ready: true, denied: !!BOOKS.denied, books: BOOKS, prog: PROG }; }
+export function reload(){ BOOKS = null; PROG = new Map(); PLOAD++; }
+export const booksRef = () => booksCol();
+export const open = sid => openBook(sid);
 /* 맡은 분 명단을 새로 — 담당자를 바꾼 뒤 (쓰는 선생님 목록은 그대로 두고 담당자만 다시 합침) */
 export async function syncPeople(conf){
   const { fs, db, CU } = X; const y = conf.year;
@@ -121,7 +129,7 @@ export async function syncPeople(conf){
     await fs.setDoc(pref, { year: Number(y), writers: wr, uids: peopleOf(conf, wr), upAt: fs.serverTimestamp(), upBy: CU().uid }); }catch(e){}
 }
 const denied = e => /permission/i.test(String((e && e.code) || '') + String((e && e.message) || ''));
-const errKo = e => denied(e) ? '권한이 없어요 (🔐 보안 규칙 v73을 게시했는지 확인해 주세요)' : ((e && e.message) || String(e));
+const errKo = e => denied(e) ? '권한이 없어요 (🔐 보안 규칙 v74를 게시했는지 확인해 주세요 — 마감된 학생이면 수퍼관리자가 다시 열어야 해요)' : ((e && e.message) || String(e));
 const role = () => roleOf(G.conf(), X.CU().uid, X.isSuper());
 const booksCol = () => X.fs.collection(X.db, 'recBookConfig', String(G.year()), 'books');
 const nameOf = u => { const s = X.STAFF().get(u); return s ? s.name : ''; };
@@ -166,20 +174,25 @@ export function html(hs){
   const shown = new Set(); let h = '';
   const all = [...BOOKS.values()]; const nGot = all.length, nTot = hs.secs.reduce((a, s) => a + s.students.length, 0);
   if(r.wide) h += `<div class="rb-tiles"><div class="rb-tile"><small>고등부 학생</small><b>${nTot}</b></div><div class="rb-tile"><small>가져온 학생</small><b>${nGot}</b><div class="rb-meter" role="img" aria-label="가져온 학생 ${nGot} / ${nTot}"><i style="width:${nTot ? Math.min(100, nGot / nTot * 100) : 0}%"></i></div></div><div class="rb-tile"><small>모두 완료한 학생</small><b>${all.every(b => PROG.has(b.id)) ? all.filter(b => { const p = PROG.get(b.id); return p && p.n && p.done === p.n; }).length : '…'}</b></div><div class="rb-tile"><small>빈 칸</small><b class="gold">${all.every(b => PROG.has(b.id)) ? all.reduce((a, b) => a + ((PROG.get(b.id) || {}).empty || 0), 0) : '…'}</b></div></div>`;
-  const row = (id, i, secName) => { const b = BOOKS.get(id); shown.add(id); return `<tr><td>${i + 1}</td><td><b>${esc((stu.get(id) || {}).name || (b && b.name) || '(명단에 없는 학생)')}</b>${secName ? ` <small style="color:var(--ts)">${esc(secName)}</small>` : ''}</td><td>${b ? barHTML(PROG.get(id)) : '<span class="rb-ch gy">가져오기 전</span>'}</td><td>${b && PROG.get(id) ? `${PROG.get(id).empty ? `<span class="rb-ch red auto">빈 칸 ${PROG.get(id).empty}</span>` : ''}${PROG.get(id).mine ? ` <span class="rb-ch gold auto">내 차례 ${PROG.get(id).mine}</span>` : ''}` : ''}</td><td style="text-align:right">${b ? `<button class="btn sm" data-rwopen="${esc(id)}">열기</button>` : ''}</td></tr>`; };
+  const row = (id, i, secName) => { const b = BOOKS.get(id); shown.add(id); return `<tr><td>${i + 1}</td><td><b>${esc((stu.get(id) || {}).name || (b && b.name) || '(명단에 없는 학생)')}</b>${secName ? ` <small style="color:var(--ts)">${esc(secName)}</small>` : ''}</td><td>${b ? barHTML(PROG.get(id)) : '<span class="rb-ch gy">가져오기 전</span>'}</td><td>${b && b.closed ? `<span class="rb-ch gr auto">마감됨${b.ver ? ` · ${Number(b.ver)}판` : ''}</span>` : ''}${b && !b.closed && PROG.get(id) ? `${PROG.get(id).empty ? `<span class="rb-ch red auto">빈 칸 ${PROG.get(id).empty}</span>` : ''}${PROG.get(id).mine ? ` <span class="rb-ch gold auto">내 차례 ${PROG.get(id).mine}</span>` : ''}` : ''}</td><td style="text-align:right">${b ? `<button class="btn sm" data-rwopen="${esc(id)}">열기</button>` : ''}</td></tr>`; };
   const table = rows => `<div class="rb-tw"><table class="rb-t"><thead><tr><th style="width:44px">번호</th><th>이름</th><th style="width:220px">진행</th><th style="width:170px">할 일</th><th style="width:90px"></th></tr></thead><tbody>${rows}</tbody></table></div>`;
   if(all.length) h += `<div class="rw-legend" aria-hidden="true">${STAGES.map(k => `<span><i style="background:${BARC[k]}"></i>${STAGE_KO[k]}</span>`).join('')}</div>`;
-  h += secs.map(s => `<div class="rb-card"><div class="rb-h">${ic('school')} ${esc(s.name)} <small>${esc(s.grade)} · ${s.students.length}명</small><span class="sp"></span>${r.fin ? `<button class="btn sm ${s.students.every(id => BOOKS.has(id)) ? '' : 'g'}" data-rwpull="${esc(s.id)}" ${BUSY || !s.students.length ? 'disabled' : ''}>${ic('download')} ${s.students.every(id => BOOKS.has(id)) ? '다시 가져오기' : '나학평에서 가져오기'}</button>` : ''}</div>
+  const gClosed = s => !!((((G.conf() || {}).close || {})['g' + s.gradeNo] || {}).closed);
+  h += secs.filter(s => s.students.length || !secs.some(o => o.students.length)).map(s => `<div class="rb-card"><div class="rb-h">${ic('school')} ${esc(s.name)} <small>${esc(s.grade)} · ${s.students.length}명</small><span class="sp"></span>${gClosed(s) ? '<span class="rb-ch gr auto">마감된 학년</span>' : r.fin ? `<button class="btn sm ${s.students.every(id => BOOKS.has(id)) ? '' : 'g'}" data-rwpull="${esc(s.id)}" ${BUSY || !s.students.length ? 'disabled' : ''}>${ic('download')} ${s.students.every(id => BOOKS.has(id)) ? '다시 가져오기' : '나학평에서 가져오기'}</button>` : ''}</div>
     ${s.students.length ? table(s.students.map((id, i) => row(id, i)).join('')) : `<div class="rb-empty">${ic('person_off')}학생이 없어요</div>`}</div>`).join('');
   const rest = all.filter(b => !shown.has(b.id)).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko'));
   if(rest.length) h += `<div class="rb-card"><div class="rb-h">${ic('edit_note')} ${r.wide ? '반 명단에 없는 학생' : '내가 쓰는 칸이 있는 학생'} <small>${rest.length}명${r.wide ? '' : ' · 막대는 내 칸만 셈'}</small></div>${table(rest.map((b, i) => row(b.id, i, b.secName)).join(''))}</div>`;
   if(!h) h = `<div class="rb-card"><div class="rb-empty">${ic('inbox')}${hs.term ? '아직 내가 맡은 학생이 없어요 — 최종 담당이 «나학평에서 가져오기»를 하면 나와요' : '이 학년도의 나학평 학기가 없어요'}</div></div>`;
   return h;
 }
+/* 다시 가져올 때 마감 · 다시 열기 흔적(판 번호 · 누가 · 언제)은 그대로 둔다 */
+export const CLOSE_KEYS = ['ver', 'closeAt', 'closeBy', 'closeByName', 'openAt', 'openBy', 'openByName', 'openWhy'];
+export function keepClose(old){ const o = {}; if(old) CLOSE_KEYS.forEach(k => { if(old[k] != null) o[k] = old[k]; }); return o; }
 /* ── 가져오기 (최종 담당 · 수퍼관리자) — 반 하나 ── */
 async function pull(secId){
   const { fs, db, toast, ask, CU, C, esc } = X; if(BUSY) return; const y = G.year(); const hs = G.hs(); const sec = hs.secs.find(s => s.id === secId); if(!sec) return;
   const terms = (X.TERMS() || []).filter(t => Number(t.year) === Number(y)).sort((a, b) => (a.term || 0) - (b.term || 0));
+  if((((G.conf() || {}).close || {})['g' + sec.gradeNo] || {}).closed){ toast('마감된 학년이에요 — 다시 연 뒤에 가져올 수 있어요', 'err'); return; }
   if(!(await ask('나학평에서 가져오기', `<b>${esc(sec.name)}</b> ${sec.students.length}명 · ${terms.length}개 학기<br>· 나학평은 읽기만 해요<br>· 이미 가져온 학생: 손대지 않은 칸만 새로 바꾸고, 손으로 고친 칸은 그대로 둬요`, '가져오기'))) return;
   BUSY = true; G.redraw(); window.showLoading && window.showLoading('나학평에서 가져오는 중…');
   const cnt = { stu: 0, n: 0, fresh: 0, keep: 0, wip: 0, bad: 0, closed: 0 }; const allW = new Set(); const errs = []; let got = false;
@@ -207,7 +220,7 @@ async function pull(secId){
         else if(m.how === 'fresh'){ bt.update(ref, Object.assign({}, m.doc, stamp)); hset(p.id, m.doc.rev, o.text || '', m.doc.text, o.stage); c1.fresh++; }
         else if(m.how === 'keep'){ bt.update(ref, Object.assign({}, m.doc, stamp)); hset(p.id, m.doc.rev, o.text || '', o.text || '', o.stage); c1.keep++; } });
       W.forEach(u => allW.add(u));
-      bt.set(bref, Object.assign({ year: Number(y), sid, name: str(name, 60), secId, secName: str(sec.name, 60), gradeNo: sec.gradeNo, writerUids: [...W].slice(0, 60), closed: !!(bsn.exists() && bsn.data().closed), pulledAt: fs.serverTimestamp(), pulledBy: CU().uid }, stamp));
+      bt.set(bref, Object.assign({ year: Number(y), sid, name: str(name, 60), secId, secName: str(sec.name, 60), gradeNo: sec.gradeNo, writerUids: [...W].slice(0, 60), closed: !!(bsn.exists() && bsn.data().closed), pulledAt: fs.serverTimestamp(), pulledBy: CU().uid }, keepClose(bsn.exists() ? bsn.data() : null), stamp));
       try{ await bt.commit(); cnt.stu++; cnt.n += c1.n; cnt.fresh += c1.fresh; cnt.keep += c1.keep; got = true; }catch(e){ if(denied(e) && !cnt.stu && !cnt.bad && i === 1) throw e; cnt.bad++; W.forEach(u => allW.add(u)); } }      // 한 학생이 안 되어도(그 사이 다른 분이 저장 등) 다음 학생은 계속
     toast(`${sec.name} ${cnt.stu}명을 가져왔어요 ✓ — 새 칸 ${cnt.n} · 새로 바꿈 ${cnt.fresh} · 손댄 칸 ${cnt.keep}은 그대로${cnt.wip ? ` · 승인 전 나학평 칸 ${cnt.wip}` : ''}${cnt.bad ? ` · 못 가져온 학생 ${cnt.bad}명(다시 눌러 주세요)` : ''}${cnt.closed ? ` · 마감된 학생 ${cnt.closed}명은 건너뜀` : ''}${errs.length ? ` · 읽지 못한 나학평 칸 ${new Set(errs).size}` : ''}`, cnt.bad || errs.length ? 'err' : '');
   }catch(e){ toast('가져오지 못했어요 — ' + errKo(e), 'err'); }
@@ -260,7 +273,7 @@ function editorHTML(){
       ${TOOLS || HIST || SHOWP ? `<div class="rw-row rw-tools"><button class="btn sm ${HIST ? 'g' : ''}" data-rwhist>${ic('history')} 기록</button>${s.pulled ? `<button class="btn sm ${SHOWP ? 'g' : ''}" data-rwpulled>${ic('compare')} 나학평 원본</button>` : ''}</div>` : ''}
       <div class="rw-row"><button class="btn g" data-rwsave ${c.edit && DIRTY && !BUSY ? '' : 'disabled'} ${c.edit ? '' : 'data-ro'}>저장</button><span class="sp"></span>
         ${c.back ? `<button class="btn" data-rwreturn ${BUSY ? 'disabled' : ''}>${ic('undo')} 되돌려 보내기</button>` : ''}${c.pass ? `<button class="btn g" data-rwpass ${BUSY ? 'disabled' : ''}>${s.stage === 'final' ? '확정' : `${STAGE_KO[nextStage(s.stage)]} 단계로 넘기기`} ${ic('arrow_forward')}</button>` : ''}
-        ${s.stage === 'done' && r.fin ? `<button class="btn" data-rwreopen ${BUSY ? 'disabled' : ''}>${ic('lock_open')} 다시 열기</button>` : ''}</div>`;
+        ${s.stage === 'done' && r.fin && !CUR.closed ? `<button class="btn" data-rwreopen ${BUSY ? 'disabled' : ''}>${ic('lock_open')} 다시 열기</button>` : ''}</div>`;
     if(OTHER != null) h += `<div class="rw-box"><div class="rb-h">${ic('group')} 다른 분이 저장한 글 <small>내가 쓰는 사이에 저장됨 — 지금 «저장»을 누르면 내 글로 바뀌어요</small><span class="sp"></span><button class="btn sm" data-rwuseo>이 글로 바꾸기</button></div><pre class="rw-pre">${esc(OTHER)}</pre></div>`;
     if(SHOWP) h += `<div class="rw-box"><div class="rb-h">${ic('compare')} 나학평 원본 <small>가져올 때의 글 — 보기만</small><span class="sp"></span>${c.edit && changed ? '<button class="btn sm" data-rwusep>이 글로 바꾸기</button>' : ''}</div><pre class="rw-pre">${esc(s.pulled || '')}</pre></div>`;
     if(HIST) h += `<div class="rw-box"><div class="rb-h">${ic('history')} 기록 <small>최근 30개</small></div>${HIST.length ? HIST.map((x, i) => `<div class="rw-hi"><div><b>${esc(x.byName)}</b> · ${esc(G.fmt(x.at))} · ${esc(x.act)}</div>${x.act === '저장' ? `<pre class="rw-pre">${esc(x.to)}</pre>${c.edit ? `<button class="btn sm" data-rwuse="${i}">이 글로 되돌리기</button>` : ''}` : (x.why ? `<div class="rw-why">${esc(x.why)}</div>` : '')}</div>`).join('') : `<div class="rb-empty">${ic('history')}아직 기록이 없어요</div>`}</div>`; }

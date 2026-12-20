@@ -1,5 +1,6 @@
 /* ═══════════════════════════════════════════════════════════
    📘 rec-book.js — 생활기록부(고등부) 1단계: 뼈대 (v284)
+   v287 «마감» 탭 연결(rec-bookc.js) — 마감된 학년이 있으면 항목 구성은 잠김
    v286 화면 정리 — 항목 구성은 «고치기»를 눌러야 단추가 보임 · 휴지통 · 바꾼 기록 · 설명은 서랍 · 패드에서 한 줄 배치
    · 무엇을: 학년도마다 «항목 구성»(순서 · 이름 · 이번 연도에서 빼기 · 휴지통 보관함 · 되살리기)과
              «단계별 담당자»(최종 담당 1명 · 검토 선생님 · 반별 담임)를 정한다 — 고등부(10~12학년)만
@@ -10,7 +11,8 @@
    · v285: 나학평에서 가져오기 · 학생별 작성 · 단계 · 기록은 rec-bookw.js / 아직 없는 것: 사진 · 마감 · 출력 — «준비 중»
    · 계산(defaultSections · normConf · visible · move · highSecs · rolesFromTerm)은 화면과 상관없이 Node 시험에서도 돈다
    ═══════════════════════════════════════════════════════════ */
-import * as W from './rec-bookw.js?v=286';      // ✍️ v285 2단계 — 가져오기 · 학생별 작성 · 단계 · 기록
+import * as W from './rec-bookw.js?v=287';      // ✍️ v285 2단계 — 가져오기 · 학생별 작성 · 단계 · 기록
+import * as K from './rec-bookc.js?v=287';      // 🔒 v287 3단계 — 학년 마감 · 다시 열기
 export const SRC = { stu: ['학적 기록', 'bl'], nhp: ['나학평 자동', 'gr'], hand: ['직접 입력', 'gy'], tr: ['성적 증명', 'gold'], mix: ['나학평 + 직접', 'gr'] };
 export const MAX_SECS = 40;
 export function defaultSections(){
@@ -43,7 +45,7 @@ export function normConf(c, year){
   const r = (c && c.roles && typeof c.roles === 'object') ? c.roles : {}; const hr = {};
   if(r.homeroom && typeof r.homeroom === 'object') Object.keys(r.homeroom).slice(0, 40).forEach(k => { if(typeof r.homeroom[k] === 'string' && r.homeroom[k]) hr[str(k, 80)] = str(r.homeroom[k], 60); });
   const roles = { final: typeof r.final === 'string' ? str(r.final, 60) : '', reviewers: [...new Set((Array.isArray(r.reviewers) ? r.reviewers : []).filter(x => typeof x === 'string' && x).map(x => str(x, 60)))].slice(0, 20), homeroom: hr };
-  return { year: Number(year) || Number(c && c.year) || 0, sections: secs, trash, roles, close: (c && c.close && typeof c.close === 'object') ? c.close : {}, rev: Math.max(0, Math.floor(Number(c && c.rev) || 0)) };
+  return { year: Number(year) || Number(c && c.year) || 0, sections: secs, trash, roles, close: K.normClose(c && c.close), rev: Math.max(0, Math.floor(Number(c && c.rev) || 0)) };
 }
 export const visible = conf => conf.sections.filter(s => !conf.trash[s.k]);
 /* 보이는 항목끼리 한 칸 위 · 아래로 (휴지통에 든 항목의 자리는 그대로) */
@@ -70,7 +72,7 @@ export const plainConf = c => ({ year: c.year, sections: c.sections.map(s => ({ 
 
 /* ═══ 화면 ═══ */
 let FKEY = '';
-let EDITSEC = false; const DW = { log: false, trash: false, info: false };      // v286 서랍 — 처음엔 지금 상태만 · 열면 할 일 · 더 열면 설명
+let EDITSEC = false; const DW = { log: false, trash: false, info: false, c10: false, c11: false, c12: false, clog: false, cinfo: false };      // v286 서랍 — 처음엔 지금 상태만 · 열면 할 일 · 더 열면 설명
 const dw = (k, icn, title, state, body) => `<details class="rb-card rb-dw" data-rbdw="${k}" ${DW[k] ? 'open' : ''}><summary>${ic(icn)} <b>${title}</b><span class="rb-ch gy auto">${state}</span><span class="sp"></span>${ic('expand_more')}</summary><div class="rb-dwb">${body}</div></details>`;
 let X = null, ROOT = null, YEAR = 0, CONF = null, STATE = 'idle', LOGS = null, SUB = 'stu', BUSY = false;
 const ic = n => `<span class="material-symbols-rounded rb-ic" aria-hidden="true">${n}</span>`;
@@ -115,9 +117,10 @@ const CSS = `
 @media (max-width:1100px){.rb-sub{min-height:52px;padding:6px 10px}.rb-sub small{display:none}.rb-sub b{font-size:12.5px}.rb .btn.sm{height:36px}}
 @media (max-width:600px){.rb-subs{grid-template-columns:repeat(2,minmax(0,1fr))}.rb-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.rb-row,.rb-row.ed{grid-template-columns:34px minmax(0,1fr)}.rb-row .rb-ch{justify-self:start;grid-column:2}.rb-act{grid-column:1 / -1;grid-template-columns:40px 40px 1fr 1fr}.rb .btn.sm,.rb-act .btn,.rb-tr .btn,.rb-who .btn{height:40px}.rb-tr{grid-template-columns:1fr}.rb-who{grid-template-columns:1fr}.rb-log{grid-template-columns:1fr}.rb-sel{height:40px}}
 `;
-function css(){ if(document.getElementById('rb-css')) return; const s = document.createElement('style'); s.id = 'rb-css'; s.textContent = CSS + W.CSS; document.head.appendChild(s); }
+function css(){ if(document.getElementById('rb-css')) return; const s = document.createElement('style'); s.id = 'rb-css'; s.textContent = CSS + W.CSS + K.CSS; document.head.appendChild(s); }
 export function init(x){ X = x; try{ window.addEventListener('beforeunload', e => { if(W.dirty()){ e.preventDefault(); e.returnValue = ''; } }); }catch(e){}
-  W.init(x, { year: () => YEAR, conf: () => CONF, hs: () => HS(), redraw: () => draw(), ic, fmt }); }
+  W.init(x, { year: () => YEAR, conf: () => CONF, hs: () => HS(), redraw: () => draw(), ic, fmt });
+  K.init(x, { year: () => YEAR, conf: () => CONF, hs: () => HS(), redraw: () => draw(), ic, fmt, dw, logs: () => LOGS, save: (m, t, a, q) => save(m, t, a, q), prompt: promptText, go: sid => { SUB = 'stu'; W.open(sid); } }); }
 const termYears = () => [...new Set((X.TERMS() || []).map(t => Number(t.year)).filter(Boolean))].sort((a, b) => b - a);
 const years = () => { const s = new Set(termYears()); s.add(new Date().getFullYear()); return [...s].sort((a, b) => b - a); };
 const canEdit = () => X.isSuper() || (CONF && CONF.roles.final === X.CU().uid);
@@ -125,16 +128,16 @@ const nameOf = u => { const s = X.STAFF().get(u); return s ? s.name : ''; };
 const fmt = ms => { if(!ms) return ''; const d = new Date(ms); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const msOf = t => { try{ return t && t.toMillis ? t.toMillis() : t && t.seconds ? t.seconds * 1000 : (+t || 0); }catch(e){ return 0; } };
 const denied = e => /permission/i.test(String((e && e.code) || '') + String((e && e.message) || ''));
-const errKo = e => denied(e) ? '권한이 없어요 (🔐 보안 규칙 v73을 게시했는지 확인해 주세요)' : ((e && e.message) || String(e));
+const errKo = e => denied(e) ? '권한이 없어요 (🔐 보안 규칙 v74를 게시했는지 확인해 주세요)' : ((e && e.message) || String(e));
 const HS = () => highSecs(X.TERMS(), YEAR);
 
 export function mount(root){
   css(); ROOT = root;
   if(!YEAR) YEAR = termYears()[0] || years()[0];      // 처음에는 나학평 학기가 있는 가장 늦은 학년도 (해가 바뀌어도 아직 진행 중인 학년도가 먼저 보이게)
-  root.addEventListener('click', e => { if(e.target.closest('[data-rwopen],[data-rwpull],[data-rwreload],[data-rwback],[data-rwsel],[data-rwsave],[data-rwpass],[data-rwreturn],[data-rwreopen],[data-rwhist],[data-rwpulled],[data-rwusep],[data-rwuseo],[data-rwuse],[data-rwtools]')) return void W.onClick(e); onClick(e); });
+  root.addEventListener('click', e => { if(e.target.closest('[data-rwopen],[data-rwpull],[data-rwreload],[data-rwback],[data-rwsel],[data-rwsave],[data-rwpass],[data-rwreturn],[data-rwreopen],[data-rwhist],[data-rwpulled],[data-rwusep],[data-rwuseo],[data-rwuse],[data-rwtools]')) return void W.onClick(e); if(e.target.closest('[data-rcclose],[data-rcopen],[data-rcone],[data-rcre],[data-rcgo],[data-rcsync]')) return void K.onClick(e); onClick(e); });
   root.addEventListener('input', e => { W.onInput(e); });
   root.addEventListener('toggle', e => { const d = e.target.closest && e.target.closest('[data-rbdw]'); if(d && d.dataset.rbdw in DW) DW[d.dataset.rbdw] = d.open; }, true);
-  root.addEventListener('change', e => { if(e.target.matches('[data-rbyear]')){ if(W.dirty()){ e.target.value = String(YEAR); X.toast('저장하지 않은 글이 있어요 — 먼저 저장해 주세요', 'err'); return; } YEAR = +e.target.value; CONF = null; LOGS = null; STATE = 'idle'; W.reset(); load(); } });
+  root.addEventListener('change', e => { if(e.target.matches('[data-rbyear]')){ if(K.busy()){ e.target.value = String(YEAR); return; } if(W.dirty()){ e.target.value = String(YEAR); X.toast('저장하지 않은 글이 있어요 — 먼저 저장해 주세요', 'err'); return; } YEAR = +e.target.value; CONF = null; LOGS = null; STATE = 'idle'; W.reset(); load(); } });
   if(STATE === 'idle') load(); else draw();
 }
 async function load(){
@@ -151,18 +154,19 @@ async function loadLogs(){
   try{ const q = await fs.getDocs(fs.query(fs.collection(db, 'recBookConfig', String(y), 'log'), fs.orderBy('at', 'desc'), fs.limit(40))); if(y !== YEAR) return;
     LOGS = []; q.forEach(d => { const v = d.data() || {}; LOGS.push({ at: msOf(v.at), byName: str(v.byName, 40), act: str(v.act, 20), text: str(v.text, 200) }); }); }
   catch(e){ if(y !== YEAR) return; LOGS = []; }
-  if(SUB === 'sec' || SUB === 'who') draw();
+  if(SUB === 'sec' || SUB === 'who' || SUB === 'close') draw();
 }
-function draw(){ const a = document.activeElement; const key = a && ROOT && ROOT.contains(a) ? ['rbmv', 'rbname', 'rbdel', 'rbback', 'rbpick', 'rbsub', 'rbedit', 'rwtools'].map(k => a.dataset[k] != null ? `[data-${k}="${a.dataset[k]}"]` + (a.dataset.d ? `[data-d="${a.dataset.d}"]` : '') : '').find(Boolean) : '';
+function draw(){ const a = document.activeElement; const key = a && ROOT && ROOT.contains(a) ? ['rbmv', 'rbname', 'rbdel', 'rbback', 'rbpick', 'rbsub', 'rbedit', 'rwtools', 'rcclose', 'rcopen', 'rcone', 'rcre', 'rcsync'].map(k => a.dataset[k] != null ? `[data-${k}="${a.dataset[k]}"]` + (a.dataset.d ? `[data-d="${a.dataset.d}"]` : '') : '').find(Boolean) : '';
   if(key) FKEY = key;      // 저장하는 동안 단추가 잠겨 초점이 풀려도, 끝난 뒤 같은 단추로 돌려놓음 (자판으로 이어 누를 수 있게)
   const k2 = key || ((!a || a === document.body) ? FKEY : '');
   draw0(); if(k2 && ROOT){ try{ const e = ROOT.querySelector(k2); if(e && !e.disabled){ e.focus(); if(!BUSY) FKEY = ''; } }catch(e){} } if(!BUSY && !k2) FKEY = ''; }
 function draw0(){
   if(!ROOT || !ROOT.isConnected) return; const { esc } = X; const hs = HS();
   const nStu = hs.secs.reduce((a, s) => a + s.students.length, 0);
-  const sub = (k, icn, t, d, dis) => `<button class="rb-sub ${SUB === k ? 'on' : ''}" data-rbsub="${k}" ${dis ? 'disabled' : ''}><b>${ic(icn)} ${t}</b><small>${d}</small></button>`;
+  if(SUB === 'close' && !(CONF && canEdit())) SUB = 'stu';      // 이 학년도에서는 마감을 볼 수 없는 분 — 탭 표시와 내용이 어긋나지 않게 먼저 돌려놓음
+  const sub = (k, icn, t, d, dis) => `<button class="rb-sub ${SUB === k ? 'on' : ''}" data-rbsub="${k}" ${dis || K.busy() ? 'disabled' : ''}><b>${ic(icn)} ${t}</b><small>${d}</small></button>`;
   const vis = CONF ? visible(CONF).length : 0, tr = CONF ? Object.keys(CONF.trash).length : 0;
-  let h = `<div class="rb"><div class="rb-bar"><select class="rb-sel" data-rbyear aria-label="학년도" ${BUSY ? 'disabled' : ''}>${years().map(y => `<option value="${y}"${y === YEAR ? ' selected' : ''}>${y}학년도</option>`).join('')}</select>
+  let h = `<div class="rb"><div class="rb-bar"><select class="rb-sel" data-rbyear aria-label="학년도" ${BUSY || K.busy() ? 'disabled' : ''}>${years().map(y => `<option value="${y}"${y === YEAR ? ' selected' : ''}>${y}학년도</option>`).join('')}</select>
     <span class="rb-ch gr auto">고등부 10 ~ 12학년</span>${CONF ? (canEdit() ? '' : '<span class="rb-ch gy auto">보기 전용</span>') : ''}<span class="sp"></span></div>`;
   if(STATE === 'loading') return void (ROOT.innerHTML = h + `<div class="rb-card"><div class="rb-empty">${ic('hourglass_top')}불러오는 중…</div></div></div>`);
   if(STATE === 'rule') return void (ROOT.innerHTML = h + `<div class="rb-card"><div class="rb-empty">${ic('lock')}<b>🔐 보안 규칙 v72를 게시하면 열려요</b>생활기록부 설정을 아직 읽을 수 없어요<button class="btn" data-rbreload>다시 불러오기</button></div></div></div>`);
@@ -174,13 +178,13 @@ function draw0(){
       <small>항목 순서 · 이름은 지난 학년도 것을 이어받고, 담당자는 나학평 검토 순서에서 가져와요</small></div></div></div>`;
     return void (ROOT.innerHTML = h);
   }
-  h += `<div class="rb-subs">${sub('stu', 'groups', '학생 · 작성', `${nStu}명`)}${sub('sec', 'list_alt', '항목 구성', `${vis}개 · 휴지통 ${tr}`)}${sub('who', 'badge', '담당자', CONF.roles.final ? '정해짐' : '설정 필요')}${sub('close', 'lock_clock', '마감', '준비 중', true)}${sub('out', 'print', '출력', '준비 중', true)}</div>`;
-  h += SUB === 'stu' ? W.html(hs) : SUB === 'who' ? whoHTML(hs) : secHTML();
+  h += `<div class="rb-subs">${sub('stu', 'groups', '학생 · 작성', `${nStu}명`)}${sub('sec', 'list_alt', '항목 구성', `${vis}개 · 휴지통 ${tr}`)}${sub('who', 'badge', '담당자', CONF.roles.final ? '정해짐' : '설정 필요')}${sub('close', 'lock_clock', '마감', canEdit() ? K.stateLine(CONF) : '최종 담당만', !canEdit())}${sub('out', 'print', '출력', '준비 중', true)}</div>`;
+  h += SUB === 'stu' ? W.html(hs) : SUB === 'who' ? whoHTML(hs) : SUB === 'close' ? K.html(hs) : secHTML();
   ROOT.innerHTML = h + '</div>'; void esc;
 }
 function secHTML(){
-  const { esc } = X; const vis = visible(CONF); const ed = canEdit(); const dis = ed && !BUSY ? '' : 'disabled'; const E = ed && EDITSEC;
-  let h = `<div class="rb-card"><div class="rb-h">${ic('list_alt')} 항목 구성 <small>이 순서대로 나와요</small><span class="sp"></span>${ed ? `<button class="btn sm ${E ? 'g' : ''}" data-rbedit>${ic(E ? 'check' : 'edit')} ${E ? '고치기 끝' : '고치기'}</button>` : ''}</div>
+  const { esc } = X; const vis = visible(CONF); const lock = K.anyClosed(CONF); const ed = canEdit() && !lock; const dis = ed && !BUSY ? '' : 'disabled'; const E = ed && EDITSEC;      // v287 마감된 학년이 있으면 항목 구성은 잠김 (다시 연 뒤에 고침)
+  let h = `<div class="rb-card"><div class="rb-h">${ic('list_alt')} 항목 구성 <small>이 순서대로 나와요</small><span class="sp"></span>${lock ? '<span class="rb-ch gr auto">마감된 학년이 있어 잠김</span>' : ''}${ed ? `<button class="btn sm ${E ? 'g' : ''}" data-rbedit>${ic(E ? 'check' : 'edit')} ${E ? '고치기 끝' : '고치기'}</button>` : ''}</div>
     ${vis.map((s, i) => `<div class="rb-row ${E ? 'ed' : ''}"><span class="rb-no">${i + 1}</span><div class="rb-nm" title="${esc(s.name)}">${esc(s.name)}</div><span class="rb-ch ${SRC[s.src][1]}">${SRC[s.src][0]}</span>
       ${E ? `<div class="rb-act"><button class="btn sm" data-rbmv="${s.k}" data-d="-1" aria-label="위로" title="위로" ${i ? dis : 'disabled'}>↑</button><button class="btn sm" data-rbmv="${s.k}" data-d="1" aria-label="아래로" title="아래로" ${i < vis.length - 1 ? dis : 'disabled'}>↓</button><button class="btn sm" data-rbname="${s.k}" ${dis}>이름</button><button class="btn sm r" data-rbdel="${s.k}" title="${s.fixed ? '늘 들어가는 항목이에요' : '이번 연도에서 빼기'}" ${s.fixed ? 'disabled' : dis}>빼기</button></div>` : ''}</div>`).join('')}</div>`;
   const T = CONF.sections.filter(s => CONF.trash[s.k]);
@@ -204,21 +208,23 @@ function logHTML(){
   return dw('log', 'history', '바꾼 기록', LOGS == null ? '…' : LOGS.length >= 40 ? '최근 40개' : `${LOGS.length}개`, LOGS == null ? `<div class="rb-empty">${ic('hourglass_top')}불러오는 중…</div>` : LOGS.length ? LOGS.map(l => `<div class="rb-log"><div>${esc(fmt(l.at))}</div><div><b>${esc(l.byName)}</b></div><div title="${esc(l.text)}">${esc(l.text)}</div></div>`).join('') : `<div class="rb-empty">${ic('history')}아직 기록이 없어요</div>`);
 }
 /* 저장 — 서버의 지금 번호가 내가 읽은 번호와 같을 때만 (아니면 새로 불러옴) · 기록 한 줄을 같은 묶음으로 */
-async function save(make, text, act){
+async function save(make, text, act, quiet){
   const { fs, db, toast, CU } = X; if(BUSY || !CONF) return false; if(!canEdit()){ toast('고칠 수 있는 분은 수퍼관리자 · 최종 담당이에요', 'err'); return false; }
   const base = CONF.rev; BUSY = true; draw(); const y = YEAR; const ref = fs.doc(db, 'recBookConfig', String(y)); let next = null, stale = false, wrote = false;
   try{
     await fs.runTransaction(db, async tx => {
       const sn = await tx.get(ref); if(!sn.exists()) throw new Error('설정 문서가 없어요');
-      const cur = normConf(sn.data(), y);
+      const raw = sn.data() || {}; const cur = normConf(raw, y);
       if(cur.rev !== base){ stale = true; next = cur; return; }
       const made = make(cur); if(!made){ next = cur; return; }
       next = normConf(Object.assign({}, cur, made), y); next.rev = cur.rev + 1;
-      tx.set(ref, Object.assign(plainConf(next), { rev: next.rev, upAt: fs.serverTimestamp(), upBy: CU().uid, upByName: str(CU().name, 40) }));
+      const out = plainConf(next);      // 이번에 바꾸지 않은 항목 구성 · 휴지통은 읽은 그대로 (마감된 학년이 있으면 규칙이 «그대로»인지 봄 — 다듬다가 달라지지 않게)
+      if(!('sections' in made) && Array.isArray(raw.sections)) out.sections = raw.sections; if(!('trash' in made) && raw.trash && typeof raw.trash === 'object') out.trash = raw.trash;
+      tx.set(ref, Object.assign(out, { rev: next.rev, upAt: fs.serverTimestamp(), upBy: CU().uid, upByName: str(CU().name, 40) }));
       tx.set(fs.doc(fs.collection(db, 'recBookConfig', String(y), 'log')), { at: fs.serverTimestamp(), by: CU().uid, byName: str(CU().name, 40), act: str(act, 20), text: str(text, 200), rev: next.rev }); wrote = true;
     });
     if(y === YEAR && next) CONF = next;
-    if(stale) toast('다른 분이 먼저 고쳤어요 — 새로 불러왔어요. 다시 해 주세요', 'err'); else if(!wrote) toast('바뀐 것이 없어요'); else { toast('저장했어요 ✓'); if(act === 'roles') W.syncPeople(next); if(y === YEAR){ LOGS = null; loadLogs(); } }
+    if(stale) toast('다른 분이 먼저 고쳤어요 — 새로 불러왔어요. 다시 해 주세요', 'err'); else if(!wrote){ if(!quiet) toast('바뀐 것이 없어요'); } else { if(!quiet) toast('저장했어요 ✓'); if(act === 'roles') W.syncPeople(next); if(y === YEAR){ LOGS = null; loadLogs(); } }
     return !stale && wrote;
   }catch(e){ toast('저장하지 못했어요 — ' + errKo(e), 'err'); return false; }
   finally{ BUSY = false; draw(); }
@@ -270,6 +276,7 @@ async function onClick(e){
   if('rbreload' in d) return load();
   if(!CONF) return;
   const secOf = k => CONF.sections.find(s => s.k === k);
+  if((d.rbmv || d.rbname || d.rbdel || d.rbback) && K.anyClosed(CONF)){ X.toast('마감된 학년이 있어요 — 다시 연 뒤에 고칠 수 있어요', 'err'); return; }
   if(d.rbmv){ const s = secOf(d.rbmv); const dir = +d.d; return save(cur => { const out = move(cur, d.rbmv, dir); return out ? { sections: out } : null; }, `순서 — «${s ? s.name : ''}»을 ${dir < 0 ? '위로' : '아래로'}`, 'move'); }
   if(d.rbname){ const s = secOf(d.rbname); if(!s) return; const v = await promptText('이름 고치기', `${YEAR}학년도에만 적용돼요 · 60자까지`, s.name, '저장', '이름을 적어 주세요'); if(v == null || v === s.name) return;
     return save(cur => ({ sections: cur.sections.map(x => x.k === s.k ? Object.assign({}, x, { name: v.slice(0, 60) }) : x) }), `이름 — «${s.name}» → «${v.slice(0, 60)}»`, 'name'); }
