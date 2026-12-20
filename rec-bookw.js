@@ -254,7 +254,7 @@ function listOf(){
 function pick(id){ OTHER = null; SEL = id || ''; const s = SECS && SECS.get(SEL); DRAFT = { text: s ? (s.text || '') : '', na: !!(s && s.na) }; DIRTY = false; HIST = null; SHOWP = false; }
 function editorHTML(){
   const { esc } = X; const { ic } = G; const r = role(); const uid = X.CU().uid;
-  let h = `<div class="rb-card"><div class="rb-h"><button class="btn sm" data-rwback>${ic('arrow_back')} 목록</button> ${esc(CUR.name || '')} <small>${esc(CUR.secName || '')} · ${G.year()}학년도</small><span class="sp"></span>${CUR.closed ? '<span class="rb-ch red auto">마감됨</span>' : ''}</div>`;
+  let h = `<div class="rb-card"><div class="rb-h"><button class="btn sm" data-rwback>${ic('arrow_back')} 목록</button> ${esc(CUR.name || '')} <small>${esc(CUR.secName || '')} · ${G.year()}학년도</small><span class="sp"></span>${G.secretBtn ? G.secretBtn(CUR.id) : ''}${CUR.closed ? '<span class="rb-ch red auto">마감됨</span>' : ''}</div>`;
   if(SECS == null) return h + `<div class="rb-empty">${ic('hourglass_top')}불러오는 중…</div></div>`;
   const L = listOf(); if(!L.length) return h + `<div class="rb-empty">${ic('inbox')}볼 수 있는 칸이 없어요</div></div>`;
   const nDone = L.filter(x => x.sec && x.sec.stage === 'done').length, nSec = L.filter(x => x.sec).length, nEmpty = L.filter(x => x.sec && !x.sec.na && !String(x.sec.text || '').trim()).length;
