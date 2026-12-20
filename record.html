@@ -147,7 +147,7 @@ import * as PL from './rec-pull.js?v=274';
 import * as PP from './rec-paper.js?v=282';
 import * as NM from './rec-names.js?v=278';
 import * as CR from './rec-credits.js?v=276';
-import * as BOOK from './rec-book.js?v=288';      // 📘 v284 생활기록부(고등부) 1단계 — 항목 구성 · 담당자
+import * as BOOK from './rec-book.js?v=289';      // 📘 v284 생활기록부(고등부) 1단계 — 항목 구성 · 담당자
 
 const firebaseConfig = { apiKey: "AIzaSyCtgr79jKqkec6HwqkxYNxSubWAhfEkM7g", authDomain: "daniel-amatz.firebaseapp.com", projectId: "daniel-amatz",
   storageBucket: "daniel-amatz.firebasestorage.app", messagingSenderId: "455744290312", appId: "1:455744290312:web:3ce7e7d3e58f6f1d185bbd", measurementId: "G-E91V0S88T8" };
@@ -208,7 +208,7 @@ onAuthStateChanged(auth, async user => {
     if(window.renderShell) renderShell('record', CU);
     if(window.setCrumb) setCrumb(['생활기록부 · 성적 증명']);
     const st = document.createElement('style'); st.textContent = PP.PAPER_CSS; document.head.appendChild(st);
-    BOOK.init({ db, fs: { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, where, orderBy, limit, serverTimestamp, runTransaction, writeBatch }, C, esc, toast, modal, ask, isSuper, CU: () => CU, STAFF: () => STAFF, STUS: () => STUS, TERMS: () => TERMS, MEMBERS: () => (CFG.uids || []), MEMBER: () => !BOOKONLY });
+    BOOK.init({ db, fs: { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, where, orderBy, limit, serverTimestamp, runTransaction, writeBatch }, C, esc, toast, modal, ask, isSuper, CU: () => CU, STAFF: () => STAFF, STUS: () => STUS, TERMS: () => TERMS, MEMBERS: () => (CFG.uids || []), MEMBER: () => !BOOKONLY, onIssued: () => { ISSUES = null; } });
     await loadBase(); draw();
   }catch(e){ $('gate-msg').textContent = '오류: ' + e.message; $('gate-btn').style.display = 'inline-block'; }
 });
@@ -774,7 +774,7 @@ document.addEventListener('click', async e => {
       else { const on = !UNLOCK.has(d.r); on ? UNLOCK.add(d.r) : UNLOCK.delete(d.r); draw(); if(on){ const e = $('en_' + d.r); if(e) e.focus(); } return; } }
     else return;
     touch(tid); draw(); return; }
-  if(d.re){ const x = (ISSUES || []).find(y => y.id === d.re); if(x && x.issue) printIssue(x.issue); return; }
+  if(d.re){ const x = (ISSUES || []).find(y => y.id === d.re); if(x && x.issue){ if(x.kind === 'record') BOOK.printIssued(x.issue, x.id); else printIssue(x.issue); } return; }
   if(d.void){ const x = (ISSUES || []).find(y => y.id === d.void); if(!x) return; const m = modal(`<h3>무효 처리</h3><div class="hint">${esc(x.no)} · ${esc(x.stuName)} — 대장에는 남고 «무효»로 표시돼요. 번호는 다시 쓰지 않아요.</div><div class="fd"><label for="v-why">사유</label><input class="in" id="v-why" maxlength="200"></div><div class="mact"><button class="btn" data-x>닫기</button><button class="btn g" id="v-go">무효로</button></div>`);
     m.box.querySelector('#v-go').onclick = async () => { try{ await updateDoc(doc(db, 'recIssues', x.id), { void: true, voidAt: serverTimestamp(), voidBy: CU.uid, voidWhy: m.box.querySelector('#v-why').value.trim().slice(0, 200) }); x.void = true; m.close(); toast('무효로 했어요'); draw(); }catch(err){ toast('하지 못했어요 — ' + errKo(err), 'err'); } }; return; }
   if(d.cdel){ delete editing().courses[d.cdel]; draw(); return; }

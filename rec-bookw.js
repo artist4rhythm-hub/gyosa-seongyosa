@@ -1,6 +1,7 @@
 /* ═══════════════════════════════════════════════════════════
    ✍️ rec-bookw.js — 생활기록부(고등부) 2단계: 나학평에서 가져오기 · 학생별 작성 · 단계 넘기기 · 기록 (v285)
    v286 화면 정리(«더 보기» 서랍 · 패드 배치) · 진행 현황(학생마다 단계 막대 · 빈 칸 · 내 차례)
+   v289 사진 — 학생 화면의 «사진» 항목에서 올리기 · 바꾸기 · 지우기 (3:4로 잘라 600×800 JPG · books/{학생}/photo/main)
    v287 마감(rec-bookc.js)과 연결 — 마감된 학생 표시 · 마감된 학년은 가져오기 잠금 · 학생이 없는 반 상자는 숨김
    · 자료: recBookConfig/{학년도}/books/{학생}            — 학생 한 명 × 한 학년도 (이름 · 반 · 가져온 때 · 쓰는 선생님들)
            recBookConfig/{학년도}/books/{학생}/secs/{칸}  — 칸 하나 (글 · 나학평 원본 · 단계 · 쓰는 선생님 · 저장 번호)
@@ -18,7 +19,10 @@ export const STAGES = ['write', 'home', 'review', 'final', 'done'];
 export const STAGE_KO = { write: '과목 선생님', home: '담임', review: '검토', final: '최종', done: '완료' };
 export const STAGE_CH = { write: 'gy', home: 'bl', review: 'gold', final: 'gr', done: 'gr' };
 export const TEXT_MAX = 6000;
-export const NO_DOC = { grade: '성적 증명에서 가져와요 (출력 단계에서 들어가요)', photo: '사진은 다음 단계에서 넣어요' };      // 글 칸이 없는 항목
+export const NO_DOC = { grade: '«성적 증명»에 굳혀 둔 과목 · 점수가 출력할 때 표로 들어가요', photo: '' };
+export const PHOTO_MAX = 300000, PHOTO_W = 600, PHOTO_H = 800;      // 사진 — 3:4 · 600×800 · 자료 글 30만 자 안쪽
+/* 원본 크기 → 가운데를 3:4로 자를 자리 { sx, sy, sw, sh } */
+export function cropBox(w, h){ w = Number(w) || 0; h = Number(h) || 0; if(w <= 0 || h <= 0) return null; const r = PHOTO_W / PHOTO_H; let sw = w, sh = Math.round(w / r); if(sh > h){ sh = h; sw = Math.round(h * r); } return { sx: Math.round((w - sw) / 2), sy: Math.round((h - sh) * 0.35), sw, sh }; }      // 세로로 남으면 위쪽을 조금 더 살림 (얼굴이 위에 있음)      // 글 칸이 없는 항목
 const str = (v, n) => String(v == null ? '' : v).slice(0, n);
 const clean = s => String(s == null ? '' : s).replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 export const nextStage = st => STAGES[Math.min(STAGES.length - 1, Math.max(0, STAGES.indexOf(st)) + 1)];
@@ -112,9 +116,11 @@ export const peopleOf = (conf, writers) => [...new Set([conf.roles.final].concat
 let X = null, G = null;      // X = record.html 이 준 것 · G = rec-book.js 가 준 것 { year(), conf(), hs(), redraw(), ic, fmt }
 let OTHER = null, TOOLS = false, PROG = new Map(), PLOAD = 0; let PCONF = -1;
 let BOOKS = null, BY = 0, CUR = null, SECS = null, SEL = '', HIST = null, BUSY = false, DIRTY = false, DRAFT = { text: '', na: false }, SHOWP = false;
+let PHOTO = undefined;      // 지금 연 학생의 사진 — undefined 불러오는 중 · null 없음(또는 볼 수 없음) · { data, upAt, upByName }
 export function init(x, g){ X = x; G = g; }
 export function reset(){ PROG = new Map(); PLOAD++; BOOKS = null; CUR = null; SECS = null; SEL = ''; HIST = null; DIRTY = false; SHOWP = false; }
 export const dirty = () => DIRTY;
+export const busy = () => BUSY;      // 가져오기 · 저장 · 사진 올리기가 도는 동안 학년도 · 작은 탭을 바꾸지 못하게
 /* v287 마감 화면(rec-bookc.js)이 쓰는 것 — 학생 목록 · 진행 숫자를 같이 씀 */
 export function ensure(){ if(BOOKS == null || BY !== G.year()){ loadBooks(); return { ready: false }; }
   if(!BOOKS.denied && PCONF !== (G.conf() || {}).rev){ PCONF = (G.conf() || {}).rev; PROG = new Map(); loadProg(); }
@@ -212,7 +218,7 @@ async function pull(secId){
       const bt = fs.writeBatch(db); const W = new Set(); const c1 = { n: 0, fresh: 0, keep: 0 };
       const hset = (id, rev, from, to, stage) => bt.set(fs.doc(fs.collection(bref, 'hist'), `${id}__${rev}`), { k: id, secId, act: '가져오기', from: str(from, TEXT_MAX), to: str(to, TEXT_MAX), stage, why: '', by: CU().uid, byName: str(CU().name, 40), at: fs.serverTimestamp(), rev });
       // 항목마다 칸 하나는 늘 있게 (가져올 것이 없어도 담임이 쓸 수 있게) — 글 칸이 없는 항목(성적 · 사진)은 빼고
-      const have = new Set(P.map(p => p.id)); G.conf().sections.forEach(s => { if(!NO_DOC[s.k] && s.k !== 'seteuk' && !have.has(s.k)) P.push({ id: s.k, k: s.k, sub: '', text: '', writers: [] }); });
+      const have = new Set(P.map(p => p.id)); G.conf().sections.forEach(s => { if(!(s.k in NO_DOC) && s.k !== 'seteuk' && !have.has(s.k)) P.push({ id: s.k, k: s.k, sub: '', text: '', writers: [] }); });
       const stamp = { upAt: fs.serverTimestamp(), upBy: CU().uid, upByName: str(CU().name, 40) };
       P.forEach(p => { p.writers.forEach(u => W.add(u)); const m = mergeSec(old.get(p.id), p); const ref = fs.doc(fs.collection(bref, 'secs'), p.id);
         const o = old.get(p.id);
@@ -233,19 +239,60 @@ async function pull(secId){
 /* ── 학생 한 명 ── */
 async function openBook(sid){
   const { fs, CU, toast } = X; const b = BOOKS && BOOKS.get(sid); if(!b) return; const r = role();
-  CUR = b; SECS = null; SEL = ''; HIST = null; DIRTY = false; SHOWP = false; G.redraw();
+  CUR = b; SECS = null; SEL = ''; HIST = null; DIRTY = false; SHOWP = false; PHOTO = undefined; G.redraw();
   try{ const col = fs.collection(fs.doc(booksCol(), sid), 'secs'); const m = new Map();
     const wideHere = r.wide || r.homeSecs.has(b.secId);
     const q = await fs.getDocs(wideHere ? col : fs.query(col, fs.where('writers', 'array-contains', CU().uid))); q.forEach(d => m.set(d.id, Object.assign({ id: d.id }, d.data())));
-    if(CUR !== b) return; SECS = m; const L = listOf(); pick(L.find(x => x.mine) ? L.find(x => x.mine).id : (L[0] || {}).id || '');
+    if(CUR !== b) return; SECS = m; if(wideHere) loadPhoto(b); else PHOTO = null; const L = listOf(); pick(L.find(x => x.mine) ? L.find(x => x.mine).id : (L[0] || {}).id || '');
   }catch(e){ if(CUR !== b) return; SECS = new Map(); toast('불러오지 못했어요 — ' + errKo(e), 'err'); }
   G.redraw();
+}
+/* ── 사진 (그 반 담임 · 최종 담당 · 수퍼관리자가 올림 · 마감된 학생은 잠김) ── */
+const photoRef = b => X.fs.doc(X.fs.collection(X.fs.doc(booksCol(), b.id), 'photo'), 'main');
+async function loadPhoto(b){ try{ const sn = await X.fs.getDoc(photoRef(b)); if(CUR !== b || PHOTO !== undefined) return; PHOTO = sn.exists() && sn.data().data ? { data: String(sn.data().data), upAt: msOf(sn.data().upAt), upByName: str(sn.data().upByName, 40) } : null; }catch(e){ if(CUR !== b || PHOTO !== undefined) return; PHOTO = null; } G.redraw(); }      // 읽는 사이 사진을 올렸으면 덮지 않음
+const canPhoto = () => { const r = role(); return !!CUR && !CUR.closed && (r.fin || r.homeSecs.has(CUR.secId)); };
+/* 고른 그림 파일 → 가운데를 3:4로 잘라 600×800 JPG 자료 글 (30만 자 안쪽이 될 때까지 화질을 낮춤) */
+async function shrink(file){
+  const url = URL.createObjectURL(file);
+  try{ const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('그림을 읽지 못했어요 (JPG · PNG로 올려 주세요)')); i.src = url; });
+    const c = cropBox(img.naturalWidth, img.naturalHeight); if(!c) throw new Error('그림 크기를 알 수 없어요');
+    const cv = document.createElement('canvas'); cv.width = PHOTO_W; cv.height = PHOTO_H; const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, PHOTO_W, PHOTO_H); g.imageSmoothingQuality = 'high'; g.drawImage(img, c.sx, c.sy, c.sw, c.sh, 0, 0, PHOTO_W, PHOTO_H);
+    for(const q of [0.86, 0.78, 0.7, 0.6, 0.5, 0.4]){ const d = cv.toDataURL('image/jpeg', q); if(d.length <= PHOTO_MAX) return d; }
+    throw new Error('사진이 너무 커요 — 더 작은 사진으로 올려 주세요');
+  }finally{ URL.revokeObjectURL(url); }
+}
+async function savePhoto(file){
+  const { fs, toast, CU } = X; const b = CUR; if(!b || BUSY || !canPhoto()) return; if(!file) return;
+  if(!/^image\//.test(file.type || '')){ toast('그림 파일을 골라 주세요 (JPG · PNG)', 'err'); return; } if(file.size > 15 * 1024 * 1024){ toast('15MB보다 작은 사진으로 올려 주세요', 'err'); return; }
+  const ref = photoRef(b);      // 학년도 · 학생은 시작할 때 것으로 고정
+  BUSY = true; G.redraw();
+  try{ const data = await shrink(file); await fs.setDoc(ref, { data, w: PHOTO_W, h: PHOTO_H, upAt: fs.serverTimestamp(), upBy: CU().uid, upByName: str(CU().name, 40) });
+    if(CUR === b) PHOTO = { data, upAt: Date.now(), upByName: str(CU().name, 40) }; toast('사진을 올렸어요 ✓');
+  }catch(e){ toast('사진을 올리지 못했어요 — ' + (denied(e) ? '권한이 없어요 (🔐 보안 규칙 v76을 게시했는지 확인해 주세요)' : ((e && e.message) || e)), 'err'); }
+  finally{ BUSY = false; G.redraw(); }
+}
+async function removePhoto(){
+  const { fs, toast, ask } = X; const b = CUR; if(!b || BUSY || !canPhoto() || !PHOTO) return;
+  const ref = photoRef(b);
+  if(!(await ask('사진 지우기', '이 학년도의 사진을 지워요. 다시 올릴 수 있어요.', '지우기'))) return;
+  if(CUR !== b || BUSY || !canPhoto()) return;
+  BUSY = true; G.redraw();
+  try{ await fs.deleteDoc(ref); if(CUR === b) PHOTO = null; toast('사진을 지웠어요'); }catch(e){ toast('지우지 못했어요 — ' + errKo(e), 'err'); }
+  finally{ BUSY = false; G.redraw(); }
+}
+function photoHTML(name){
+  const { esc } = X; const { ic } = G; const can = canPhoto();
+  return `<div class="rb-h">${ic('photo_camera')} ${esc(name)} <span class="rb-ch ${PHOTO ? 'gr' : 'gy'} auto">${PHOTO === undefined ? '불러오는 중' : PHOTO ? '있음' : '없음'}</span>${CUR.closed ? '<span class="rb-ch gy auto">마감되어 잠김</span>' : can ? '' : '<span class="rb-ch gy auto">보기 전용</span>'}</div>
+    <div class="rw-ph"><div class="rw-phbox">${PHOTO ? `<img src="${esc(PHOTO.data)}" alt="${esc(CUR.name || '')} 사진">` : `<div class="rb-empty">${ic('account_box')}${PHOTO === undefined ? '불러오는 중…' : '아직 사진이 없어요'}</div>`}</div>
+      <div class="rw-phside"><div class="rw-phnote"><span class="rb-ch gy auto">세로 사진(3:4)</span><span class="rb-ch gy auto">가운데를 잘라 넣어요</span><span class="rb-ch gy auto">출력 첫 쪽 오른쪽 위</span></div>
+        ${PHOTO && PHOTO.upByName ? `<div class="rw-who">${ic('person')} ${esc(PHOTO.upByName)} · ${esc(G.fmt(PHOTO.upAt))}</div>` : ''}
+        ${can ? `<div class="rw-row"><label class="btn g rw-phpick ${BUSY ? 'dis' : ''}">${ic('upload')} ${PHOTO ? '사진 바꾸기' : '사진 올리기'}<input type="file" accept="image/jpeg,image/png,image/webp" data-rwphoto ${BUSY ? 'disabled' : ''} hidden></label>${PHOTO ? `<button class="btn" data-rwphdel ${BUSY ? 'disabled' : ''}>${ic('delete')} 지우기</button>` : ''}</div>` : ''}</div></div>`;
 }
 /* 왼쪽 목록 — 항목 구성 순서대로 · 세부능력 및 특기사항은 과목마다 */
 function listOf(){
   const conf = G.conf(); const r = role(); const uid = X.CU().uid; const out = [];
   conf.sections.filter(s => !conf.trash[s.k]).forEach(s => {
-    if(NO_DOC[s.k]){ if(r.wide || r.homeSecs.has(CUR.secId)) out.push({ id: '__' + s.k, name: s.name, note: NO_DOC[s.k] }); return; }
+    if(s.k in NO_DOC){ if(r.wide || r.homeSecs.has(CUR.secId)) out.push({ id: '__' + s.k, name: s.name, note: NO_DOC[s.k] }); return; }
     const L = s.k === 'seteuk' ? [...SECS.values()].filter(x => x.k === 'seteuk').sort((a, b) => String(a.sub).localeCompare(String(b.sub), 'ko')) : (SECS.has(s.k) ? [SECS.get(s.k)] : []);
     L.forEach(x => { const c = canWrite(x, CUR, r, uid); out.push({ id: x.id, name: s.k === 'seteuk' ? `${s.name} — ${x.sub}` : s.name, sec: x, mine: c.turn }); });
   });
@@ -260,9 +307,10 @@ function editorHTML(){
   const nDone = L.filter(x => x.sec && x.sec.stage === 'done').length, nSec = L.filter(x => x.sec).length, nEmpty = L.filter(x => x.sec && !x.sec.na && !String(x.sec.text || '').trim()).length;
   h += `<div class="rw-sum"><div class="rb-tile"><small>칸</small><b>${nSec}</b></div><div class="rb-tile"><small>완료</small><b>${nDone}</b><div class="rb-meter" role="img" aria-label="완료 ${nDone} / ${nSec}"><i style="width:${nSec ? nDone / nSec * 100 : 0}%"></i></div></div><div class="rb-tile"><small>빈 칸</small><b class="gold">${nEmpty}</b></div><div class="rb-tile"><small>내 차례</small><b>${L.filter(x => x.mine).length}</b></div></div>
     <div class="rw-grid"><nav class="rw-list" aria-label="항목">${L.map(x => { const s = x.sec; const st = s ? (s.na ? '해당 없음' : String(s.text || '').trim() ? '' : '빈 칸') : '';
-      return `<button class="rw-it ${SEL === x.id ? 'on' : ''}" data-rwsel="${esc(x.id)}"><b title="${esc(x.name)}">${esc(x.name)}</b><span>${s ? `<i class="rb-ch ${STAGE_CH[s.stage] || 'gy'} auto">${STAGE_KO[s.stage] || ''}</i>` : '<i class="rb-ch gy auto">준비 중</i>'}${st ? `<i class="rb-ch ${st === '빈 칸' ? 'red' : 'gy'} auto">${st}</i>` : ''}${x.mine ? '<i class="rb-ch gold auto">내 차례</i>' : ''}</span></button>`; }).join('')}</nav><section class="rw-ed">`;
+      return `<button class="rw-it ${SEL === x.id ? 'on' : ''}" data-rwsel="${esc(x.id)}"><b title="${esc(x.name)}">${esc(x.name)}</b><span>${s ? `<i class="rb-ch ${STAGE_CH[s.stage] || 'gy'} auto">${STAGE_KO[s.stage] || ''}</i>` : '<i class="rb-ch gy auto">' + (x.id === '__photo' ? (PHOTO ? '있음' : '없음') : '출력 때') + '</i>'}${st ? `<i class="rb-ch ${st === '빈 칸' ? 'red' : 'gy'} auto">${st}</i>` : ''}${x.mine ? '<i class="rb-ch gold auto">내 차례</i>' : ''}</span></button>`; }).join('')}</nav><section class="rw-ed">`;
   const cur = L.find(x => x.id === SEL) || L[0]; const s = cur.sec;
-  if(!s) h += `<div class="rb-h">${ic('info')} ${esc(cur.name)}</div><div class="rb-empty">${ic('schedule')}${esc(cur.note || '')}</div>`;
+  if(!s && cur.id === '__photo') h += photoHTML(cur.name);
+  else if(!s) h += `<div class="rb-h">${ic('info')} ${esc(cur.name)}</div><div class="rb-empty">${ic('table_chart')}${esc(cur.note || '')}</div>`;
   else { const c = canWrite(s, CUR, r, uid); const dis = c.edit && !BUSY ? '' : 'disabled'; const changed = (s.text || '') !== (s.pulled || '');
     h += `<div class="rb-h">${ic('edit_note')} <span class="rw-ttl" title="${esc(cur.name)}">${esc(cur.name)}</span> <span class="rb-ch ${STAGE_CH[s.stage] || 'gy'} auto">${STAGE_KO[s.stage] || ''} 단계</span><span class="rb-ch ${s.src === 'nhp' ? (changed ? 'gold' : 'gr') : 'gy'} auto">${s.src === 'nhp' ? (changed ? '손으로 고침' : '나학평에서 가져옴') : '직접 입력'}</span>${c.edit ? '' : '<span class="rb-ch gy auto">보기 전용</span>'}</div>
       <div class="rw-steps" role="img" aria-label="단계: ${STAGE_KO[s.stage]}">${STAGES.filter(k => k !== 'write' || (s.writers || []).length).map(k => `<span class="${STAGES.indexOf(k) < STAGES.indexOf(s.stage) ? 'ok' : k === s.stage ? 'on' : ''}">${STAGE_KO[k]}</span>`).join('')}</div>
@@ -320,7 +368,7 @@ function promptWhy(title, label){
 }
 async function leaveOk(){ readDraft(); if(!DIRTY) return true; return X.ask('저장하지 않은 글', '고친 글을 저장하지 않았어요. 버리고 갈까요?', '버리고 가기'); }
 export async function onClick(e){
-  const t = e.target.closest('[data-rwtools],[data-rwopen],[data-rwpull],[data-rwreload],[data-rwback],[data-rwsel],[data-rwsave],[data-rwpass],[data-rwreturn],[data-rwreopen],[data-rwhist],[data-rwpulled],[data-rwusep],[data-rwuseo],[data-rwuse]'); if(!t || t.disabled) return false;
+  const t = e.target.closest('[data-rwtools],[data-rwopen],[data-rwpull],[data-rwreload],[data-rwback],[data-rwsel],[data-rwsave],[data-rwpass],[data-rwreturn],[data-rwreopen],[data-rwhist],[data-rwpulled],[data-rwusep],[data-rwuseo],[data-rwuse],[data-rwphdel]'); if(!t || t.disabled) return false;
   const d = t.dataset;
   if(d.rwopen){ openBook(d.rwopen); return true; }
   if(d.rwpull){ pull(d.rwpull); return true; }
@@ -328,6 +376,7 @@ export async function onClick(e){
   if('rwback' in d){ if(await leaveOk()){ if(CUR && SECS) PROG.set(CUR.id, progOf([...SECS.values()], CUR, role(), X.CU().uid, G.conf())); CUR = null; SECS = null; DIRTY = false; G.redraw(); } return true; }
   if(d.rwsel){ if(d.rwsel !== SEL && await leaveOk()){ pick(d.rwsel); G.redraw(); } return true; }
   if('rwsave' in d){ saveText(); return true; }
+  if('rwphdel' in d){ removePhoto(); return true; }
   if('rwtools' in d){ readDraft(); TOOLS = !(TOOLS || !!HIST || SHOWP); if(!TOOLS){ HIST = null; SHOWP = false; } G.redraw(); return true; }
   if('rwhist' in d){ readDraft(); if(HIST){ HIST = null; G.redraw(); } else loadHist(); return true; }
   if('rwpulled' in d){ readDraft(); SHOWP = !SHOWP; G.redraw(); return true; }
@@ -346,6 +395,7 @@ export async function onClick(e){
 export function onInput(e){
   if(e.target.matches('[data-rwtext]')){ DRAFT.text = e.target.value; DIRTY = true; const n = document.getElementById('rw-len'); if(n) n.textContent = `${DRAFT.text.length} / ${TEXT_MAX}자`;
     const c = document.getElementById('rw-dirty'); if(c) c.hidden = false; const b = document.querySelector('[data-rwsave]'); if(b && !BUSY && !('ro' in b.dataset)) b.disabled = false; return true; }      // 다시 그리지 않는다 — 글 칸의 초점 · 커서 · 한글 조합이 끊기지 않게
+  if(e.target.matches('[data-rwphoto]')){ const f = e.target.files && e.target.files[0]; e.target.value = ''; savePhoto(f); return true; }
   if(e.target.matches('[data-rwna]')){ readDraft(); DRAFT.na = e.target.checked; DIRTY = true; G.redraw(); return true; }
   return false;
 }
@@ -359,6 +409,9 @@ export const CSS = `
 .rw-it{display:flex;flex-direction:column;gap:4px;min-height:56px;padding:8px 10px;border:1px solid var(--ivd);border-radius:10px;background:var(--wh);font-family:inherit;text-align:left;cursor:pointer;min-width:0}
 .rw-it b{font-size:12.5px;font-weight:800;line-height:1.5;flex:none;color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rw-it span{display:flex;gap:4px;flex-wrap:wrap}.rw-it i{font-style:normal}
 .rw-it.on{border-color:var(--gm);background:var(--gp);box-shadow:inset 0 0 0 1px var(--gm)}
+.rw-ph{display:grid;grid-template-columns:180px minmax(0,1fr);gap:16px;align-items:start}.rw-phbox{width:180px;aspect-ratio:3 / 4;border:1px solid var(--ivd);border-radius:10px;overflow:hidden;background:var(--iv);display:flex;align-items:center;justify-content:center}.rw-phbox img{width:100%;height:100%;object-fit:cover;display:block}.rw-phbox .rb-empty{padding:8px;font-size:12px}
+.rw-phside{display:flex;flex-direction:column;gap:10px;min-width:0}.rw-phnote{display:flex;gap:6px;flex-wrap:wrap}.rw-phpick{cursor:pointer}.rw-phpick.dis{opacity:.5;pointer-events:none}
+@media (max-width:600px){.rw-ph{grid-template-columns:1fr}.rw-phbox{width:150px}}
 .rw-ed{min-width:0;border:1px solid var(--ivd);border-radius:14px;padding:14px 16px;background:var(--wh)}
 .rw-steps{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin-bottom:10px}.rw-steps span{display:flex;align-items:center;justify-content:center;height:28px;border-radius:8px;background:#EEF0EE;color:#5A6560;font-size:12px;font-weight:800}
 .rw-steps span.ok{background:var(--gp);color:var(--gm)}.rw-steps span.on{background:var(--gd);color:#fff}

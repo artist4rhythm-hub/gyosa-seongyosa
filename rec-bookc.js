@@ -10,7 +10,7 @@
    · 기록: 마감 · 다시 열기 모두 «바꾼 기록»(log)에 한 줄 (누가 · 언제 · 까닭)
    · 계산(normClose · anyClosed · readyOf · checkGrade · snapOf · gradeIds)은 Node 시험에서도 돈다
    ═══════════════════════════════════════════════════════════ */
-import * as W from './rec-bookw.js?v=288';
+import * as W from './rec-bookw.js?v=289';
 export const GRADES = [10, 11, 12];
 export const gkey = g => 'g' + Number(g);
 export const SNAP_MAX = 900000;      // 한 벌의 크기 한도 (문서 하나 1MB 안쪽)

@@ -12,10 +12,10 @@
    · v285: 나학평에서 가져오기 · 학생별 작성 · 단계 · 기록은 rec-bookw.js / 아직 없는 것: 사진 · 마감 · 출력 — «준비 중»
    · 계산(defaultSections · normConf · visible · move · highSecs · rolesFromTerm)은 화면과 상관없이 Node 시험에서도 돈다
    ═══════════════════════════════════════════════════════════ */
-import * as W from './rec-bookw.js?v=288';      // ✍️ v285 2단계 — 가져오기 · 학생별 작성 · 단계 · 기록
-import * as K from './rec-bookc.js?v=288';      // 🔒 v287 3단계 — 학년 마감 · 다시 열기
-import * as P from './rec-bookp.js?v=288';      // 🖨 v288 4단계 — 출력 (A4)
-import * as S from './rec-books.js?v=288';      // 🔐 v288 주민등록번호 보관 (암호문 · 관리자만 입력 · 전체 보기)
+import * as W from './rec-bookw.js?v=289';      // ✍️ v285 2단계 — 가져오기 · 학생별 작성 · 단계 · 기록
+import * as K from './rec-bookc.js?v=289';      // 🔒 v287 3단계 — 학년 마감 · 다시 열기
+import * as P from './rec-bookp.js?v=289';      // 🖨 v288 4단계 — 출력 (A4)
+import * as S from './rec-books.js?v=289';      // 🔐 v288 주민등록번호 보관 (암호문 · 관리자만 입력 · 전체 보기)
 export const SRC = { stu: ['학적 기록', 'bl'], nhp: ['나학평 자동', 'gr'], hand: ['직접 입력', 'gy'], tr: ['성적 증명', 'gold'], mix: ['나학평 + 직접', 'gr'] };
 export const MAX_SECS = 40;
 export function defaultSections(){
@@ -125,7 +125,9 @@ export function init(x){ X = x; try{ window.addEventListener('beforeunload', e =
   S.init(x, { ic, fmt, redraw: () => draw(), mask: stu => P.maskRrn(stu.birth, stu.gender) });
   W.init(x, { year: () => YEAR, conf: () => CONF, hs: () => HS(), redraw: () => draw(), ic, fmt, secretBtn: sid => S.btnHTML(sid) });
   K.init(x, { year: () => YEAR, conf: () => CONF, hs: () => HS(), redraw: () => draw(), ic, fmt, dw, logs: () => LOGS, save: (m, t, a, q) => save(m, t, a, q), prompt: promptText, go: sid => { SUB = 'stu'; W.open(sid); } });
-  P.init(x, { year: () => YEAR, conf: () => CONF, hs: () => HS(), redraw: () => draw(), ic, fmt, dw, norm: normConf, save: (m, t, a, q) => save(m, t, a, q) }); }
+  P.init(x, { year: () => YEAR, conf: () => CONF, hs: () => HS(), redraw: () => draw(), ic, fmt, dw, norm: normConf, save: (m, t, a, q) => save(m, t, a, q), issued: () => { try{ if(x.onIssued) x.onIssued(); }catch(e){} } }); }
+/* 발급 대장의 «다시 인쇄» — 생활기록부 발급본(kind 'record')은 그때 내용 그대로 */
+export const printIssued = (issue, no) => P.printIssued(issue, no);
 const termYears = () => [...new Set((X.TERMS() || []).map(t => Number(t.year)).filter(Boolean))].sort((a, b) => b - a);
 const years = () => { const s = new Set(termYears()); s.add(new Date().getFullYear()); return [...s].sort((a, b) => b - a); };
 const canEdit = () => X.isSuper() || (CONF && CONF.roles.final === X.CU().uid);
@@ -139,11 +141,12 @@ const HS = () => highSecs(X.TERMS(), YEAR);
 export function mount(root){
   css(); ROOT = root; P.leave();      // 탭을 떠났다 돌아오면 전체 번호는 다시 가린 채로 (기록 없이 다시 보이지 않게)
   if(!YEAR) YEAR = termYears()[0] || years()[0];      // 처음에는 나학평 학기가 있는 가장 늦은 학년도 (해가 바뀌어도 아직 진행 중인 학년도가 먼저 보이게)
-  root.addEventListener('click', e => { if(e.target.closest('[data-rwopen],[data-rwpull],[data-rwreload],[data-rwback],[data-rwsel],[data-rwsave],[data-rwpass],[data-rwreturn],[data-rwreopen],[data-rwhist],[data-rwpulled],[data-rwusep],[data-rwuseo],[data-rwuse],[data-rwtools]')) return void W.onClick(e); if(e.target.closest('[data-rcclose],[data-rcopen],[data-rcone],[data-rcre],[data-rcgo],[data-rcsync]')) return void K.onClick(e); if(e.target.closest('[data-rpgrade],[data-rpstu],[data-rpprint]')) return void P.onClick(e);
+  root.addEventListener('click', e => { if(e.target.closest('[data-rwopen],[data-rwpull],[data-rwreload],[data-rwback],[data-rwsel],[data-rwsave],[data-rwpass],[data-rwreturn],[data-rwreopen],[data-rwhist],[data-rwpulled],[data-rwusep],[data-rwuseo],[data-rwuse],[data-rwtools],[data-rwphdel]')) return void W.onClick(e); if(e.target.closest('[data-rcclose],[data-rcopen],[data-rcone],[data-rcre],[data-rcgo],[data-rcsync]')) return void K.onClick(e); if(e.target.closest('[data-rpgrade],[data-rpstu],[data-rpprint],[data-rpissue],[data-rpagain]')) return void P.onClick(e);
     const rs = e.target.closest('[data-rsopen]'); if(rs && !rs.disabled) return void S.openModal(rs.dataset.rsopen, () => { if(SUB === 'out') P.refreshFull(); }); onClick(e); });
   root.addEventListener('input', e => { W.onInput(e); });
   root.addEventListener('toggle', e => { const d = e.target.closest && e.target.closest('[data-rbdw]'); if(d && d.dataset.rbdw in DW) DW[d.dataset.rbdw] = d.open; }, true);
-  root.addEventListener('change', e => { if(P.onChange(e)) return; if(e.target.matches('[data-rbyear]')){ if(K.busy() || P.busy()){ e.target.value = String(YEAR); return; } if(W.dirty()){ e.target.value = String(YEAR); X.toast('저장하지 않은 글이 있어요 — 먼저 저장해 주세요', 'err'); return; } YEAR = +e.target.value; CONF = null; LOGS = null; STATE = 'idle'; W.reset(); P.reset(); load(); } });
+  root.addEventListener('change', e => { if(P.onChange(e)) return; if(e.target.matches('[data-rwphoto]')) return void W.onInput(e);      // 파일 고르기 — «input»이 오지 않는 기기도 있어 «change»에서도 받는다 (두 번 와도 한 번만 올림)
+    if(e.target.matches('[data-rbyear]')){ if(K.busy() || P.busy() || W.busy()){ e.target.value = String(YEAR); return; } if(W.dirty()){ e.target.value = String(YEAR); X.toast('저장하지 않은 글이 있어요 — 먼저 저장해 주세요', 'err'); return; } YEAR = +e.target.value; CONF = null; LOGS = null; STATE = 'idle'; W.reset(); P.reset(); load(); } });
   if(STATE === 'idle') load(); else draw();
 }
 async function load(){
@@ -162,7 +165,7 @@ async function loadLogs(){
   catch(e){ if(y !== YEAR) return; LOGS = []; }
   if(SUB === 'sec' || SUB === 'who' || SUB === 'close') draw();      // 출력 탭은 기록이 와도 다시 그리지 않음 (미리보기가 깜박이지 않게)
 }
-function draw(){ const a = document.activeElement; const key = a && ROOT && ROOT.contains(a) ? ['rbmv', 'rbname', 'rbdel', 'rbback', 'rbpick', 'rbsub', 'rbedit', 'rwtools', 'rcclose', 'rcopen', 'rcone', 'rcre', 'rcsync', 'rpgrade', 'rpstu', 'rpprint'].map(k => a.dataset[k] != null ? `[data-${k}="${a.dataset[k]}"]` + (a.dataset.d ? `[data-d="${a.dataset.d}"]` : '') : '').find(Boolean) : '';
+function draw(){ const a = document.activeElement; const key = a && ROOT && ROOT.contains(a) ? ['rbmv', 'rbname', 'rbdel', 'rbback', 'rbpick', 'rbsub', 'rbedit', 'rwtools', 'rcclose', 'rcopen', 'rcone', 'rcre', 'rcsync', 'rpgrade', 'rpstu', 'rpprint', 'rpissue'].map(k => a.dataset[k] != null ? `[data-${k}="${a.dataset[k]}"]` + (a.dataset.d ? `[data-d="${a.dataset.d}"]` : '') : '').find(Boolean) : '';
   if(key) FKEY = key;      // 저장하는 동안 단추가 잠겨 초점이 풀려도, 끝난 뒤 같은 단추로 돌려놓음 (자판으로 이어 누를 수 있게)
   const k2 = key || ((!a || a === document.body) ? FKEY : '');
   draw0(); if(k2 && ROOT){ try{ const e = ROOT.querySelector(k2); if(e && !e.disabled){ e.focus(); if(!BUSY) FKEY = ''; } }catch(e){} } if(!BUSY && !k2) FKEY = ''; }
@@ -170,9 +173,9 @@ function draw0(){
   if(!ROOT || !ROOT.isConnected) return; const { esc } = X; const hs = HS();
   const nStu = hs.secs.reduce((a, s) => a + s.students.length, 0);
   if((SUB === 'close' || SUB === 'out') && !(CONF && canEdit())) SUB = 'stu';      // 이 학년도에서는 마감을 볼 수 없는 분 — 탭 표시와 내용이 어긋나지 않게 먼저 돌려놓음
-  const sub = (k, icn, t, d, dis) => `<button class="rb-sub ${SUB === k ? 'on' : ''}" data-rbsub="${k}" ${dis || K.busy() || P.busy() ? 'disabled' : ''}><b>${ic(icn)} ${t}</b><small>${d}</small></button>`;
+  const sub = (k, icn, t, d, dis) => `<button class="rb-sub ${SUB === k ? 'on' : ''}" data-rbsub="${k}" ${dis || K.busy() || P.busy() || W.busy() ? 'disabled' : ''}><b>${ic(icn)} ${t}</b><small>${d}</small></button>`;
   const vis = CONF ? visible(CONF).length : 0, tr = CONF ? Object.keys(CONF.trash).length : 0;
-  let h = `<div class="rb"><div class="rb-bar"><select class="rb-sel" data-rbyear aria-label="학년도" ${BUSY || K.busy() || P.busy() ? 'disabled' : ''}>${years().map(y => `<option value="${y}"${y === YEAR ? ' selected' : ''}>${y}학년도</option>`).join('')}</select>
+  let h = `<div class="rb"><div class="rb-bar"><select class="rb-sel" data-rbyear aria-label="학년도" ${BUSY || K.busy() || P.busy() || W.busy() ? 'disabled' : ''}>${years().map(y => `<option value="${y}"${y === YEAR ? ' selected' : ''}>${y}학년도</option>`).join('')}</select>
     <span class="rb-ch gr auto">고등부 10 ~ 12학년</span>${CONF ? (canEdit() ? '' : '<span class="rb-ch gy auto">보기 전용</span>') : ''}<span class="sp"></span></div>`;
   if(STATE === 'loading') return void (ROOT.innerHTML = h + `<div class="rb-card"><div class="rb-empty">${ic('hourglass_top')}불러오는 중…</div></div></div>`);
   if(STATE === 'rule') return void (ROOT.innerHTML = h + `<div class="rb-card"><div class="rb-empty">${ic('lock')}<b>🔐 보안 규칙 v72를 게시하면 열려요</b>생활기록부 설정을 아직 읽을 수 없어요<button class="btn" data-rbreload>다시 불러오기</button></div></div></div>`);
