@@ -1,5 +1,6 @@
 /* ═══════════════════════════════════════════════════════════
    ⏱ nhp-keep.js — 나학평 «설정» 타임머신 (보기 · 되살리기) · v211
+   · v290 칸의 출력 꼬리표(앞 · 뒤)도 보관 · 되살리기
    · 보관(nhpKeep)은 nhp.html 의 A.keep 이 «바뀌기 직전 값»만 남김 — 여기는 그것을 보여 주고 되살리는 화면
        term  학기 정보 · 마감 · 반 · 담임 · 학생 명단 · 뺀 학생 · 부서 · 검토 순서 · 담임평가 항목 · 목록 담당
        lists 특별활동 · 부모교육 · 비전트립 · 캠프 … 공통 목록
@@ -20,12 +21,12 @@ const SJ = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Arra
 const same = (a, b) => SJ(a == null ? null : a) === SJ(b == null ? null : b);
 const clone = v => v == null ? v : JSON.parse(JSON.stringify(v));
 const KIND = { term: '학기 설정', lists: '공통 목록', cells: '칸', cfg: '출력 · 영문', forms: '기관 양식' };
-const TERM_L = { start: '학기 시작', end: '학기 끝', due: '마감 날짜', days: '총 수업 일수', sections: '반 · 담임 · 학생', review: '검토 순서 · 검토관', depts: '부서 묶음', staffDept: '선생님 묶음', listEditors: '공통 목록 담당', hr: '담임평가 항목', status: '학기 상태', year: '학년도', term: '학기', name: '학기 이름', mgrs: '나학평 담당' };
+const TERM_L = { start: '학기 시작', end: '학기 끝', due: '마감 날짜', days: '총 수업 일수', sections: '반 · 담임 · 학생', review: '검토 순서 · 검토관', depts: '부서 묶음', staffDept: '선생님 묶음', listEditors: '공통 목록 담당', hr: '담임평가 항목', status: '학기 상태', kdOff: '과목명 꼬리표 모두 끄기', year: '학년도', term: '학기', name: '학기 이름', mgrs: '나학평 담당' };
 const LIST_L = { activities: '특별활동', parentEdu: '부모교육', visions: '비전트립', camps: '캠프', serve: '봉사 · 수상', books: '도서', setups: '옮겨 온 틀' };
-const CELL_L = { name: '이름', teacherUids: '맡은 선생님', order: '순서', studentIds: '듣는 학생', share: '함께 쓰기', grp: '조', secId: '반', removed: '빼기(휴지통)', rv: '검토관', rvL: '검토 단계 이름', printName: '출력 이름', printTeacher: '출력 선생님 이름', hide: '출력에서 빼기', type: '평가 방식', setup: '평가 틀', kind: '종류', cat: '갈래', dept: '부서' };
+const CELL_L = { name: '이름', teacherUids: '맡은 선생님', order: '순서', studentIds: '듣는 학생', share: '함께 쓰기', grp: '조', secId: '반', removed: '빼기(휴지통)', rv: '검토관', rvL: '검토 단계 이름', printName: '출력 이름', printKdA: '출력 꼬리표 (앞)', printKdB: '출력 꼬리표 (뒤)', printTeacher: '출력 선생님 이름', hide: '출력에서 빼기', type: '평가 방식', setup: '평가 틀', kind: '종류', cat: '갈래', dept: '부서' };
 const CFG_L = { print: '출력 모양 (표지 · 속지 · 확인 칸)', rep: '영문판 대표', levelEn: '단계 영문 이름', classEn: '반 영문 이름', translators: '번역 담당', list: '기관 양식 모음' };
 const SKIP = { finAll: 1, updatedAt: 1, updatedBy: 1 };
-const CELL_OK = { name: 1, printName: 1, printTeacher: 1, teacherUids: 1, order: 1, studentIds: 1, share: 1, secId: 1, removed: 1, hide: 1 };
+const CELL_OK = { name: 1, printName: 1, printKdA: 1, printKdB: 1, printTeacher: 1, teacherUids: 1, order: 1, studentIds: 1, share: 1, secId: 1, removed: 1, hide: 1 };
 const names = L => (L || []).map(u => A.staffName(u) || (A.STU[u] ? A.stuName(u) : u)).join(', ') || '(없음)';
 /* 값을 사람이 읽을 글로 */
 function show(v, k){

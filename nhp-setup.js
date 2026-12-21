@@ -1,11 +1,12 @@
 /* ═══════════════════════════════════════════════════════════
    ⚙️ nhp-setup.js — 나학평 학기 열기 · 학기 설정 (나학평 담당만) · v141
+   v290 🏷 이름 · 출력 창과 한꺼번에 바꾸기에 «출력 꼬리표» 고르기 (자동 · 고르기 · 빼기 · 직접 적기)
    · 학기 열기: 반편성 → 반(반 × 학년) · 시간표 «수업 정의» → 과목 칸 · 지난 학기에서 평가 틀 이어받기 · 검토 순서
    · 학기 설정: 학기 정보 · 반과 담임 · 칸(과목 · 출결 · 담임평가 …) · 검토 순서와 검토관 · 담임평가 · 공통 목록 · 영문 · 용어 · 지난 나학평 가져오기
    ═══════════════════════════════════════════════════════════ */
 import * as IMP from './nhp-import.js?v=220';
-import * as GRP from './nhp-groups.js?v=248';
-import * as KEEP from './nhp-keep.js?v=253';
+import * as GRP from './nhp-groups.js?v=290';
+import * as KEEP from './nhp-keep.js?v=290';
 import * as ACTS from './nhp-acts.js?v=238';
 
 let A = null, C = null, esc = null, FS = null;
@@ -72,6 +73,9 @@ function specialCell(kind, sec, termId, hrItems){
 function finalizeCell(cell, term, sec){
   const r = C.rvForSub(term, sec, cell);
   const d = Object.assign({ state: 'draft', stage: 0, log: [], removed: false, printName: '', printTeacher: '' }, cell, { rv: r.rv, rvL: r.rvL, finL: r.finL });
+  if(d.kind === 'subj' && !d.printKdA && !d.printKdB){      // v290 꼬리표는 과목마다 하나 — 같은 학기 같은 이름 과목의 것을 따라감
+    const sib = (A.SUBS || []).find(x => x && !x.removed && x.kind === 'subj' && x.termId === d.termId && x.name === d.name && !!x.grp === !!d.grp && (x.printKdA || x.printKdB));
+    if(sib){ d.printKdA = sib.printKdA || ''; d.printKdB = sib.printKdB || ''; } }
   d.turn = C.turnOf(d);
   d.cnt = { done: 0, total: (cell.studentIds && cell.studentIds.length) ? cell.studentIds.length : (sec.students || []).length };
   return d;
@@ -95,7 +99,7 @@ async function prevSetups(termId){
   const snap = await FS.getDocs(FS.query(FS.collection(A.db, 'nhpSubjects'), FS.where('termId', '==', termId)));
   const secs = t.sections || [];
   const out = [];
-  snap.forEach(d => { const s = d.data(); if(s.kind !== 'subj' || s.removed) return; const sec = secs.find(x => x.id === s.secId); out.push({ kind: 'subj', name: s.name, gradeNo: sec ? sec.gradeNo : 0, type: s.type, setup: s.setup || {}, printName: s.printName || '' }); });
+  snap.forEach(d => { const s = d.data(); if(s.kind !== 'subj' || s.removed) return; const sec = secs.find(x => x.id === s.secId); out.push({ kind: 'subj', name: s.name, gradeNo: sec ? sec.gradeNo : 0, type: s.type, setup: s.setup || {}, printName: s.printName || '', printKdA: s.printKdA || '', printKdB: s.printKdB || '' }); });
   return out;
 }
 
@@ -228,7 +232,9 @@ async function createTerm(st, m){
   const secs = st.secs.filter(s => st.useSec[s.id]).map(s => ({ id: s.id, classId: s.classId, name: s.name, grade: s.grade, gradeNo: s.gradeNo, hrUid: s.hrUid || '', students: s.students.slice() }));
   const term = { id, org: C.ORG, year: st.year, term: st.term, name: st.name || st.term + '학기', start: st.start, end: st.end, status: 'open', src: 'new',
     due: st.due, sections: secs, review: st.review, hr: { on: !!st.special.hr, items: st.hrItems, off: {} }, listEditors: [] };
-  { const prev = (A.TERMS || []).filter(x => Array.isArray(x.depts) && x.depts.length).sort((a, b) => String(b.id).localeCompare(String(a.id)))[0]; if(prev) term.depts = JSON.parse(JSON.stringify(prev.depts)); }   // v199 부서 묶음은 지난 학기 것을 이어받음
+  { const prev = (A.TERMS || []).filter(x => Array.isArray(x.depts) && x.depts.length).sort((a, b) => String(b.id).localeCompare(String(a.id)))[0]; if(prev) term.depts = JSON.parse(JSON.stringify(prev.depts)); }
+  { const last = (A.TERMS || []).slice().sort((a, b) => String(b.id).localeCompare(String(a.id)))[0]; if(last && last.kdOff) term.kdOff = true; }      // v290 꼬리표를 꺼 둔 학교는 다음 학기도 꺼진 채로
+  //   // v199 부서 묶음은 지난 학기 것을 이어받음
   term.finAll = C.finAllOf(term, secs);
   const ops = [];
   const ref = FS.doc(A.db, 'nhpTerms', id);
@@ -242,7 +248,7 @@ async function createTerm(st, m){
       const inh = C.inheritSetup(p, { keepOverview: st.keepOverview });
       const type = inh ? inh.type : 'E';
       const cell = { kind: 'subj', name: x.name, order: 100 + i, type, setup: inh ? C.setupForType(inh.setup, type) : C.emptySetup(type), teacherUids: x.teacherUids, lessonIds: x.lessonIds,
-        printName: inh ? inh.printName : '', secId: sec.id, termId: id, org: C.ORG, studentIds: [], inheritedFrom: inh ? st.inheritFrom : '' };
+        printName: inh ? inh.printName : '', printKdA: inh ? inh.printKdA : '', printKdB: inh ? inh.printKdB : '', secId: sec.id, termId: id, org: C.ORG, studentIds: [], inheritedFrom: inh ? st.inheritFrom : '' };
       ops.push({ ref: FS.doc(FS.collection(A.db, 'nhpSubjects')), data: finalizeCell(cell, term, sec) });
     });
     ['vision', 'camp', 'act', 'book', 'serve'].forEach(k => { if(st.special[k]) ops.push({ ref: FS.doc(FS.collection(A.db, 'nhpSubjects')), data: finalizeCell(specialCell(k, sec, id), term, sec) }); });
@@ -879,6 +885,7 @@ async function mxRename(sel){
   const m = A.modal(`🏷 고른 ${ok.length}칸 — 이름 바꾸기`, `<div class="fl"><label>과목 이름 (나학평 화면)</label><input class="nh-in" data-k="name" maxlength="40" value="${esc(same)}" placeholder="${same ? '' : '칸마다 이름이 달라요 — 넣으면 모두 같게 · 비우면 칸마다 지금 이름 그대로'}"></div>
     <div class="fl"><label>출력 과목명</label><div class="rn-pm"><label class="ck"><input type="radio" name="rnp" value="keep" checked>그대로 두기</label><label class="ck"><input type="radio" name="rnp" value="clear">새 이름과 같게 (비우기)</label><label class="ck"><input type="radio" name="rnp" value="set">따로 넣기</label></div>
       <input class="nh-in" data-k="print" maxlength="40" placeholder="출력에 나올 과목명" style="display:none;margin-top:6px"></div>
+    ${kdHTML(null, true)}
     <div class="rn-l" data-l></div>
     <div class="nh-desc" style="margin-top:8px">점수 · 학생 글 · 평가 틀 · 함께 쓰기 · 순서는 그대로예요.${locked ? ` 승인되어 잠긴 <b>${locked}칸</b>은 바꾸지 않아요.` : ''} 되돌리려면 ⏱ 설정 타임머신.</div>`,
     `<button class="nh-btn" data-c>취소</button><button class="nh-btn p" data-ok>${ok.length}칸 바꾸기</button>`, 'mid');
@@ -891,17 +898,21 @@ async function mxRename(sel){
       const pr = md === 'keep' ? (s.printName ? ` <small>출력: ${esc(s.printName)}</small>` : '') : md === 'set' && P.value.trim() ? ` <small>출력: ${esc(P.value.trim())}</small>` : '';
       return `<div class="rn-r"><b>${esc(sec(s))}</b><span>${esc(s.name)} → <em>${esc(nv || s.name)}</em>${pr}</span>${dup ? '<i class="ch warn">이 반에 같은 이름 과목이 이미 있어요</i>' : ''}</div>`; }).join(''); };
   N.oninput = paint; P.oninput = paint; m.box.querySelectorAll('input[name=rnp]').forEach(r => { r.onchange = () => { paint(); if(mode() === 'set') P.focus(); }; });
+  kdBind(m.box, null, 'E', true);
   paint(); setTimeout(() => { N.focus(); N.select(); }, 30);
   m.box.querySelector('[data-c]').onclick = () => m.close();
   m.box.querySelector('[data-ok]').onclick = async () => {
     const nv = N.value.trim().replace(/\s+/g, ' ').slice(0, 40); const md = mode(); const pv = P.value.trim().replace(/\s+/g, ' ').slice(0, 40);
-    if(!nv && (same || md === 'keep')) return A.toast('과목 이름을 넣어 주세요.', 'err');      // 이름이 칸마다 다르면 비워 두고 출력 과목명만 바꿀 수 있음
+    if(!nv && (same || (md === 'keep' && kdRead(m.box, 'a') == null && kdRead(m.box, 'b') == null))) return A.toast('과목 이름을 넣어 주세요.', 'err');      // 이름이 칸마다 다르면 비워 두고 출력 과목명 · 꼬리표만 바꿀 수 있음      // 이름이 칸마다 다르면 비워 두고 출력 과목명만 바꿀 수 있음
     if(md === 'set' && !pv) return A.toast('출력 과목명을 넣어 주세요.', 'err');
-    const todo = ok.filter(s => (nv && s.name !== nv) || (md === 'clear' && s.printName) || (md === 'set' && s.printName !== pv));
+    const ka = kdRead(m.box, 'a'), kb = kdRead(m.box, 'b');      // v290 꼬리표 — null = 그대로
+    if((ka === '' && m.box.querySelector('[data-kd="a"]').value === '__own') || (kb === '' && m.box.querySelector('[data-kd="b"]').value === '__own')) return A.toast('꼬리표에 넣을 글을 적어 주세요.', 'err');
+    const kdCh = s => (ka != null && (s.printKdA || '') !== ka) || (kb != null && (s.printKdB || '') !== kb);
+    const todo = ok.filter(s => (nv && s.name !== nv) || (md === 'clear' && s.printName) || (md === 'set' && s.printName !== pv) || kdCh(s));
     m.close(); if(!todo.length) return A.toast('바뀐 것이 없어요.');
     const rnT = nv ? todo.filter(s => s.name !== nv && (s.kind || 'subj') === 'subj') : []; const rnIds = rnT.map(s => s.id), rnOld = rnT.map(s => C.rvKeyOf(s));
-    const res = await mxEach(todo, s => { const p = nv ? { name: nv } : {}; if(md === 'clear') p.printName = ''; if(md === 'set') p.printName = pv; return A.saveSub(s.id, p); }, '이름을 바꾸는 중…');
-    A.toast(`${res.n}칸 ${nv ? `이름을 «${nv}»(으)로` : '출력 과목명을'} 바꿨어요 ✓${res.bad ? ` · ${res.bad}칸은 못 바꿈` : ''}${locked ? ` · 잠긴 ${locked}칸은 그대로` : ''} — 되돌리려면 ⏱ 설정 타임머신`, res.bad ? 'err' : ''); if(rnIds.length) await rvRenamed(rnIds, nv, rnOld); PANE = 'cells'; rerender();
+    const res = await mxEach(todo, s => { const p = nv ? { name: nv } : {}; if(md === 'clear') p.printName = ''; if(md === 'set') p.printName = pv; if(ka != null) p.printKdA = ka; if(kb != null) p.printKdB = kb; return A.saveSub(s.id, p); }, '이름을 바꾸는 중…');
+    A.toast(`${res.n}칸 ${nv ? `이름을 «${nv}»(으)로` : '출력 이름 · 꼬리표를'} 바꿨어요 ✓${res.bad ? ` · ${res.bad}칸은 못 바꿈` : ''}${locked ? ` · 잠긴 ${locked}칸은 그대로` : ''} — 되돌리려면 ⏱ 설정 타임머신`, res.bad ? 'err' : ''); if(rnIds.length) await rvRenamed(rnIds, nv, rnOld); PANE = 'cells'; rerender();
   };
 }
 async function mxType(sel){
@@ -1122,7 +1133,7 @@ function cellsHTML(t){
   const kindN = A.SUBS.filter(s => !s.removed && !s.grp && s.kind !== 'subj').length;
   const tb = (k, l, n) => `<button data-cv="${k}" class="${CV === k ? 'on' : ''}" role="tab" aria-selected="${CV === k}">${l}${n ? ` <i class="cv-n">${n}</i>` : ''}</button>`;
   const tabs = `<div class="cv-tabs" role="tablist">${tb('mx', '▦ 교과 한눈에')}${tb('kinds', '🗂 담임 칸 · 공통', kindN)}${tb('list', '☰ 반별로')}${tb('ord', '↕ 출력 순서')}${tb('grp', '👥 조별 과목', grpN)}</div>`;
-  const tool = CV === 'ord' ? '' : `<div class="cv-tool"><button class="nh-btn sm g" data-st="addsubj">＋ 과목 더하기</button>${CV === 'list' ? '<button class="nh-btn sm" data-st="fromtt" title="고른 반에 시간표의 새 과목을 더해요">📅 시간표에서 새 과목</button>' : ''}<button class="nh-btn sm" data-st="inherit">↩ 지난 학기 평가 틀</button><button class="nh-btn sm" data-st="shareall" title="같은 이름 과목을 여러 반이 한 평가 틀로 쓰게 묶어요 — 한 곳에서 고치면 묶인 반 모두 바뀌어요 (학생 입력 · 점수는 반마다)">🔗 같은 과목 함께 쓰기</button></div>`;
+  const tool = CV === 'ord' ? '' : `<div class="cv-tool"><button class="nh-btn sm g" data-st="addsubj">＋ 과목 더하기</button>${CV === 'list' ? '<button class="nh-btn sm" data-st="fromtt" title="고른 반에 시간표의 새 과목을 더해요">📅 시간표에서 새 과목</button>' : ''}<button class="nh-btn sm" data-st="inherit">↩ 지난 학기 평가 틀</button><button class="nh-btn sm" data-st="kdoff" aria-pressed="${!!t.kdOff}" title="출력에서 과목 이름 옆 작은 글(교과 · 시험)을 이 학기 모든 과목에서 한 번에 끄거나 켜요">🏷 과목명 꼬리표: ${t.kdOff ? '모두 꺼짐' : '켜짐'}</button><button class="nh-btn sm" data-st="shareall" title="같은 이름 과목을 여러 반이 한 평가 틀로 쓰게 묶어요 — 한 곳에서 고치면 묶인 반 모두 바뀌어요 (학생 입력 · 점수는 반마다)">🔗 같은 과목 함께 쓰기</button></div>`;
   if(CV === 'ord') return tabs + `<div id="ord-root">${ordHTML(t)}</div>`;
   if(CV === 'mx') return tabs + tool + `<div id="mx-root">${mxHTML(t)}</div>
     <div class="nh-desc" style="margin-top:12px">💡 담임평가 · 출결 · 특별활동 같은 칸은 <b>«🗂 담임 칸 · 공통»</b>, 칸 이름(출력 이름) · 듣는 학생은 <b>«☰ 반별로»</b>, 교과 순서는 <b>«↕ 출력 순서»</b>에서 해요.</div>`;
@@ -1225,7 +1236,7 @@ function cellsListHTML(t){
     ${ss.length ? `<div class="cell-tb"><div class="cell-row cell-hd"><span>칸</span><span class="hide-m">상태</span><span class="hide-m">평가 방식</span><span class="hide-m">맡은 선생님</span><span class="hide-m">듣는 학생</span><span style="text-align:right">고치기</span></div>
       ${ss.map((s, i) => { const grpHead = i === 0 || (ss[i - 1].kind === 'subj') !== (s.kind === 'subj') ? (z = 0, `<div class="cell-sub">${s.kind === 'subj' ? `📘 교과 ${nS}` : `🗂 담임 칸 · 공통 ${ss.length - nS}`}</div>`) : '';
         return grpHead + `<div class="cell-row${(z++) % 2 ? ' z' : ''}">
-        <div class="cl-n"><span class="cl-ic">${esc(s.kind === 'subj' ? '📘' : ((C.KINDS[s.kind] || {}).icon || '•'))}</span><span class="cl-t"><b data-open="${esc(s.id)}" title="이 칸 열기">${esc(A.subLabel(s))}</b>${s.printName ? `<small>출력: ${esc(s.printName)}</small>` : ''}</span></div>
+        <div class="cl-n"><span class="cl-ic">${esc(s.kind === 'subj' ? '📘' : ((C.KINDS[s.kind] || {}).icon || '•'))}</span><span class="cl-t"><b data-open="${esc(s.id)}" title="이 칸 열기">${esc(A.subLabel(s))}</b>${s.printName ? `<small>출력: ${esc(s.printName)}</small>` : ''}${s.kind === 'subj' && (s.printKdA || s.printKdB) ? `<small>꼬리표: ${esc(C.kdOf(s, s.type) || '안 보임')}</small>` : ''}</span></div>
         <div class="hide-m cl-s">${A.stateChip(s)}</div>
         <div class="hide-m">${s.kind === 'subj' ? `<select class="nh-sel" style="height:30px;font-size:12px;width:100%" data-type="${esc(s.id)}"${s.state === 'done' ? ' disabled' : ''}>${C.TYPE_ORDER.map(k => `<option value="${k}"${s.type === k ? ' selected' : ''}>${esc(C.TYPES[k].ko)}</option>`).join('')}</select>` : A.typeChip(s)}</div>
         <div class="hide-m cl-p"><button class="nh-btn xs ic cl-e" data-tch="${esc(s.id)}" title="맡은 선생님 바꾸기" aria-label="${esc(A.subLabel(s))} 맡은 선생님 바꾸기">✏️</button><span class="cl-pp">${(s.teacherUids || []).length ? peopleChips(s.teacherUids) : '<span class="ch warn">미정</span>'}</span></div>
@@ -1473,7 +1484,7 @@ function bindImport(el){ const box = el.querySelector('[data-imp]'); if(box) IMP
 /* ── 설정 저장 · 동작 ── */
 async function saveTerm(patch, msg){
   mine();
-  const KL = { start: '학기 정보', end: '학기 정보', due: '마감 날짜', days: '수업 일수', review: '검토 순서', depts: '부서 묶음', staffDept: '선생님 묶음', listEditors: '목록 담당', hr: '담임평가 항목', status: '학기 상태' };
+  const KL = { start: '학기 정보', end: '학기 정보', due: '마감 날짜', days: '수업 일수', review: '검토 순서', depts: '부서 묶음', staffDept: '선생님 묶음', listEditors: '목록 담당', hr: '담임평가 항목', status: '학기 상태', kdOff: '과목명 꼬리표' };
   const kb = {}; Object.keys(patch).filter(k => k !== 'finAll' && JSON.stringify(A.TERM[k] === undefined ? null : A.TERM[k]) !== JSON.stringify(patch[k] === undefined ? null : patch[k])).forEach(k => { kb[k] = A.TERM[k] === undefined ? null : JSON.parse(JSON.stringify(A.TERM[k])); });      // 실제로 바뀌는 칸의 직전 값만
   try{ await FS.updateDoc(FS.doc(A.db, 'nhpTerms', A.TERM.id), Object.assign({}, patch, { updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid })); if(A.keep) A.keep('term', kb, [...new Set(Object.keys(kb).map(k => KL[k] || k))].join(' · ')); Object.assign(A.TERM, patch); if(msg) A.toast(msg); return true; }
   catch(e){ A.toast('저장하지 못했어요 — ' + A.errText(e), 'err'); return false; }
@@ -1558,6 +1569,8 @@ function bindSetup(el){
     if(d.khr){ const L = kindSecs(A.TERM).map(sec => kindCell(sec, d.khr)).filter(Boolean); if(L.length){ PANE = 'cells'; await mxHr(L); } return; }
     if(d.st === 'hritems'){ await editHrItems(); return; }
     if(d.st === 'fromtt'){ await fromTimetable(); return; }
+    if(d.st === 'kdoff'){ const off = !t.kdOff;      // v290 과목명 꼬리표 한 번에 끄기 · 켜기 (칸마다 정한 꼬리표는 그대로 보관)
+      if(await saveTerm({ kdOff: off }, off ? '과목명 꼬리표를 모두 껐어요 — 출력에 «교과 · 시험» 같은 글이 나오지 않아요.' : '과목명 꼬리표를 다시 켰어요 ✓ 칸마다 정한 꼬리표대로 나와요.')){ PANE = 'cells'; rerender(); } return; }
     if(d.st === 'inherit'){ await inheritNow(); return; }
     if(d.tch){
       const s = A.subOf(d.tch); if(!s) return;
@@ -1738,19 +1751,55 @@ async function editSecStudents(secId){
     if(secs){ A.toast('학생을 저장했어요 ✓'); m.close(); PANE = 'secs'; rerender(); }
   };
 }
+
+/* v290 🏷 출력 꼬리표 («교과 · 시험») — 앞 · 뒤 고르기 (자동 · 고르기 · 빼기 · 직접 적기) */
+function kdSel(side, v, keep){
+  const L = side === 'a' ? C.KD_A : C.KD_B; const cur = C.kdClean(v); const own = cur && cur !== '-' && !L.includes(cur);
+  const auto = side === 'a' ? '자동 (교과 · 조별)' : '자동 (평가 방식)';
+  return `<select class="nh-in" data-kd="${side}">${keep ? '<option value="__keep" selected>그대로 두기</option>' : ''}<option value=""${!keep && !cur ? ' selected' : ''}>${auto}</option>${L.map(x => `<option value="${esc(x)}"${!keep && cur === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}<option value="-"${!keep && cur === '-' ? ' selected' : ''}>빼기 (안 보임)</option><option value="__own"${!keep && own ? ' selected' : ''}>직접 적기…</option></select>
+    <input class="nh-in" data-kdown="${side}" maxlength="${C.KD_MAX}" placeholder="직접 적기 (${C.KD_MAX}자 안)" value="${own ? esc(cur) : ''}" style="${own ? '' : 'display:none;'}margin-top:4px">`;
+}
+const kdRead = (box, side) => { const s = box.querySelector(`[data-kd="${side}"]`); if(!s) return null; if(s.value === '__keep') return null; if(s.value === '__own') return C.kdClean((box.querySelector(`[data-kdown="${side}"]`) || {}).value); return s.value; };
+function kdBind(box, sub, type, keep){
+  const pv = box.querySelector('[data-kdpv]');
+  const paint = () => { ['a', 'b'].forEach(sd => { const s = box.querySelector(`[data-kd="${sd}"]`), o = box.querySelector(`[data-kdown="${sd}"]`); if(s && o) o.style.display = s.value === '__own' ? '' : 'none'; });
+    if(pv){ const a = kdRead(box, 'a'), b = kdRead(box, 'b'); const t = C.kdOf(Object.assign({}, sub || {}, a == null ? {} : { printKdA: a }, b == null ? {} : { printKdB: b }), type || 'E'); pv.innerHTML = keep ? '' : (((A.TERM && A.TERM.kdOff) ? '<b>지금은 «과목명 꼬리표: 모두 꺼짐» — 켜면 </b>' : '') + (t ? `출력에 이렇게 나와요: <b>${esc(t)}</b>` : '출력에 꼬리표가 나오지 않아요')); } };
+  box.querySelectorAll('[data-kd],[data-kdown]').forEach(e => { e.oninput = paint; e.onchange = paint; });
+  const setBoth = v => { ['a', 'b'].forEach(sd => { const e = box.querySelector(`[data-kd="${sd}"]`); if(e) e.value = v; }); paint(); };
+  const ck = box.querySelector('[data-kdall]'); if(ck) ck.onchange = () => { ck.dataset.t = '1'; };
+  const hb = box.querySelector('[data-kdhide]'), ab = box.querySelector('[data-kdauto]'); if(hb) hb.onclick = () => setBoth('-'); if(ab) ab.onclick = () => setBoth('');
+  paint();
+}
+const kdHTML = (sub, keep) => `<div class="fl"><label>출력 꼬리표 (과목 이름 옆 작은 글 · 예: 교과 · 이수 / 특별활동 · 서술)</label>
+    <div class="frow kd-row"><div class="fl" style="flex:1;min-width:150px"><small>앞</small>${kdSel('a', sub && sub.printKdA, keep)}</div><span class="kd-dot">·</span><div class="fl" style="flex:1;min-width:150px"><small>뒤</small>${kdSel('b', sub && sub.printKdB, keep)}</div></div>
+    <div class="frow kd-tools">${keep ? '' : '<button type="button" class="nh-btn xs" data-kdhide>꼬리표 안 보이기</button><button type="button" class="nh-btn xs" data-kdauto>처음대로 (자동)</button>'}<span class="nh-desc" data-kdpv style="margin:0"></span></div>
+    ${!keep && sub && kdSibs(sub).length ? `<label class="kd-sib"><input type="checkbox" data-kdall checked> 같은 과목 모든 반에 함께 적용 <small>(«${esc(sub.name)}» ${kdSibs(sub).length + 1}칸 · 승인되어 잠긴 칸은 그대로)</small></label>` : ''}</div>`;
+/* 같은 학기 · 같은 이름의 다른 교과 칸 (조별 칸끼리 · 반 칸끼리) */
+const kdSibs = sub => (A.SUBS || []).filter(x => x && !x.removed && x.kind === 'subj' && x.id !== sub.id && x.name === sub.name && !!x.grp === !!sub.grp);
 async function editCellName(id){
   const s = A.subOf(id); if(!s) return;
   const m = A.modal(`${esc(A.subLabel(s))} — 이름 · 출력`, `<div class="frow">
       ${s.kind === 'subj' ? `<div class="fl"><label>과목 이름 (나학평 화면)</label><input class="nh-in" data-k="name" value="${esc(s.name || '')}"></div>` : `<div class="fl"><label>칸 이름</label><input class="nh-in" data-k="name" value="${esc(s.name || '')}"></div>`}
       <div class="fl"><label>출력 과목명 (비우면 위와 같음)</label><input class="nh-in" data-k="printName" value="${esc(s.printName || '')}"></div></div>
+    ${s.kind === 'subj' ? kdHTML(s, false) : ''}
     <div class="fl"><label>출력 교사 이름 (비우면 맡은 선생님 · 외부 강사 이름 등)</label><input class="nh-in" data-k="printTeacher" value="${esc(s.printTeacher || '')}" placeholder="${esc(names(C.printTeachers(s)).join(', '))}"></div>`,
     '<button class="nh-btn" data-c>취소</button><button class="nh-btn p" data-ok>저장</button>');
   m.box.querySelector('[data-c]').onclick = () => m.close();
+  if(s.kind === 'subj') kdBind(m.box, s, s.type, false);
   m.box.querySelector('[data-ok]').onclick = async () => {
     const p = {}; m.box.querySelectorAll('[data-k]').forEach(i => { p[i.dataset.k] = i.value.trim(); });
     if(!p.name) return A.toast('이름을 넣어 주세요.', 'err');
+    if(s.kind === 'subj'){ const a = kdRead(m.box, 'a'), b = kdRead(m.box, 'b'); if(a === '' && m.box.querySelector('[data-kd="a"]').value === '__own') return A.toast('꼬리표 앞에 넣을 글을 적어 주세요.', 'err'); if(b === '' && m.box.querySelector('[data-kd="b"]').value === '__own') return A.toast('꼬리표 뒤에 넣을 글을 적어 주세요.', 'err'); if((a || '') !== (s.printKdA || '')) p.printKdA = a || ''; if((b || '') !== (s.printKdB || '')) p.printKdB = b || ''; }      // 바뀐 쪽만 저장 — 타임머신에 헛 기록이 안 남게
     const rn = s.kind === 'subj' && p.name !== s.name; const rnOld = rn ? [C.rvKeyOf(s)] : [];
-    try{ await save(id, p); m.close(); A.toast('저장했어요 ✓'); if(rn) await rvRenamed([id], p.name, rnOld); PANE = 'cells'; rerender(); }catch(e){ A.toast('저장하지 못했어요 — ' + A.errText(e), 'err'); }
+    // v290 꼬리표는 과목마다 하나 — 같은 이름 과목의 다른 반에도 (이름을 바꾸기 전 이름으로 찾음 · 승인되어 잠긴 칸은 그대로)
+    const allCk = m.box.querySelector('[data-kdall]'); let sibs = [], skip = 0;
+    if(s.kind === 'subj' && allCk && allCk.checked && ('printKdA' in p || 'printKdB' in p || allCk.dataset.t)){      // 꼬리표를 바꿨을 때만 (다른 것만 고치다가 다른 반 꼬리표를 덮지 않게) · 체크를 직접 만졌으면 맞추기
+      const ka = kdRead(m.box, 'a') || '', kb = kdRead(m.box, 'b') || '';
+      kdSibs(s).forEach(x => { if((x.printKdA || '') === ka && (x.printKdB || '') === kb) return; if(x.state === 'done') skip++; else sibs.push({ id: x.id, p: { printKdA: ka, printKdB: kb } }); }); }
+    try{ await save(id, p); let bad = 0;
+      for(const x of sibs){ try{ await save(x.id, x.p); }catch(e){ bad++; } }
+      m.close(); A.toast(bad ? `저장했어요 — 다른 반 ${bad}칸은 꼬리표를 바꾸지 못했어요. 다시 해 주세요.` : sibs.length ? `저장했어요 ✓ 같은 과목 ${sibs.length + 1}칸에 꼬리표 적용${skip ? ` (잠긴 ${skip}칸은 그대로)` : ''}` : skip ? `저장했어요 ✓ (승인되어 잠긴 ${skip}칸의 꼬리표는 그대로)` : '저장했어요 ✓', bad ? 'err' : undefined);
+      if(rn) await rvRenamed([id], p.name, rnOld); PANE = 'cells'; rerender(); }catch(e){ A.toast('저장하지 못했어요 — ' + A.errText(e), 'err'); }
   };
 }
 export async function editCellStudents(id, a){
@@ -1917,7 +1966,7 @@ async function inheritNow(){
         const p = C.findPrev(prev, s.name, sec ? sec.gradeNo : 0);
         const inh = C.inheritSetup(p, { keepOverview: ov });
         if(!inh) continue;
-        await save(s.id, { type: inh.type, setup: C.keepTn(C.setupForType(inh.setup, inh.type), s.setup), inheritedFrom: src, printName: s.printName || inh.printName || '' });
+        await save(s.id, { type: inh.type, setup: C.keepTn(C.setupForType(inh.setup, inh.type), s.setup), inheritedFrom: src, printName: s.printName || inh.printName || '', ...((s.printKdA || inh.printKdA) ? { printKdA: s.printKdA || inh.printKdA } : {}), ...((s.printKdB || inh.printKdB) ? { printKdB: s.printKdB || inh.printKdB } : {}) });
         n++;
       }
       A.toast(n ? `${n}과목에 평가 틀을 넣었어요 ✓` : '이어받을 과목이 없었어요 (이름이 같은 과목이 없거나 이미 항목이 있음)');

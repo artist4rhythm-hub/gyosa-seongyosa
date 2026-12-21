@@ -1,5 +1,6 @@
 /* ═══════════════════════════════════════════════════════════
    📒 nhp-core.js — 나학평(나의 학교생활 평가서) 핵심 계산 (v141)
+   v290 🏷 출력 꼬리표 kdOf — 과목 이름 옆 «교과 · 시험»을 칸마다 앞 · 뒤로 바꾸기(printKdA · printKdB) · 다음 학기로 이어받기
    v283 🧭 patchFor 'jump'(정한 단계로 바로 — 당겨 오기 · 일괄 단계 적용) · 묶음 번호(bid) · rvCount · lastRvIdx
    · 화면(nhp.html)과 상관없는 «계산»만 모은 곳 — 브라우저와 Node 시험에서 똑같이 돈다
    · 학기 열기(반편성 → 반 · 시간표 수업 정의 → 과목 칸) · 지난 학기 이어받기
@@ -7,7 +8,7 @@
    · 학생별 나학평 문서 모양(ReportDoc) 만들기 · 출력본(가리기 · 고치기 · 용어 바꾸기) · 영문판
    · v144 평가 틀 «세부» 칸 · 칸 너비(표 모양) · 조별 칸(학년 · 반이 섞인 칸) · 출력 디자인(표지 · 속지 모양)은 nhp-theme.js
    ═══════════════════════════════════════════════════════════ */
-import * as TH from './nhp-theme.js?v=283';      // v283 core · theme · print 는 늘 같은 주소 번호로 (파일 내용은 그대로)
+import * as TH from './nhp-theme.js?v=290';      // v283 core · theme · print 는 늘 같은 주소 번호로 (파일 내용은 그대로)
 export { TH };
 
 export const ORG = 'daniel';
@@ -23,6 +24,19 @@ export const TYPES = {
   R: { k: 'R', ko: '암송 · 읽기', short: '암송', d: '전체 제목 + 내용 1~3칸' },
 };
 export const TYPE_ORDER = ['E', 'S', 'M', 'A', 'R'];
+/* v290 출력 머리글 곁 꼬리표 («교과 · 시험») — 과목 칸마다 앞 · 뒤를 고칠 수 있게 (printKdA · printKdB)
+   · '' = 자동 (앞: 교과 / 조별 · 뒤: 평가 방식 / 조 이름) · '-' = 빼기 · 그 밖 = 적은 글 그대로 (12자 안)
+   · 둘 다 자동이면 예전과 똑같음 */
+export const KD_A = ['교과', '특별활동', '창의적 체험활동', '비교과'];
+export const KD_B = ['이수', '서술', '시험', '5단계', '활동'];
+export const KD_MAX = 12;
+export const kdClean = v => { const s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, KD_MAX); return s; };
+export function kdOf(sub, type){
+  const s = sub || {}; const g = s.grp; const a0 = kdClean(s.printKdA), b0 = kdClean(s.printKdB);
+  const a = a0 === '-' ? '' : a0 || (g ? '조별' : '교과');
+  const b = b0 === '-' ? '' : b0 || (g ? (g.name || '') : (TYPES[type] || TYPES.E).short);
+  return [a, b].filter(Boolean).join(' · ');
+}
 
 /* ── 칸 종류 — 과목 말고도 반마다 하나씩 (담임이 기본 담당) ── */
 export const KINDS = {
@@ -174,7 +188,7 @@ export function inheritSetup(p, opt){
   delete s.tn;      // 👤 v248 누구 이름이 나가는지는 학기 · 칸마다 새로 (선생님 · 학생이 바뀜)
   // 서술 칸 — «같은 글»이었던 칸은 같은 글 칸으로 남기고 글은 비운다 (개관은 학기마다 바뀜) · «개관 글도 가져오기»면 그대로
   if(Array.isArray(s.narr)) s.narr = s.narr.map(n => Object.assign({}, n, { each: isEach(n), fixed: (!isEach(n) && opt.keepOverview) ? (n.fixed || '') : '' }));
-  return { type: p.type || 'E', setup: s, printName: p.printName || '' };
+  return { type: p.type || 'E', setup: s, printName: p.printName || '', printKdA: kdClean(p.printKdA), printKdB: kdClean(p.printKdB) };      // v290 꼬리표도 이어받음
 }
 export function emptySetup(type){
   const s = { items: [], narr: [], score: null, a: null, r: null };
@@ -842,8 +856,22 @@ function scoreTable(bid0, sub, row, entry, sids0, partners, x){
 /* 특별활동 — 그 반에 해당하는 활동 (대상 반을 고르지 않았으면 모든 반)
    · 활동마다 «기본 참여»(def:'all' 모두 · 'none' 고른 학생만) → 학생별로 빠짐(no) · 더함(yes) */
 export function actsFor(lists, secId){
-  return ((lists && lists.activities) || []).filter(a => a && String(a.t || '').trim() && (!a.secs || !a.secs.length || a.secs.includes(secId)))
-    .sort((a, b) => (a.o || 0) - (b.o || 0));
+  const L = ((lists && lists.activities) || []).filter(a => a && String(a.t || '').trim() && (!a.secs || !a.secs.length || a.secs.includes(secId)));
+  const K = actDateKeys(L);
+  return L.slice().sort((a, b) => K.get(a).localeCompare(K.get(b)) || (a.o || 0) - (b.o || 0));      // v290 늘 날짜 순 — 나중에 더한 활동도 제 날짜 자리에 (같은 날은 넣은 순서)
+}
+/* 활동의 날짜 열쇠 — from(YYYY-MM-DD)이 으뜸 · 없으면 «일시» 글(d)에서 «2026.9.3» «9월 3일» «9/3»을 읽음 · 읽을 수 없으면 맨 뒤(넣은 순서)
+   해가 없는 글은 날짜가 있는 다른 활동의 해를 따르고, 2학기(8월 이후 활동이 있음)의 1 · 2월은 다음 해로 봄 */
+export function actDateKeys(list){
+  const isD = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')); const p2 = n => String(n).padStart(2, '0');
+  const rd = (list || []).map(a => { if(isD(a.from)) return { a, y: +a.from.slice(0, 4), m: +a.from.slice(5, 7), d: +a.from.slice(8, 10) };
+    const t = String(a.d || ''); let m = t.match(/(\d{4})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})/); if(m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) return { a, y: +m[1], m: +m[2], d: +m[3] };
+    m = t.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일?/) || (/(오전|오후)\s*\d/.test(t) ? null : t.match(/(?:^|[^\d.\/])(\d{1,2})\s*[.\/]\s*(\d{1,2})(?![\d])(?!\s*(?:시간|일|학기|분|교시|회|명|점|배|쪽|개|권|%))/)); if(m && +m[1] >= 1 && +m[1] <= 12 && +m[2] >= 1 && +m[2] <= 31) return { a, y: 0, m: +m[1], d: +m[2] };
+    return { a, y: -1 }; });
+  const ys = rd.filter(x => x.y > 0); const late = rd.filter(x => x.y >= 0 && x.m >= 8).length > rd.filter(x => x.y >= 0 && x.m >= 3 && x.m <= 7).length;      // 2학기 목록인가 (8월 이후 활동이 더 많음)
+  const baseY = ys.length ? Math.min.apply(null, ys.map(x => (late && x.m <= 2) ? x.y - 1 : x.y)) : 2000;
+  const K = new Map(); rd.forEach(x => { K.set(x.a, x.y < 0 ? '9999' : `${x.y > 0 ? x.y : baseY + (late && x.m <= 2 ? 1 : 0)}-${p2(x.m)}-${p2(x.d)}`); });
+  return K;
 }
 /* 동아리 · 조이클래스 줄 (v207) — 특별활동 칸 rows.<학생>.cl.<줄> = «종류\n주제\n선생님\n학기» (nhp-clubs.js 가 동아리 확정 명단에서 넣음)
    · 종류: club 동아리 참여 · joy 조이클래스 참여 · host 조이클래스를 연 학생
@@ -916,7 +944,8 @@ export function blockFor(sub, ctx){
     if(!tables.length) return null;
     const ixNote = (t === 'E' || t === 'M') && hasIx(st, row) && (ixOf(row).mark || ctx.showIx) ? [{ id: `${bid}:ix`, h: '', p: '※ ' + IX_NOTE }] : null;      // v263 출력에 알림 줄 — 학생마다 고름 (검토용 출력은 늘)
     // v144 머리글 곁 — 교과 · 방식 / 조별 · 3조 (A · C 속지에 작게)
-    const kd = sub.grp ? `조별 · ${sub.grp.name || ''}` : `교과 · ${(TYPES[t] || TYPES.E).short}`;
+    const kd = (term && term.kdOff) ? '' : kdOf(sub, t);      // 학기 설정에서 «과목명 꼬리표 모두 끄기»면 아무 칸도 안 나옴
+    //      // v290 앞 · 뒤를 칸마다 고칠 수 있음 (비우면 예전처럼 자동)
     return { id: bid, k: 'subj', h: { t: 'subj', name: sub.printName || sub.name, teacher, tid: bid + ':h', kd, grp: sub.grp ? (sub.grp.name || '') : '' }, tables, ...(ixNote ? { notes: ixNote } : {}) };
   }
   if(sub.kind === 'hr'){

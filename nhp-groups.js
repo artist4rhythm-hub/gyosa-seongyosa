@@ -1,5 +1,6 @@
 /* ═══════════════════════════════════════════════════════════
    👥 nhp-groups.js — 나학평 조별 칸 (v144 · 학기 설정 › 🧩 칸 › 👥 조별 과목)
+   · v290 조 칸을 만들 때 출력 꼬리표(printKdA · printKdB)도 바탕 칸에서 이어받음
    · 반편성 › 조 편성(groupSets)에서 짠 조마다 칸 하나 — 지혜의 계단 · 예배처럼 학년 · 반이 섞인 수업
    · 맡은 선생님 = 조 담당 · 학생 = 조원 (이 학기 나학평 반에 있는 학생만)
    · «조별 과목으로 바꾸기»: 반마다 있던 칸(작성 중인 것만)의 평가 틀 · 학생 입력을 조 칸으로 옮기고, 반마다 칸은 «빠진 칸»으로 보관
@@ -143,7 +144,7 @@ export async function makeGroupSubject(set, name, srcCells, baseId, a){
       const ids = (g.members || []).filter(x => TS.has(x));
       const ref = FS.doc(FS.collection(A.db, 'nhpSubjects'));
       const cell = finalize({ kind: 'subj', name, order, type, setup: C.keepTn(JSON.parse(JSON.stringify(setup)), null), teacherUids: (g.teachers || []).slice(), lessonIds: base ? (base.lessonIds || []) : [],
-        printName: base ? (base.printName || '') : '', secId: '__grp', termId: A.TERM.id, org: C.ORG, studentIds: ids,
+        printName: base ? (base.printName || '') : '', printKdA: base ? (base.printKdA || '') : '', printKdB: base ? (base.printKdB || '') : '', secId: '__grp', termId: A.TERM.id, org: C.ORG, studentIds: ids,
         grp: { set: set.id, gid: g.id, name: g.name || '', setName: set.name || '' }, inheritedFrom: base ? (base.inheritedFrom || '') : '' });
       ops1.push({ ref, data: Object.assign(cell, { createdAt: FS.serverTimestamp(), updatedBy: A.CU.uid }) });
       plan.push({ ref, ids });
@@ -368,7 +369,7 @@ async function syncAll(rerender){
       P.add.forEach(({ g, ids }) => {
         const ref = FS.doc(FS.collection(A.db, 'nhpSubjects')); newId['new:' + g.id] = ref.id;
         ops1.push({ ref, data: Object.assign(finalize({ kind: 'subj', name: x.r.name, order: base.order || 150, type: base.type || 'E', setup: C.keepTn(JSON.parse(JSON.stringify(base.setup || {})), null), teacherUids: (g.teachers || []).slice(),
-          lessonIds: base.lessonIds || [], printName: base.printName || '', secId: '__grp', termId: A.TERM.id, org: C.ORG, studentIds: ids,
+          lessonIds: base.lessonIds || [], printName: base.printName || '', printKdA: base.printKdA || '', printKdB: base.printKdB || '', secId: '__grp', termId: A.TERM.id, org: C.ORG, studentIds: ids,
           grp: { set: x.set.id, gid: g.id, name: g.name || '', setName: x.set.name || '' } }), { createdAt: FS.serverTimestamp(), updatedBy: A.CU.uid }) });
         n++;
       });
