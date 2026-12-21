@@ -120,7 +120,7 @@ const MENU = [
     icon: 'forum',
     items: [
       { key:'message', label:'쪽지함', sub:'받은 쪽지 · 보낸 쪽지 · 새 쪽지', icon:'mail', href:'message.html',
-        desc:'받은 쪽지 · 보낸 쪽지',
+        desc:'받은 쪽지(종류별 정리함 — 사람 쪽지 · 경비 · 출결 · 결재 …) · 보낸 쪽지',
         tabs:['받은 쪽지','보낸 쪽지','새 쪽지'],
         badge:'message' },
       { key:'board', label:'게시판', sub:'기관별 · 전체 게시판 — 글 · 댓글', icon:'push_pin', href:'board.html',
