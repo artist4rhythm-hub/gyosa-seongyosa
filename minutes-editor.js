@@ -7,6 +7,7 @@
    · 📝 v179 «내 임시 저장» — 쓰는 동안 저절로(자동 저장) · «임시 저장»으로 나만 보게 두었다가 «게시»
      보관함 mtgDrafts/{내 uid}_{회의록 id} — 쓴 사람만 읽고 씀 (보안 규칙 v48) · 이 기기(localStorage)에도 한 벌
    ═══════════════════════════════════════════════════════════ */
+import * as LV from './minutes-live.js?v=291';      // 🔴 v291 실시간 회의 — 작성자만 쓰고, 참석자는 보면서 이모지 · 의견
 import * as TB from './minutes-table.js?v=251';      // 📊 v251 표 고치기 — 여러 칸 고르기 · 합치기 · 복사 · 끌어 옮기기 · 시간표
 import { sanitizeInline, sanitizeTableHTML, cleanEditedTable, pdfPages, xlsxTable, FILE_MAX, readAsDataURL, cleanInlineCached, cleanTableCached } from './minutes-files.js';
 
@@ -280,6 +281,7 @@ export async function openEditor(ctx, m, opts){
   window.__mtDirty = false;
   paint();
   await checkDraft(opts.draftDoc);
+  if(ED){ const E = ED; LV.wInit(X, E, collect, R, () => { if(ED === E && E.isNew) dirty(); }); }      // 새 회의록은 시작하면 «내 임시 저장»도 남김 (닫았다가 이어 쓸 수 있게)      // 🔴 v291 실시간 회의 단추 (내가 켜 둔 회의가 있으면 이어짐)
   if(!isNew) X.FS.updateDoc(X.FS.doc(X.db, COL().m, ED.id), { editing: { uid: X.CU.uid, name: X.CU.name || '', at: Date.now() } }).catch(()=>{});
 }
 function lastOf(org, type){
@@ -331,6 +333,7 @@ function paint(){
       <div class="tt"><b>${ED.isNew ? '새 회의록' : '회의록 고치기'}</b><span id="ed-saved">${ED.isNew ? '쓰는 동안 «내 임시 저장»에 저절로 남아요 · 게시하기 전엔 나만 보여요' : `${esc(C.fmtMDY(ED.date))} ${esc(C.titleOf(ED))} · 고친 것은 게시하기 전엔 나만 보여요`}</span></div>
       <div class="mt-sp"></div>
       ${agOn() ? `<button class="mt-btn ag-tg" data-e="agtog" id="ed-agtg" aria-controls="ed-ag" title="올라온 안건 — 보면서 쓰기">📮<span class="lb"> 안건</span> <b></b></button>` : ''}
+      <span id="ed-lvw"></span>
       <button class="mt-btn" data-e="preview" title="문서로 미리보기">👁<span class="lb"> 문서로 미리보기</span></button>
       <button class="mt-btn" data-e="keep" title="게시하지 않고 나만 보이게 두기 — 목록 위 «내 임시 저장»에서 이어서 써요">📝<span class="lb"> 임시 저장</span></button>
       <span class="ed-jdw"></span><button class="mt-btn p" data-e="save">${pubLabel()}</button></div>
@@ -361,6 +364,7 @@ function paint(){
   jdCheck();
   paintAtt(); paintCont(); renumAll(); note();
   bind(); fit(); paintAg();
+  LV.wPaint();      // 🔴 v291
 }
 /* ═══ 📐 v180 편집기 폭에 맞추기 — 넓으면 안건 창을 옆에 · 좁으면 머리를 한 줄로 ═══ */
 let RO = null, FIT_RS = null;
@@ -713,6 +717,7 @@ function lineRect(){
 }
 function dirty(){
   ED.dirty = true; window.__mtDirty = true;
+  LV.wTouch();      // 🔴 v291 실시간 회의 중이면 참석자 화면에도
   clearTimeout(ED._dt); ED._dt = setTimeout(saveDraft, 1200);
   /* 📝 v179 자동 저장 — 손을 멈추고 3초 뒤 (계속 쓰는 중이면 20초마다) «내 임시 저장»에 */
   clearTimeout(ED._st);
@@ -782,6 +787,9 @@ async function onClick(e){
   const act = b.dataset.e, et = topicOfEvent(e), C = X.C;
   switch(act){
     case 'cancel': return cancel();
+    case 'live': return LV.wStart();            // 🔴 v291
+    case 'liveops': return LV.wOps();
+    case 'liveend': { if(confirm('실시간 회의를 마칠까요?\n\n참석자 화면이 닫혀요. 쓰던 내용은 그대로 있고, «게시»해야 회의록으로 모두에게 보여요.')) LV.wEnd(); return; }
     case 'agtog': { const ed = R.querySelector('.ed');   // 📮 v180
       if(ed.classList.contains('wide')){ const on = ed.classList.contains('ag-side'); try{ localStorage.setItem(AGP, on ? 'closed' : 'open'); }catch(_){} }
       else ed.classList.toggle('ag-drawer');
@@ -1357,6 +1365,7 @@ function watchSrv(E){
 function discardDraft(E){
   E = E || ED; if(!E) return Promise.resolve();
   E._dead = true; clearTimeout(E._st); clearTimeout(E._dt); stopWatch(E);
+  if(E === ED) LV.wEnd('drop');      // 🔴 v291 버리면 실시간 회의도 마침
   dropLocal(E);
   return X.FS.deleteDoc(SREF(E)).catch(() => {});
 }
@@ -1432,6 +1441,7 @@ export function closeEditor(){
   if(!ED) return;
   const E = ED;
   clearTimeout(E._dt); clearTimeout(E._st); stopWatch(E);
+  LV.wStop();      // 🔴 v291 회의는 켜 둔 채 손만 뗌 (다시 들어오면 이어짐)
   if(!E.saving){   // 게시하는 중이면 그쪽이 마무리 (임시 저장을 다시 만들지 않게)
     saveDraft();
     if(E.dirty && !E._dead && !E._pend) srvSave('quiet').then(ok => { if(!ok && E.dirty && !E._dead) X.toast('«내 임시 저장»에 남기지 못했어요 — 이 기기에는 남아 있어요 (목록 위 «이 기기에만»)', 'err'); });
@@ -1459,6 +1469,7 @@ function cancel(){
 function leave(){
   if(!ED) return;
   clearTimeout(ED._dt); clearTimeout(ED._st); stopWatch(ED);
+  LV.wStop();
   const id = ED.isNew ? '' : ED.id;
   if(!ED.isNew) X.FS.updateDoc(X.FS.doc(X.db, COL().m, id), { editing: null }).catch(()=>{});
   ED.dirty = false; window.__mtDirty = false; window.onbeforeunload = null;
@@ -1509,6 +1520,8 @@ async function save(force){
     const jd = !!(E.jdAvail && E.jd && E.org !== 'lead');      // 📣 v266 누른 그 순간의 체크대로
     const saved = await persist(X, E.id, d, { baseRev: E.baseRev, force: !!force, isNew: E.isNew });
     if(jd && saved && typeof X.published === 'function'){ try{ X.published(E.id, saved, { edited: !E.isNew || (saved.rev || 1) > 1 }); }catch(_){} }   // 📣 v266 체크했을 때만 잔디 알림 (일반 회의록만 · 기다리지 않음)
+    if(E === ED) LV.wEnd('pub'); else LV.endMine({ db: X.db, FS: X.FS, CU: X.CU, LEAD: E.org === 'lead' }, E.id);      // (게시하는 사이 다른 화면으로 갔어도 마침)
+    //                                   // 🔴 v291 게시하면 실시간 회의도 마침 (기다리지 않음 — 게시가 멈추지 않게)
     discardDraft(E);                                                 // 📝 v179 게시했으면 «내 임시 저장»은 지움
     E.dirty = false; window.__mtDirty = false; window.onbeforeunload = null;
     X.toast(E.isNew ? '게시했어요 ✓' : '고친 것을 게시했어요 ✓');
