@@ -91,7 +91,7 @@ async function printOut(){
   const doc = { lang: 'ko', cover: { term: C.termLabel(A.TERM), cls: who, grade: '', name: '', hr: '' }, blocks: B.blocks };
   window.showLoading && showLoading('인쇄 모양을 만드는 중…');
   try{
-    const po = { cover: false, noStrip: true, sign: { on: false }, footR: '특별활동 · ' + who };
+    const po = { cover: false, noStrip: true, sign: { on: false }, wm: '', footR: '특별활동 · ' + who };
     const pages = await A.pagesOf(doc, po);
     window.hideLoading && hideLoading();
     A.showPages(pages, `🎉 특별활동 — ${esc(C.termLabel(A.TERM))} · ${esc(who)}`, doc, { suffix: '특별활동', pageOpt: po });

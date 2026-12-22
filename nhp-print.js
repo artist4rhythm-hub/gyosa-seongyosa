@@ -11,8 +11,12 @@
        - 쪽을 넘겨 이어지는 칸은 새 쪽 맨 위에 «03 국어 · 이어서» 작은 제목 (어느 칸이 이어지는지 바로 보이게)
        - «교과 학습활동» 같은 큰 제목은 다음 칸과 함께 쪽을 넘김 (쪽 끝에 홀로 남지 않게)
        - 브라우저 인쇄에서 쪽 높이를 A4보다 아주 조금 작게 — 쪽 끝이 다음 장 맨 위로 밀려 잘리지 않게
+   v294 쪽 안의 남는 자리를 고르게 (현우님 «B-2») + 교표 워터마크
+       - 쪽을 다 나눈 뒤, 쪽마다 남는 자리를 과목 사이 → 긴 글 줄 사이 → 표 줄 높이 차례로 나눔 (글 · 글자 크기 · 차례 · 쪽 수는 그대로)
+       - 많이 남는 쪽(5분의 1 넘게)은 위로 모으고 조금만 넉넉히, 나머지는 아래 여유로
+       - 교표만 모든 속지 가운데에 아주 연하게 (opt.wm · 표지와 검토용 출력에는 없음)
    ═══════════════════════════════════════════════════════════ */
-import * as C from './nhp-core.js?v=290';      // v283 핵심 계산 파일이 바뀌어 주소만 새로 (이 파일의 동작은 그대로)
+import * as C from './nhp-core.js?v=294';      // v283 핵심 계산 파일이 바뀌어 주소만 새로 (이 파일의 동작은 그대로)
 const TH = C.TH;
 
 export const PAGE = { w: 794, h: 1123, m: 57, foot: 22 };   // A4 · 여백 15mm
@@ -41,6 +45,7 @@ export const PAGE_CSS = `
   #np-print-root .np:last-child{page-break-after:auto;break-after:auto}
 }
 #np-print-root{display:none}
+.np .np-wm{position:absolute;left:${(PAGE.w - 420) / 2}px;top:${Math.round((PAGE.h - 452) / 2)}px;width:420px;height:auto;opacity:.055;pointer-events:none;z-index:3;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .np .np-mk{position:absolute;left:-60px;right:-60px;top:44%;text-align:center;transform:rotate(-26deg);font:800 96px/1 'Noto Sans KR','Malgun Gothic',sans-serif;letter-spacing:14px;color:rgba(192,57,43,.11);pointer-events:none;z-index:4}
 .np .np-mkb{position:absolute;right:${PAGE.m}px;top:${PAGE.m - 34}px;font:700 10px/18px 'Noto Sans KR','Malgun Gothic',sans-serif;color:#B03A2E;background:#FDEDEC;border:1px solid #E6B0AA;border-radius:4px;padding:0 8px;z-index:5}
 ` + TH.CHROME_CSS + TH.COVER_CSS;
@@ -129,7 +134,7 @@ function contHeadHTML(b, lang, no, theme){
 }
 
 /* ═══ 쪽 나누기 — 문서 하나 → 쪽 요소들 ═══
-   opt = { cover:true|false, coverKey:'cc1'…'old', inner:'old'|'a'|'c', shade:'0'|'1'|'2' (v145 음영), sign:{on,…}, draft, coverImg, logoImg, footL, footR(예전 모양), noStrip · mark · markBand (v255 검토용) } */
+   opt = { cover:true|false, coverKey:'cc1'…'old', inner:'old'|'a'|'c', shade:'0'|'1'|'2' (v145 음영), sign:{on,…}, draft, coverImg, logoImg, footL, footR(예전 모양), noStrip · mark · markBand (v255 검토용), wm:'그림 주소' (v294 교표 워터마크), even:false (v294 간격 나누기 끄기) } */
 export async function paginate(doc, opt){
   doc = C.polish(doc);      // 🗂 v221 옮겨 온 원본은 그릴 때만 다듬음 (머리 줄 · 목록 제목 가운데 · 긴 서술 줄 나눔)
   opt = opt || {};
@@ -178,6 +183,7 @@ export async function paginate(doc, opt){
     host.appendChild(p); pages.push(p);
     await imgsReady(p);
   }
+  const wmImg = opt.wm && !opt.mark ? await wmLoad(opt.wm) : null;      // v294 교표 워터마크 (그림을 못 받으면 워터마크만 빠지고 출력은 그대로)
   THEME = theme;                    // v184 마지막 기다림 뒤에 — 두 번 겹쳐 그려도 속지 모양이 섞이지 않게 (여기부터 끝까지 기다림 없음)
   let inner = newPage();
   if(theme !== 'old' && !opt.noStrip) inner.appendChild(el(TH.infoStripHTML(doc, theme)));     // 🖨 v255 검토용 «칸마다» 출력은 학생 정보 줄 없음     // 첫 쪽 학생 정보 줄
@@ -330,8 +336,10 @@ export async function paginate(doc, opt){
     pin.querySelectorAll(':scope > section.cont').forEach(s => { if(s.childElementCount === 1 && s.firstElementChild.classList.contains('nhc')) s.remove(); });
     if(!pin.childElementCount){ p.remove(); pages.splice(i, 1); }
   }
-  // 쪽 번호
   const body = pages.filter(p => !p.classList.contains('np-cover'));
+  if(opt.even !== false) body.forEach(p => evenOut(p.querySelector('.np-in'), IH - 30, usedOf));      // v294 남는 자리 고르게 — 한 줄(24px)은 늘 남겨 둠 (다른 컴퓨터 · 인쇄에서 줄이 하나 늘어도 쪽 끝이 잘리지 않게)
+  if(wmImg) body.forEach(p => p.appendChild(wmImg.cloneNode()));
+  // 쪽 번호
   body.forEach((p, i) => {
     if(theme !== 'old'){ const fx = p.querySelector('.np-fx'); if(fx) fx.outerHTML = TH.footHTML(theme, doc, i + 1, body.length, { draft: opt.draft }); return; }
     const f = p.querySelectorAll('.np-ft span');
@@ -345,6 +353,39 @@ export async function paginate(doc, opt){
   pages.forEach(p => p.remove());
   THEME = 'old';
   return pages;
+}
+
+/* 워터마크 그림 — 한 번만 받아 모든 학생이 함께 씀 · 6초 안에 못 받으면 이번에는 빼고, 다음 출력 때 다시 받아 봄 */
+const WM = new Map();
+function wmLoad(src){
+  const c = WM.get(src); if(c && Date.now() < c.until) return c.p;
+  const im = new Image(); im.className = 'np-wm'; im.alt = ''; im.src = src; const e = { until: Infinity };
+  e.p = Promise.race([im.decode().then(() => im, () => null), new Promise(r => setTimeout(() => r(null), 6000))]).then(x => { if(!x) e.until = Date.now() + 60000; return x; });
+  WM.set(src, e); return e.p;
+}
+/* v294 쪽 안의 남는 자리 나누기 — 과목 사이 → 긴 글의 줄 사이 → 표 줄 높이 → (꽉 채울 쪽만) 과목 사이 한 번 더
+   한 가지를 넓힐 때마다 다시 재고, 조금이라도 넘치면 그 쪽은 처음 모습으로 되돌린다 (쪽 끝이 잘리는 일은 없게) */
+const EVEN = { few: { gap: 32, lh: .25, row: 6, more: 0 }, full: { gap: 22, lh: .25, row: 9, more: 62 }, strip: .35 };
+function evenOut(inner, lim, usedOf){
+  const start = lim - usedOf(inner); if(start < 8) return;
+  const undo = [], set = (e, k, v) => { undo.push([e, k, e.style[k]]); e.style[k] = v; };
+  const back = n => { while(undo.length > n){ const [e, k, v] = undo.pop(); e.style[k] = v; } };
+  const M = start > lim * .2 ? EVEN.few : EVEN.full;
+  let S = start; const again = () => { S = lim - usedOf(inner); return S; };
+  // 큰 제목(«교과 학습활동») 바로 아래는 벌리지 않음 · 첫 쪽 학생 정보 줄 아래는 조금만
+  const gaps = Array.from(inner.children).slice(0, -1).filter(c => !c.classList.contains('ns')).map(c => ({ c, w: c.classList.contains('nis') ? EVEN.strip : 1 }));
+  const W = gaps.reduce((a, g) => a + g.w, 0);
+  const gap = cap => { if(!W || S <= 1 || !cap) return; const g = Math.min(cap, S / W); gaps.map(x => parseFloat(getComputedStyle(x.c).marginBottom) || 0).forEach((m, i) => set(gaps[i].c, 'marginBottom', (m + g * gaps[i].w).toFixed(2) + 'px')); again(); };
+  gap(M.gap);
+  const long = Array.from(inner.querySelectorAll('tr:not(.hd) td, .nn')).filter(e => e.textContent.trim().length >= 80);
+  if(long.length && S > 12){
+    const base = long.map(e => { const cs = getComputedStyle(e); return (parseFloat(cs.lineHeight) || 0) / (parseFloat(cs.fontSize) || 1); });
+    for(const add of [M.lh, M.lh / 2]){ const n = undo.length; long.forEach((e, i) => { if(base[i]) set(e, 'lineHeight', (base[i] + add).toFixed(3)); }); if(again() >= 0) break; back(n); again(); }
+  }
+  const rows = Array.from(inner.querySelectorAll('tr:not(.hd)'));
+  if(rows.length && S > 1){ const r = Math.min(M.row, S / rows.length); rows.map(t => t.getBoundingClientRect().height).forEach((h, i) => set(rows[i], 'height', (h + r).toFixed(2) + 'px')); again(); }
+  gap(M.more);
+  if(S < -.5) back(0);
 }
 
 /* 인쇄 — 쪽 요소들을 인쇄 전용 자리에 놓고 브라우저 인쇄 */

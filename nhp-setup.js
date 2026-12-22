@@ -6,7 +6,7 @@
    ═══════════════════════════════════════════════════════════ */
 import * as IMP from './nhp-import.js?v=220';
 import * as GRP from './nhp-groups.js?v=290';
-import * as KEEP from './nhp-keep.js?v=290';
+import * as KEEP from './nhp-keep.js?v=294';
 import * as ACTS from './nhp-acts.js?v=238';
 
 let A = null, C = null, esc = null, FS = null;
@@ -1287,7 +1287,7 @@ function langHTML(){
 /* ── 🖨 출력 모양 (v144) — 표지 · 속지 · 마지막 확인 칸 (nhpConfig/main.print · 모든 학기 기본) ── */
 let PRT = null;
 let CFG0 = {};      // ⏱ v211 화면을 열 때의 nhpConfig/main — 저장 전에 화면이 A.CFG 를 바로 고치므로 «직전» 값은 여기서
-function printSummary(){ const d = C.TH.pick(A.CFG); return `표지 ${C.TH.coverLabel(d.cover)} · 속지 ${C.TH.innerLabel(d.inner)}${d.inner !== 'old' ? ' · 음영 ' + C.TH.shadeLabel(d.shade) : ''}${d.sign && d.sign.on ? ' · 확인 칸' : ''}`; }
+function printSummary(){ const d = C.TH.pick(A.CFG); return `표지 ${C.TH.coverLabel(d.cover)} · 속지 ${C.TH.innerLabel(d.inner)}${d.inner !== 'old' ? ' · 음영 ' + C.TH.shadeLabel(d.shade) : ''}${d.sign && d.sign.on ? ' · 확인 칸' : ''}${d.wm ? '' : ' · 워터마크 끔'}`; }
 /* 음영 보기 — 예시 5단계 표 (가상 글) */
 function shadeSampleHTML(){
   const inner = PRT.inner || C.TH.innerForCover(PRT.cover);
@@ -1309,7 +1309,7 @@ function sampleDoc(){
 }
 function printPaneHTML(){
   const cur = C.TH.pick(A.CFG);
-  PRT = PRT || { cover: cur.cover, inner: ((A.CFG.print || {}).inner) || '', shade: cur.shade, sign: Object.assign({ on: false, title: '학교장', principal: '', dateText: '' }, (A.CFG.print || {}).sign || {}) };
+  PRT = PRT || { cover: cur.cover, inner: ((A.CFG.print || {}).inner) || '', shade: cur.shade, wm: cur.wm, sign: Object.assign({ on: false, title: '학교장', principal: '', dateText: '' }, (A.CFG.print || {}).sign || {}) };
   const doc = sampleDoc();
   const tile = c => `<label class="cv-tile${PRT.cover === c.k ? ' on' : ''}" title="${esc(c.d)}"><input type="radio" name="prt-cover" value="${esc(c.k)}"${PRT.cover === c.k ? ' checked' : ''}>
       <span class="cv-mini">${c.k === 'old' ? `<span class="cv-old"><img src="${esc(A.COVER)}" alt=""><b>${esc(doc.cover.term)}</b><small>${esc(doc.cover.cls)} ${esc(doc.cover.grade)} 이름 : ${esc(doc.cover.name)}</small></span>` : `<span class="np cv-np">${C.TH.coverHTML(doc, c.k, { emblem: A.LOGO, contents: C.TH.contentsOf(doc, C.KEY_HEAD) })}</span>`}</span>
@@ -1324,6 +1324,8 @@ function printPaneHTML(){
     <div class="nh-sec">🎨 <b>표 음영</b> <small>모든 표 — 머리 줄 · 이름 칸은 옅게, 줄이 둘 이상이면 한 줄 걸러 더 옅게 · 선은 옅게 — 읽기 편하게 (흑백 프린터에서는 옅은 회색)</small></div>
     <div class="pk">${C.TH.SHADES.map(x => `<label class="ck" style="margin-right:14px" title="${esc(x.d)}"><input type="radio" name="prt-shade" value="${esc(x.k)}"${PRT.shade === x.k ? ' checked' : ''}><b>${esc(C.TH.optText(x))}</b> <small style="color:var(--ink-3)">${esc(x.d)}</small></label>`).join('')}</div>
     <div data-shpv>${shadeSampleHTML()}</div>
+    <div class="nh-sec">🛡 <b>교표 워터마크</b> <small>모든 속지 가운데에 교표를 아주 연하게 — 표지와 검토용 출력에는 넣지 않아요</small></div>
+    <label class="ck"><input type="checkbox" data-prwm${PRT.wm !== false ? ' checked' : ''}>넣기</label>
     <div class="nh-sec">✍️ <b>마지막 «확인» 칸</b> <small>«위와 같이 … 학교생활을 평가합니다» · 날짜 · 담임 / 학교장 이름과 도장 자리</small></div>
     <label class="ck"><input type="checkbox" data-prs="on"${PRT.sign.on ? ' checked' : ''}>넣기</label>
     <div class="frow" style="margin-top:6px"><div class="fl" style="max-width:160px"><label>두 번째 이름 칸</label><input class="nh-in" data-prs="title" value="${esc(PRT.sign.title || '학교장')}"></div>
@@ -1451,11 +1453,12 @@ function bindPrint(el){
     if(x.dataset.tn !== undefined || x.dataset.tnc !== undefined){ tnChange(x); return; }      // 🙍 v218 과목별 선생님 이름 — 바로 저장 (출력 모양 저장과 따로)
     if(x.name === 'prt-cover'){ PRT.cover = x.value; box.innerHTML = printPaneHTML(); return; }
     if(x.name === 'prt-inner' || x.name === 'prt-shade'){ PRT[x.name === 'prt-inner' ? 'inner' : 'shade'] = x.value; const pv = box.querySelector('[data-shpv]'); if(pv) pv.innerHTML = shadeSampleHTML(); return; }
+    if(x.dataset.prwm !== undefined){ PRT.wm = x.checked; return; }      // v294 교표 워터마크
     if(x.dataset.prs){ PRT.sign[x.dataset.prs] = x.type === 'checkbox' ? x.checked : x.value.trim(); }
   };
 }
 async function savePrint(){
-  const patch = { print: { cover: PRT.cover, inner: PRT.inner || '', shade: PRT.shade || '1', sign: Object.assign({}, PRT.sign) }, updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid };
+  const patch = { print: { cover: PRT.cover, inner: PRT.inner || '', shade: PRT.shade || '1', wm: PRT.wm !== false, sign: Object.assign({}, PRT.sign) }, updatedAt: FS.serverTimestamp(), updatedBy: A.CU.uid };
   try{ await FS.setDoc(FS.doc(A.db, 'nhpConfig', 'main'), patch, { merge: true }); if(A.keep) A.keep('cfg', { print: CFG0.print === undefined ? null : CFG0.print }, '출력 모양'); A.CFG.print = patch.print; CFG0 = JSON.parse(JSON.stringify(A.CFG)); A.SEL = null; A.toast('출력 모양을 저장했어요 ✓'); PANE = 'print'; rerender(); }
   catch(e){ A.toast('저장하지 못했어요 — ' + A.errText(e), 'err'); }
 }
@@ -1463,17 +1466,18 @@ async function printSample(){
   const t = A.TERM; const sec = (t.sections || [])[0]; const sid = sec && (sec.students || [])[0];
   if(!sid) return A.toast('미리볼 학생이 없어요.', 'err');
   window.showLoading && showLoading('예시를 만드는 중…');
+  const keep = A.SEL, cfg0 = A.CFG.print;
   try{
     const doc = await A.liveDoc(sec.id, sid);
     const over = { cover: PRT.cover, inner: PRT.inner || C.TH.innerForCover(PRT.cover) };
-    const keep = A.SEL; A.SEL = over;
-    const cfg0 = A.CFG.print; A.CFG.print = { cover: PRT.cover, inner: PRT.inner || '', sign: PRT.sign };
+    A.SEL = over;
+    A.CFG.print = { cover: PRT.cover, inner: PRT.inner || '', shade: PRT.shade || '1', wm: PRT.wm !== false, sign: PRT.sign };      // v294 음영 · 워터마크도 고른 대로 미리보기
     const pages = await A.pagesOf(doc, { draft: true });
     A.CFG.print = cfg0;
     window.hideLoading && hideLoading();
-    A.showPages(pages, `예시 — ${esc(doc.cover.name)} (저장 전 모양)`, doc, { draft: true, pageOpt: { draft: true } });
-    A.SEL = keep;
+    A.showPages(pages, `예시 — ${esc(doc.cover.name)} (저장 전 모양)`, doc, { draft: true, pageOpt: { draft: true, wm: PRT.wm !== false ? A.WM : '' } });
   }catch(e){ window.hideLoading && hideLoading(); A.toast('만들지 못했어요 — ' + A.errText(e), 'err'); }
+  finally{ A.SEL = keep; A.CFG.print = cfg0; }      // v294 만들다 실패해도 고르던 모양이 남지 않게
 }
 function importCardHTML(){
   if(!(A.CU.role === 'super' || A.isMgr)) return '';

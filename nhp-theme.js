@@ -58,7 +58,7 @@ export function pick(cfg, over){
   const cover = coverOf(p.cover).k;
   const inner = p.inner ? innerOf(p.inner).k : innerForCover(cover);
   const sh = String(p.shade == null ? DEF.shade : p.shade);
-  return { cover, inner, shade: SHADES.some(x => x.k === sh) ? sh : DEF.shade, sign: p.sign || null };
+  return { cover, inner, shade: SHADES.some(x => x.k === sh) ? sh : DEF.shade, sign: p.sign || null, wm: p.wm !== false };      // v294 wm = 교표 워터마크 (따로 끄지 않으면 켜짐)
 }
 
 /* ═══ 12칸 격자 ═══ */
