@@ -6,8 +6,7 @@
    · 인쇄와 PDF가 같은 쪽을 쓴다 (화면에서 본 그대로 나온다)
    · v144 표지 모양(opt.cover) · 속지 모양(opt.inner: old · a · c) — A · C 는 쪽 머리 · 첫 쪽 학생 정보 줄 · 바닥 쪽 번호가 따로
    · v184 쪽 넘김 다듬기
-       - 작은 칸(쪽의 절반 이하 — 교과 하나 · 특별활동 · 도서 …)은 쪽을 넘기지 않고 통째로 다음 쪽으로
-       - 큰 칸도 쪽 끝 남은 자리가 좁으면(25% 미만) 다음 쪽에서 시작 — 제목 + 한두 줄만 쪽 끝에 남지 않게
+       - v296 과목은 두 쪽에 걸치지 않음 — 다 안 들어가면 크기와 상관없이 통째로 다음 쪽 (한 쪽보다 긴 칸만 새 쪽부터 나눔)
        - 쪽을 넘겨 이어지는 칸은 새 쪽 맨 위에 «03 국어 · 이어서» 작은 제목 (어느 칸이 이어지는지 바로 보이게)
        - «교과 학습활동» 같은 큰 제목은 다음 칸과 함께 쪽을 넘김 (쪽 끝에 홀로 남지 않게)
        - 브라우저 인쇄에서 쪽 높이를 A4보다 아주 조금 작게 — 쪽 끝이 다음 장 맨 위로 밀려 잘리지 않게
@@ -16,7 +15,7 @@
        - 많이 남는 쪽(5분의 1 넘게)은 위로 모으고 조금만 넉넉히, 나머지는 아래 여유로
        - 교표만 모든 속지 가운데에 아주 연하게 (opt.wm · 표지와 검토용 출력에는 없음)
    ═══════════════════════════════════════════════════════════ */
-import * as C from './nhp-core.js?v=295';      // v283 핵심 계산 파일이 바뀌어 주소만 새로 (이 파일의 동작은 그대로)
+import * as C from './nhp-core.js?v=296';      // v283 핵심 계산 파일이 바뀌어 주소만 새로 (이 파일의 동작은 그대로)
 const TH = C.TH;
 
 export const PAGE = { w: 794, h: 1123, m: 57, foot: 22 };   // A4 · 여백 15mm
@@ -196,19 +195,17 @@ export async function paginate(doc, opt){
     const parts = C.blockParts(b, lang, nos[b.id], false, theme);
     const secCls = b.k === 'sec' ? 'nb ns' : b.k === 'subj' ? 'nb nsub' : 'nb';
     const hasBody = (b.tables || []).length > 0 || parts.notes.length > 0;
-    // v184 칸 통째로 — 지금 쪽에 다 들어가면 그대로 · 작은 칸(쪽의 절반 이하)이나 쪽 끝 남은 자리가 좁으면(25% 미만) 다음 쪽에 통째로
+    // v296 과목은 두 쪽에 걸치지 않는다 (현우님) — 지금 쪽에 다 안 들어가면 언제나 다음 쪽에 통째로
+    //      빈 쪽에도 조금 넘치면 줄 사이 · 칸 여백만 좁혀 한 쪽에 담고(글자 크기는 그대로), 한 쪽보다 훨씬 긴 칸만 새 쪽부터 «이어서»로 나눈다
     if(hasBody){
       const whole = el(`<section class="${secCls}">${parts.head}${(b.tables || []).map(t => C.tableHTML(t, false, theme)).join('')}${parts.notes.join('')}</section>`);
       inner.appendChild(whole);
       if(fits(inner)){ carry = null; continue; }
-      const h = whole.getBoundingClientRect().height;
       whole.remove();
-      const room = IH - 6 - usedOf(inner);
-      if(!freshPage(inner) && (h <= IH * 0.5 || room < IH * 0.25)){
-        toNewPage(); inner.appendChild(whole);
-        if(fits(inner)){ carry = null; continue; }
-        whole.remove();                 // 한 쪽보다 큰 칸 — 새 쪽에서부터 나눠 담는다
-      }
+      if(!freshPage(inner)) toNewPage();
+      inner.appendChild(whole);
+      if(fits(inner) || tighten(whole, () => fits(inner), IH)){ carry = null; continue; }
+      whole.remove();                 // 한 쪽보다 큰 칸 — 새 쪽에서부터 나눠 담는다
     }
     let sec = el(`<section class="${secCls}"></section>`);
     const head = el(parts.head);
@@ -366,21 +363,34 @@ function wmLoad(src){
   e.p = Promise.race([im.decode().then(() => im, () => null), new Promise(r => setTimeout(() => r(null), 6000))]).then(x => { if(!x) e.until = Date.now() + 60000; return x; });
   WM.set(src, e); return e.p;
 }
+/* v296 한 쪽을 조금 넘는 과목 — 칸 위아래 여백과 줄 사이만 차례로 좁혀 한 쪽에 담아 봄 (안 되면 처음 모습으로) */
+function tighten(sec, ok, IH){
+  const h0 = sec.getBoundingClientRect().height; if(h0 > IH * 1.35) return false;
+  const T = Array.from(sec.querySelectorAll('td,.nn')).map(e => { const cs = getComputedStyle(e); return { e, t: parseFloat(cs.paddingTop) || 0, b: parseFloat(cs.paddingBottom) || 0, l: (parseFloat(cs.lineHeight) || 0) / (parseFloat(cs.fontSize) || 1), s: [e.style.paddingTop, e.style.paddingBottom, e.style.lineHeight] }; });
+  for(const [p, l] of [[.7, 1.5], [.45, 1.42], [.25, 1.35]].concat(h0 <= IH - 6 ? [[.1, 1.28]] : [])){      // 혼자면 한 쪽에 들어가는 칸(첫 쪽 학생 정보 줄 때문에 넘침)은 한 번 더
+    T.forEach(x => { x.e.style.paddingTop = (x.t * p).toFixed(2) + 'px'; x.e.style.paddingBottom = (x.b * p).toFixed(2) + 'px'; if(x.l > l) x.e.style.lineHeight = String(l); });
+    if(ok()){ sec.dataset.tight = '1'; return true; }
+  }
+  T.forEach(x => { [x.e.style.paddingTop, x.e.style.paddingBottom, x.e.style.lineHeight] = x.s; });
+  return false;
+}
 /* v294 쪽 안의 남는 자리 나누기 — 과목 사이 → 긴 글의 줄 사이 → 표 줄 높이 → (꽉 채울 쪽만) 과목 사이 한 번 더
    한 가지를 넓힐 때마다 다시 재고, 조금이라도 넘치면 그 쪽은 처음 모습으로 되돌린다 (쪽 끝이 잘리는 일은 없게) */
-const EVEN = { few: { gap: 32, lh: .25, row: 6, more: 0 }, full: { gap: 22, lh: .25, row: 9, more: 62 }, strip: .35 };
+const EVEN = { few: { gap: 32, lh: .25, row: 6, more: 0 }, mid: { gap: 50, row: 9 }, full: { gap: 22, lh: .25, row: 9, more: 62 }, strip: .35 };
 function evenOut(inner, lim, usedOf){
   const start = lim - usedOf(inner); if(start < 8) return;
   const undo = [], set = (e, k, v) => { undo.push([e, k, e.style[k]]); e.style[k] = v; };
   const back = n => { while(undo.length > n){ const [e, k, v] = undo.pop(); e.style[k] = v; } };
-  const M = start > lim * .2 ? EVEN.few : EVEN.full;
+  // v296 다음 과목이 통째로 넘어가 남은 자리 — 5분의 1을 막 넘으면 넉넉히(50px), 절반 가까이 비면 덜(32px) 벌림 (갑자기 달라지지 않게)
+  const q = Math.min(1, Math.max(0, (start / lim - .2) / .25)), few = EVEN.few, mid = EVEN.mid;
+  const M = start > lim * .2 ? { gap: mid.gap + (few.gap - mid.gap) * q, lh: few.lh, row: mid.row + (few.row - mid.row) * q, more: 0 } : EVEN.full;
   let S = start; const again = () => { S = lim - usedOf(inner); return S; };
   // 큰 제목(«교과 학습활동») 바로 아래는 벌리지 않음 · 첫 쪽 학생 정보 줄 아래는 조금만
   const gaps = Array.from(inner.children).slice(0, -1).filter(c => !c.classList.contains('ns')).map(c => ({ c, w: c.classList.contains('nis') ? EVEN.strip : 1 }));
   const W = gaps.reduce((a, g) => a + g.w, 0);
   const gap = cap => { if(!W || S <= 1 || !cap) return; const g = Math.min(cap, S / W); gaps.map(x => parseFloat(getComputedStyle(x.c).marginBottom) || 0).forEach((m, i) => set(gaps[i].c, 'marginBottom', (m + g * gaps[i].w).toFixed(2) + 'px')); again(); };
   gap(M.gap);
-  const long = Array.from(inner.querySelectorAll('tr:not(.hd) td, .nn')).filter(e => e.textContent.trim().length >= 80);
+  const long = Array.from(inner.querySelectorAll('tr:not(.hd) td, .nn')).filter(e => e.textContent.trim().length >= 80 && !e.closest('[data-tight]'));
   if(long.length && S > 12){
     const base = long.map(e => { const cs = getComputedStyle(e); return (parseFloat(cs.lineHeight) || 0) / (parseFloat(cs.fontSize) || 1); });
     for(const add of [M.lh, M.lh / 2]){ const n = undo.length; long.forEach((e, i) => { if(base[i]) set(e, 'lineHeight', (base[i] + add).toFixed(3)); }); if(again() >= 0) break; back(n); again(); }
