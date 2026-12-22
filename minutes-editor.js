@@ -7,7 +7,7 @@
    · 📝 v179 «내 임시 저장» — 쓰는 동안 저절로(자동 저장) · «임시 저장»으로 나만 보게 두었다가 «게시»
      보관함 mtgDrafts/{내 uid}_{회의록 id} — 쓴 사람만 읽고 씀 (보안 규칙 v48) · 이 기기(localStorage)에도 한 벌
    ═══════════════════════════════════════════════════════════ */
-import * as LV from './minutes-live.js?v=291';      // 🔴 v291 실시간 회의 — 작성자만 쓰고, 참석자는 보면서 이모지 · 의견
+import * as LV from './minutes-live.js?v=293';      // 🔴 v291 실시간 회의 — 작성자만 쓰고, 참석자는 보면서 이모지 · 의견
 import * as TB from './minutes-table.js?v=251';      // 📊 v251 표 고치기 — 여러 칸 고르기 · 합치기 · 복사 · 끌어 옮기기 · 시간표
 import { sanitizeInline, sanitizeTableHTML, cleanEditedTable, pdfPages, xlsxTable, FILE_MAX, readAsDataURL, cleanInlineCached, cleanTableCached } from './minutes-files.js';
 
@@ -246,6 +246,7 @@ html[data-theme="dark"] .ed-rs{background:var(--gold-bg);border-color:var(--gold
 
 /* ═══ 열기 ═══ */
 export async function openEditor(ctx, m, opts){
+  LV.wStop();      // v293 앞에 열려 있던 회의록의 실시간 연결을 먼저 놓음 (다른 글이 섞여 나가지 않게)
   X = ctx; opts = opts || {};
   R = document.getElementById('mt');
   if(!document.getElementById('ed-css')){ const s = document.createElement('style'); s.id = 'ed-css'; s.textContent = CSS; document.head.appendChild(s); }
@@ -453,7 +454,7 @@ function paintAg(){
   const ls1 = box.querySelector('.ag-ls'); if(ls1 && sc0) ls1.scrollTop = sc0;
   agClass();
 }
-export function agendasChanged(){ try{ if(ED && R) paintAg(); }catch(e){ console.warn('agendas', e); } }
+export function agendasChanged(){ try{ if(ED && R){ paintAg(); LV.wAgendas(); } }catch(e){ console.warn('agendas', e); } }
 /* 안건 → 주제 (제목 = 안건 제목 · 내용 = 설명 한 줄씩 · 그 아래 빈 줄부터 회의 내용) */
 function agTopic(a){
   const lines = String(a.desc || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean).slice(0, 60);

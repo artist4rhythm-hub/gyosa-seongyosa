@@ -4,8 +4,15 @@
    · 보관함: mtgLive/{회의록 id} (주임: leadLive/{id}) = 알림용 작은 문서 — 아래에 b/main(본문) · p(보는 사람) · r(이모지) · c(의견)  · 보안 규칙 v77
      (본문을 따로 둔 까닭: 목록을 열어 둔 모든 선생님이 2.5초마다 본문 전체를 다시 받지 않게)
    · 혼자 쓰는 «내 임시 저장»은 그대로 나만 본다 — 작성자가 «실시간 회의»를 켰을 때만 열린다
-   · 주임 회의록 것은 주임 멤버만 (leadLive) · 잔디 · 공개 폴더로는 아무것도 가지 않는다 */
+   · 주임 회의록 것은 주임 멤버만 (leadLive) · 실시간 회의의 본문 · 의견은 잔디 · 공개 폴더로 가지 않는다
+   v293 — 써 보신 뒤 개선 (보안 규칙은 v77 그대로)
+   ① 작성자 화면에 지금 보는 사람 이름 (머리 단추 → 명단 · 의견 창 위)  ② 의견창 이모지는 «😊»에서 골라 글로 보냄
+   ③ 주제에 남기는 이모지는 주제 맨 아래 줄에 따로 — 작성자 화면에도  ④ 참석자 화면에 «안건» — 보기 · 회의 중에 새로 올리기 */
 const EMO = ['👍', '🙏', '❤️', '✅', '🤔', '👀'];
+/* 의견창에서 고르는 이모지 (글로 보냄) */
+const PICK = ['😊', '😄', '😂', '🥹', '😍', '🤗', '😮', '😢', '😅', '🤔', '🙄', '😴', '👍', '👎', '👏', '🙌', '🙏', '💪', '👌', '✌️', '🤝', '👋', '🙋', '👀', '❤️', '💚', '💯', '✨', '🔥', '🎉', '🎄', '🎁', '✅', '❌', '⭕', '❓', '❗', '💡', '📌', '⏰'];
+const onlyEmo = t => { t = String(t || '').trim(); return t.length <= 24 && /^[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u200d\ufe0f\s]+$/u.test(t); };
+const setH = (el, h) => { if(!el || el._h === h) return; const f = el.contains(document.activeElement) && document.activeElement, k = f && (f.dataset.rx ? `[data-rx="${f.dataset.rx}"]` : f.hasAttribute('data-lvwho') ? '[data-lvwho]' : ''); el.innerHTML = h; el._h = h; if(k){ const n = el.querySelector(k); if(n) n.focus({ preventScroll: true }); } };      // 달라졌을 때만 다시 그림 (누르던 단추 · 초점이 사라지지 않게)
 const ALIVE = 100000;      // 보는 사람 — 100초 안에 신호가 온 사람
 const AWAY = 100000;       // 작성자 신호가 이만큼 끊기면 «잠시 자리를 비웠어요»
 const GONE = 30 * 60000;   // 이만큼 끊기면 본문을 가리고, 작성자 쪽에서 저절로 마침
@@ -34,7 +41,7 @@ function connect(ctx, id, on){
 function subAll(s){
   if(s.subbed) return; s.subbed = true;
   const { db, FS } = s.ctx;
-  const sub = (name, key) => s.uns.push(FS.onSnapshot(FS.collection(db, s.col, s.id, name), q => { s[key] = q.docs.map(d => ({ id: d.id, ...d.data() })); if(S === s) s.on(key); }, e => { s[key] = []; }));
+  const sub = (name, key) => s.uns.push(FS.onSnapshot(FS.collection(db, s.col, s.id, name), q => { s[key] = q.docs.map(d => ({ id: d.id, ...d.data() })); s['got' + key] = true; if(S === s) s.on(key); }, e => { s[key] = []; s['got' + key] = false; }));
   sub('p', 'P'); sub('r', 'R'); sub('c', 'Cm');
   s.uns.push(FS.onSnapshot(FS.doc(db, s.col, s.id, 'b', 'main'), d => { s.body = d.exists() ? d.data() : null; if(S === s) s.on('B'); }, e => { s.body = null; if(S === s) s.on('B'); }));
 }
@@ -69,6 +76,7 @@ function rxOf(s, tid){
 }
 async function toggleRx(s, tid, emo){
   if(!EMO.includes(emo) || !s.live || !s.live.on) return;
+  if(!s.gotR) return s.ctx.toast('아직 불러오는 중이에요 — 잠시 뒤 다시 눌러 주세요', 'err');      // 먼저 남긴 이모지를 모르는 채 덮어쓰지 않게
   const { db, FS, CU } = s.ctx;
   const mine = s.R.find(r => r.id === CU.uid) || { m: {} };
   const m = JSON.parse(JSON.stringify(mine.m || {})); const a = (Array.isArray(m[tid]) ? m[tid] : []).filter(e => EMO.includes(e));
@@ -86,17 +94,26 @@ async function addOp(s, text, q){
 
 /* ═══ 의견판 (보는 화면 오른쪽 · 쓰는 화면의 뜬 창) ═══ */
 const sideHTML = () => `<div class="lv-tabs" role="tablist"><button type="button" role="tab" data-lt="op" class="on">의견 <b>0</b></button><button type="button" role="tab" data-lt="q">질문 <b>0</b></button></div>
-  <div class="lv-ops" aria-live="polite"></div>
+  <div class="lv-ops no-gx" aria-live="polite"></div>
   <form class="lv-cmp" autocomplete="off">
     <select class="lv-tsel" id="lv-tsel" aria-label="어느 주제에 남길지"></select>
-    <div class="lv-emo no-gx" role="group" aria-label="이모지 남기기">${EMO.map(e => `<button type="button" data-emo="${e}" aria-label="${e} 남기기">${e}</button>`).join('')}</div>
-    <div class="lv-in"><label class="lv-q"><input type="checkbox" id="lv-isq"> 질문</label><input type="text" id="lv-txt" class="lv-txt" maxlength="${OPMAX}" placeholder="의견 남기기" aria-label="의견"><button type="submit" class="mt-btn p">남기기</button></div>
+    <div class="lv-emo no-gx" role="group" aria-label="의견에 넣을 이모지" hidden>${PICK.map(e => `<button type="button" data-emo="${e}" aria-label="${e} 넣기">${e}</button>`).join('')}</div>
+    <div class="lv-in"><label class="lv-q"><input type="checkbox" id="lv-isq"> 질문</label><span class="lv-tw"><input type="text" id="lv-txt" class="lv-txt" maxlength="${OPMAX}" placeholder="의견 남기기" aria-label="의견"><button type="button" class="lv-emb no-gx" data-emopen aria-expanded="false" aria-label="이모지 고르기" title="이모지 고르기">😊</button></span><button type="submit" class="mt-btn p">남기기</button></div>
   </form>`;
+function emoOpen(el, on){ el.querySelector('.lv-emo').hidden = !on; const b = el.querySelector('[data-emopen]'); b.classList.toggle('on', on); b.setAttribute('aria-expanded', on); }
+function putEmo(i, emo){      // 쓰던 자리에 끼워 넣음 (폰에서는 자판이 튀어나오지 않게 초점은 옮기지 않음)
+  if(!i || i.disabled || i.value.length + emo.length > OPMAX) return;
+  const a = i.selectionStart == null ? i.value.length : i.selectionStart, z = i.selectionEnd == null ? a : i.selectionEnd;
+  i.value = i.value.slice(0, a) + emo + i.value.slice(z);
+  try{ i.setSelectionRange(a + emo.length, a + emo.length); }catch(e){}
+  if(matchMedia('(pointer: fine)').matches) i.focus();
+}
 function bindSide(s, el){
   s.side = el;
   el.addEventListener('click', e => {
     const t = e.target.closest('[data-lt]'); if(t){ s.tab = t.dataset.lt; paintSide(s); return; }
-    const em = e.target.closest('[data-emo]'); if(em){ if(!s.tgt) return s.ctx.toast('이모지는 주제를 골라서 남겨요', 'err'); toggleRx(s, s.tgt, em.dataset.emo); return; }
+    if(e.target.closest('[data-emopen]')){ emoOpen(el, el.querySelector('.lv-emo').hidden); return; }
+    const em = e.target.closest('[data-emo]'); if(em){ putEmo(el.querySelector('.lv-txt'), em.dataset.emo); return; }
     const d = e.target.closest('[data-opdel]'); if(d){ if(confirm('이 의견을 지울까요?')) s.ctx.FS.updateDoc(s.ctx.FS.doc(s.ctx.db, s.col, s.id, 'c', d.dataset.opdel), { del: true, text: '' }).catch(() => s.ctx.toast('지우지 못했어요', 'err')); return; }
     const g = e.target.closest('[data-optid]'); if(g && s.jump) s.jump(g.dataset.optid);
   });
@@ -104,7 +121,7 @@ function bindSide(s, el){
   el.querySelector('.lv-cmp').addEventListener('submit', async e => {
     e.preventDefault(); const i = el.querySelector('.lv-txt'), q = el.querySelector('#lv-isq'); if(s.sending) return;
     s.sending = true; const ok = await addOp(s, i.value, q.checked); s.sending = false;
-    if(ok){ i.value = ''; q.checked = false; s.stick = true; }
+    if(ok){ i.value = ''; q.checked = false; s.stick = true; emoOpen(el, false); const o = el.querySelector('.lv-ops'); o.scrollTop = o.scrollHeight; }
   });
   paintSide(s);
 }
@@ -121,28 +138,73 @@ function paintSide(s){
   box.innerHTML = list.length ? list.map(c => `<div class="lv-op${c.uid === (s.live && s.live.uid) ? ' wr' : ''}">
       <span class="lv-av" style="background:${tint(c.uid)}" aria-hidden="true">${esc(ini(c.name))}</span>
       <div class="lv-ob"><div class="lv-oh"><b>${esc(c.name || '')}</b>${c.uid === (s.live && s.live.uid) ? '<i class="lv-wr">작성자</i>' : ''}${c.q ? '<i class="lv-qq">질문</i>' : ''}<span>${hm(c.atMs)}</span>${c.uid === me && on ? `<button type="button" class="lv-x" data-opdel="${esc(c.id)}" aria-label="내 의견 지우기">지우기</button>` : ''}</div>
-      ${c.ttl ? `<button type="button" class="lv-ot" data-optid="${esc(c.tid)}">${esc(c.ttl)}</button>` : ''}<div class="lv-tx">${esc(c.text)}</div></div></div>`).join('')
+      ${c.ttl ? `<button type="button" class="lv-ot" data-optid="${esc(c.tid)}">${esc(c.ttl)}</button>` : ''}<div class="lv-tx${onlyEmo(c.text) ? ' big' : ''}">${esc(c.text)}</div></div></div>`).join('')
     : `<div class="lv-none"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M6 5h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4 3v-3H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>${s.tab === 'q' ? '아직 질문이 없어요' : '아직 의견이 없어요 — 첫 의견을 남겨 보세요'}</div>`;
   if(near) box.scrollTop = box.scrollHeight;
   el.querySelector('.lv-cmp').classList.toggle('off', !on);
   el.querySelectorAll('.lv-cmp input, .lv-cmp button, .lv-cmp select').forEach(x => x.disabled = !on);
-  const mine = s.tgt ? rxOf(s, s.tgt) : new Map();
-  el.querySelectorAll('[data-emo]').forEach(b => { const o = mine.get(b.dataset.emo); b.classList.toggle('on', !!(o && o.mine)); b.setAttribute('aria-pressed', !!(o && o.mine)); });
+  if(!on) emoOpen(el, false);
 }
+/* 이 주제에 의견 쓰기 — 의견 창의 주제를 맞추고 글 칸으로 */
+const opReady = (s, tid) => { if(topicsOf(s).some(t => t.id === tid)) return true; s.ctx.toast('주제에 글을 적으면 잠시 뒤 의견을 남길 수 있어요', 'err'); return false; };      // 방금 만든 빈 주제 — 다른 주제로 잘못 붙지 않게
+function opOn(s, tid){ if(!s.side || !opReady(s, tid)) return; s.tgt = tid; s.tgtSet = true; paintSide(s); const i = s.side.querySelector('.lv-txt'); if(i && !i.disabled) i.focus(); }
+
+/* ═══ 보는 사람 명단 (v293) — 머리 단추를 누르면 펼침 · 작성자 화면과 보는 화면이 함께 씀 ═══ */
+const viewers = s => alive(s).filter(p => p.id !== (s.live && s.live.uid)).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko'));
+const avs = (P, max) => P.length ? `<span class="lv-avs" aria-hidden="true">${P.slice(0, max).map(p => `<span class="lv-av" style="background:${tint(p.id)}" title="${esc(p.name || '')}">${esc(ini(p.name))}</span>`).join('')}${P.length > max ? `<span class="lv-av more">+${P.length - max}</span>` : ''}</span>` : '';
+function whoPop(s, writer){
+  if(!s.whoOpen) return '';
+  const P = viewers(s), L = s.live || {}, D = (s.body && s.body.data) || {}, here = new Set(P.map(p => p.id));
+  const row = (id, nm, tag) => `<span class="lv-pn"><span class="lv-av" style="background:${tint(id)}" aria-hidden="true">${esc(ini(nm))}</span>${esc(nm || '')}${tag ? `<i class="lv-wr">${tag}</i>` : ''}</span>`;
+  const not = writer ? Object.entries(D.att || {}).filter(([u, a]) => a && a.s === 'o' && u !== L.uid && !here.has(u)).map(([u]) => (D.attNames || {})[u] || '').filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko')) : [];
+  return `<div class="lv-pop" role="group" aria-label="보는 사람 명단"><div class="lv-ph"><b>지금 보는 사람 ${P.length}</b><button type="button" class="lv-x" data-lvwho>닫기</button></div>
+    <div class="lv-pl">${writer ? '' : row(L.uid, L.name, '작성자')}${P.map(p => row(p.id, p.name, '')).join('')}${writer && !P.length ? '<span class="lv-p0">아직 들어온 선생님이 없어요</span>' : ''}</div>
+    ${not.length ? `<div class="lv-ph s">참석인데 아직 안 들어온 분 ${not.length}</div><div class="lv-pl">${not.map(n => `<span class="lv-pn off">${esc(n)}</span>`).join('')}</div>` : ''}</div>`;
+}
+document.addEventListener('click', e => { const s = S; if(!s || !s.whoOpen || (e.target.closest && e.target.closest('.lv-pop, [data-lvwho]'))) return; whoSet(s, false); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && S && S.whoOpen) whoSet(S, false); });
+function whoSet(s, on){ s.whoOpen = on; if(s.root) paintTop(s); else wPaint(); }
+
+/* 주제 맨 아래 이모지 줄 (v293) — 여섯 가지가 늘 보이고 한 번 눌러 남김 · 다시 누르면 거둠 */
+function rxHTML(s, tid, cm){
+  const on = !!(s.live && s.live.on), m = rxOf(s, tid), n = cm.filter(c => c.tid === tid).length;
+  return EMO.filter(e => on || m.has(e)).map(e => { const o = m.get(e), who = o ? o.who.filter(Boolean).join(', ') : ''; return `<button type="button" class="lv-chip${o && o.mine ? ' on' : ''}${o ? '' : ' z'}" data-rx="${e}" aria-pressed="${!!(o && o.mine)}" aria-label="${e} ${o ? `${o.n}명 — ${esc(who)}` : '남기기'}" title="${o ? esc(who) : '이 주제에 남기기'}"${on ? '' : ' disabled'}>${e}${o ? ` <b>${o.n}</b>` : ''}</button>`; }).join('')
+    + `<button type="button" class="lv-chip c" data-rxop="${esc(tid)}" aria-label="이 주제에 의견 남기기 (${n}개)" title="이 주제에 의견 남기기">💬 <b>${n}</b></button>`;
+}
+
+/* ═══ 보는 화면의 «안건» (v293) — 이 기관의 기다리는 · 진행 중 안건을 보고, 회의 중에도 새로 올림 (창 · 저장은 안건 창구와 같은 것) ═══ */
+const AGF = 'gyosa_fold_lvag';
+const agsOf = s => { const L = s.live, A = s.ctx.agendas; return L && typeof A === 'function' ? (A() || []).filter(a => (s.ctx.LEAD || a.org === L.org) && ['open', 'doing'].includes(a.status || 'open')) : []; };
+function paintAg(s){
+  const el = s.root && s.root.querySelector('.lv-ag'), L = s.live; if(!el) return;
+  el.hidden = !(L && L.on && typeof s.ctx.agendas === 'function'); if(el.hidden) return;
+  const A = agsOf(s), me = s.ctx.CU.uid, inT = new Map(); topicsOf(s).forEach((t, i) => { if(t.agendaId) inT.set(t.agendaId, { no: i + 1, tid: t.id }); });
+  const op = A.filter(a => (a.status || 'open') === 'open').length, dg = A.length - op, err = s.ctx.agErr && s.ctx.agErr(), wait = !err && s.ctx.agReady && !s.ctx.agReady();
+  setH(el.querySelector('.lv-agn'), `<span>기다리는 ${op}</span>${dg ? `<span class="d">진행 중 ${dg}</span>` : ''}`);
+  setH(el.querySelector('.lv-agl'), A.length ? A.map(a => { const t = inT.get(a.id), mine = a.uid === me || a.byUid === me, at = s.ctx.C.tsMs(a.at) || a.atMs || Date.now(), d = new Date(at);
+    return `<div class="lv-agc${t ? ' in' : ''}"><b>${esc(a.title || '')}</b>${a.desc ? `<p>${esc(a.desc)}</p>` : ''}<div class="lv-agm">${a.status === 'doing' ? '<i class="d">진행 중</i>' : ''}<span>${esc((a.byUid ? a.byName : a.name) || '')} · ${d.getMonth() + 1}/${d.getDate()}</span>${mine && (a.status || 'open') === 'open' && !t && s.ctx.agEdit ? `<button type="button" class="lv-x" data-lvag="edit" data-id="${esc(a.id)}">고치기</button>` : ''}${t ? `<button type="button" class="lv-agt" data-chip="${esc(t.tid)}">${t.no}번 주제에서 다뤄요 ›</button>` : ''}</div></div>`; }).join('')
+    : `<div class="lv-none">${err ? '안건을 불러오지 못했어요 — 새로 고침해 주세요' : wait ? '불러오는 중…' : '올라온 안건이 없어요'}</div>`);
+  el.querySelector('[data-lvag="new"]').hidden = !(s.ctx.agNew && s.ctx.agCan && s.ctx.agCan(L.org));
+}
+export function agendasChanged(){ if(S && S.root) paintAg(S); }
 
 /* ═══ 보는 화면 — «?live=회의록 id» ═══ */
 export function openLive(ctx, id){
   css();
   const root = ctx.root;
-  root.innerHTML = `<div class="lv"><div class="lv-top"><button type="button" class="mt-btn" data-lv="back" aria-label="목록으로">‹<span class="lb"> 목록</span></button><div class="lv-tt"><b>실시간 회의</b></div><span class="lv-pill" hidden></span><div class="mt-sp"></div><div class="lv-who"></div><span class="lv-act"></span></div>
+  root.innerHTML = `<div class="lv"><div class="lv-top"><button type="button" class="mt-btn" data-lv="back" aria-label="목록으로">‹<span class="lb"> 목록</span></button><div class="lv-tt"><b>실시간 회의</b></div><span class="lv-pill" hidden></span><div class="mt-sp"></div><div class="lv-who lv-whw"></div><span class="lv-act"></span></div>
     <div class="lv-chips" role="group" aria-label="주제로 가기"></div>
     <div class="lv-cols"><main class="lv-main"><div class="lv-meta"></div><div class="lv-paper"><div class="lv-doc"><div class="lv-wait">실시간 회의를 여는 중…</div></div></div>
       <div class="lv-lock"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>본문은 작성자만 쓸 수 있어요 · 참석자는 이모지와 의견으로 함께해요</div></main>
-      <aside class="lv-side" aria-label="의견">${sideHTML()}</aside></div></div>`;
+      <div class="lv-rc"><details class="lv-ag" hidden><summary><b>📮 안건</b><span class="lv-agn"></span></summary><div class="lv-agl no-gx"></div><button type="button" class="mt-btn" data-lvag="new">＋ 안건 올리기</button></details>
+      <aside class="lv-side" aria-label="의견">${sideHTML()}</aside></div></div></div>`;
   const s = connect(ctx, id, key => paintView(s, key));
   s.root = root.querySelector('.lv');
   s.jump = tid => { const t = s.root.querySelector(`.md-t[data-tid="${CSS.escape(tid)}"]`); if(t) t.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
   bindSide(s, s.root.querySelector('.lv-side'));
+  const ag = s.root.querySelector('.lv-ag'); let pf = ''; try{ pf = localStorage.getItem(AGF) || ''; }catch(e){}
+  ag.open = pf ? pf === '1' : !matchMedia('(max-width:900px)').matches;      // 폰은 처음엔 접어 둠 (제목 줄에 몇 건인지 보임)
+  ag.querySelector('summary').addEventListener('click', () => { try{ localStorage.setItem(AGF, ag.open ? '0' : '1'); }catch(e){} });
   s.root.addEventListener('click', e => {
     const b = e.target.closest('[data-lv]');
     if(b){ const a = b.dataset.lv;
@@ -151,11 +213,16 @@ export function openLive(ctx, id){
       if(a === 'write') return ctx.go(s.live && s.live.isNew ? { edit: id, draft: 1 } : { edit: id });
       if(a === 'end'){ if(confirm('이 실시간 회의를 마칠까요?\n\n작성자의 신호가 끊겨 있어요. 마치면 참석자 화면이 닫히고, 쓰던 내용은 작성자의 «내 임시 저장»에 그대로 있어요.')) endLive(ctx, id, ops(s).length).then(ok => { if(!ok) ctx.toast('마치지 못했어요', 'err'); }); return; }
     }
+    if(e.target.closest('[data-lvwho]')) return whoSet(s, !s.whoOpen);
+    const g = e.target.closest('[data-lvag]'); if(g){ if(g.dataset.lvag === 'edit') ctx.agEdit(g.dataset.id); else ctx.agNew(s.live && s.live.org, s.body && s.body.data && s.body.data.type); return; }
     const c = e.target.closest('[data-chip]'); if(c) return s.jump(c.dataset.chip);
     const r = e.target.closest('[data-rx]'); if(r) return toggleRx(s, r.closest('[data-rxt]').dataset.rxt, r.dataset.rx);
-    const p = e.target.closest('[data-rxadd]'); if(p){ const w = p.closest('.lv-rx'); w.classList.toggle('open'); p.setAttribute('aria-expanded', w.classList.contains('open')); return; }
-    const o = e.target.closest('[data-rxop]'); if(o){ s.tgt = o.dataset.rxop; s.tgtSet = true; paintSide(s); const i = s.side.querySelector('.lv-txt'); if(i && !i.disabled) i.focus(); }
+    const o = e.target.closest('[data-rxop]'); if(o) opOn(s, o.dataset.rxop);
   });
+  s.root.addEventListener('pointerdown', e => { if(e.target.closest('.lv-rx')) s.hold = true; });
+  const rel = () => { if(s.hold) setTimeout(() => { s.hold = false; if(s.pend && S === s){ s.pend = false; paintDoc(s); } }, 30); };
+  window.addEventListener('pointerup', rel); window.addEventListener('pointercancel', rel); window.addEventListener('blur', rel);
+  s.uns.push(() => { window.removeEventListener('pointerup', rel); window.removeEventListener('pointercancel', rel); window.removeEventListener('blur', rel); });
   s.tick = setInterval(() => { paintTop(s); paintMeta(s); }, 20000);
   return s;
 }
@@ -165,11 +232,11 @@ function paintView(s, key){
   if(key === 'live'){
     if(s.live === undefined) return;
     if(s.live){ subAll(s); if(s.live.on) beat(s); else stopBeat(s); }      // 끝난 회의에서는 «보는 사람» 신호를 멈춤
-    paintTop(s); paintMeta(s); paintDoc(s); paintSide(s); return;
+    paintTop(s); paintMeta(s); paintDoc(s); paintAg(s); paintSide(s); return;
   }
-  if(key === 'B'){ paintMeta(s); paintDoc(s); return paintSide(s); }
+  if(key === 'B'){ paintMeta(s); paintDoc(s); paintAg(s); return paintSide(s); }
   if(key === 'P') return paintTop(s);
-  if(key === 'R'){ paintRx(s); return paintSide(s); }
+  if(key === 'R') return paintRx(s);
   if(key === 'Cm'){ paintRx(s); return paintSide(s); }
 }
 function paintTop(s){
@@ -177,8 +244,9 @@ function paintTop(s){
   r.querySelector('.lv-tt b').textContent = L ? (L.title || '실시간 회의') : '실시간 회의';
   const pill = r.querySelector('.lv-pill'); pill.hidden = !L;
   if(L){ pill.className = 'lv-pill' + (L.on ? '' : ' off'); pill.innerHTML = L.on ? `<i></i>실시간 회의 중 · ${minsOf(L.startedAt)}분` : '끝난 회의'; }
-  const P = L && L.on ? alive(s).sort((a, b) => (b.id === L.uid) - (a.id === L.uid) || String(a.name).localeCompare(String(b.name))) : [];
-  r.querySelector('.lv-who').innerHTML = P.length ? `<span class="lv-wn">보는 사람 ${P.length}</span><span class="lv-avs">${P.slice(0, 5).map(p => `<span class="lv-av${p.id === L.uid ? ' w' : ''}" style="background:${tint(p.id)}" title="${esc(p.name || '')}${p.id === L.uid ? ' (작성자)' : ''}">${esc(ini(p.name))}</span>`).join('')}${P.length > 5 ? `<span class="lv-av more">+${P.length - 5}</span>` : ''}</span>` : '';
+  const P = L && L.on ? viewers(s) : [];
+  if(!(L && L.on)) s.whoOpen = false;
+  setH(r.querySelector('.lv-who'), L && L.on ? `<button type="button" class="lv-wb" data-lvwho aria-expanded="${!!s.whoOpen}" title="누가 보고 있는지 보기"><span class="lv-wn">보는 사람 ${P.length}</span>${avs(P, 5)}</button>${whoPop(s, false)}` : '');
   const can = L && s.ctx.canWrite(L.org), away = L && L.on && awayMs(L) > AWAY;
   r.querySelector('.lv-act').innerHTML = !L ? '' : L.on && L.uid === me ? `<button type="button" class="mt-btn p" data-lv="write">✏️ 이어서 쓰기</button>` : L.on && away && can ? `<button type="button" class="mt-btn" data-lv="end">회의 마치기</button>` : '';
 }
@@ -203,24 +271,20 @@ function paintDoc(s){
   const B = s.body, cu = curOf(s);
   if(!B || !B.data){ if(s.docKey !== 'wait'){ s.docKey = 'wait'; box.innerHTML = '<div class="lv-wait">작성자가 쓰는 내용을 기다리는 중…</div>'; } return; }
   const key = (B.atMs || 0) + '|' + cu;
-  if(s.docKey === key) return; s.docKey = key;
-  const open = [...box.querySelectorAll('.lv-rx.open')].map(x => x.dataset.rxt);      // 열어 둔 이모지 고르기는 그대로
+  if(s.docKey === key) return;
+  if(s.hold){ s.pend = true; return; }      // 이모지를 누르는 순간에는 다시 그리지 않음 (누른 것이 사라지지 않게)
+  s.docKey = key;
   const m = { ...B.data, id: s.id, org: L.org };
   box.innerHTML = C.renderDoc(m, { ...(s.ctx.SAFE || {}), files: Object.fromEntries((s.ctx.STORE && s.ctx.STORE.cache) || []) });
   const ts = topicsOf(s);
-  box.querySelectorAll('.md-t[data-tid]').forEach(t => { if(t.dataset.tid === cu){ t.classList.add('lv-cur'); t.querySelector('.md-th').insertAdjacentHTML('beforeend', '<span class="lv-now">지금 쓰는 중</span>'); } t.insertAdjacentHTML('beforeend', `<div class="lv-rx no-gx${open.includes(t.dataset.tid) ? ' open' : ''}" data-rxt="${esc(t.dataset.tid)}"></div>`); });
+  box.querySelectorAll('.md-t[data-tid]').forEach(t => { if(t.dataset.tid === cu){ t.classList.add('lv-cur'); t.querySelector('.md-th').insertAdjacentHTML('beforeend', '<span class="lv-now">지금 쓰는 중</span>'); } t.insertAdjacentHTML('beforeend', `<div class="lv-rx no-gx" role="group" aria-label="이 주제에 이모지 남기기" data-rxt="${esc(t.dataset.tid)}"></div>`); });
   if(s.ctx.STORE) box.querySelectorAll('.md-ph[data-fid]').forEach(async ph => { try{ const src = await s.ctx.STORE.getImage(ph.dataset.fid); if(src && ph.isConnected){ const im = document.createElement('img'); im.src = src; im.alt = ''; ph.replaceWith(im); } }catch(e){} });
   s.root.querySelector('.lv-chips').innerHTML = ts.length > 1 ? ts.map((t, i) => `<button type="button" data-chip="${esc(t.id)}" class="${t.id === cu ? 'on' : ''}">${i + 1} ${esc(String(t.title || '주제').slice(0, 14))}</button>`).join('') : '';
   paintRx(s);
 }
 function paintRx(s){
-  if(!s.root) return; const on = !!(s.live && s.live.on), cm = ops(s);
-  s.root.querySelectorAll('.lv-rx[data-rxt]').forEach(el => {
-    const tid = el.dataset.rxt, m = rxOf(s, tid), n = cm.filter(c => c.tid === tid).length, open = el.classList.contains('open');
-    el.innerHTML = EMO.filter(e => m.has(e)).map(e => { const o = m.get(e); return `<button type="button" class="lv-chip${o.mine ? ' on' : ''}" data-rx="${e}" aria-pressed="${o.mine}" title="${esc(o.who.filter(Boolean).join(', '))}"${on ? '' : ' disabled'}>${e} <b>${o.n}</b></button>`; }).join('')
-      + `<button type="button" class="lv-chip c" data-rxop="${esc(tid)}" aria-label="이 주제에 의견 남기기">💬 <b>${n}</b></button>`
-      + (on ? `<button type="button" class="lv-chip add" data-rxadd aria-label="이모지 달기" aria-expanded="${open}">+</button><span class="lv-pick">${EMO.filter(e => !m.has(e)).map(e => `<button type="button" class="lv-chip" data-rx="${e}" aria-label="${e} 남기기">${e}</button>`).join('')}</span>` : '');
-  });
+  if(!s.root) return; const cm = ops(s);
+  s.root.querySelectorAll('.lv-rx[data-rxt]').forEach(el => setH(el, rxHTML(s, el.dataset.rxt, cm)));
 }
 
 /* 마치기 — 알림 문서를 끄고 본문을 지운다 (의견 · 이모지는 남김). 의견 수를 모르면 세어서 적는다 */
@@ -260,14 +324,24 @@ function wGo(){
   w.s = connect(wCtx(), w.id, key => { if(W !== w) return; if(key === 'live' && w.s.live !== undefined && !(w.s.live && w.s.live.on && w.s.live.uid === w.X.CU.uid) && w.on){ const L2 = w.s.live, took = !!(L2 && L2.on); wClean(); if(took) w.other = L2.name || '다른 선생님'; w.X.toast(took ? '다른 작성자가 실시간 회의를 넘겨받았어요' : '실시간 회의가 끝났어요', 'ok'); } wPaint(); if(w.s && w.s.side) paintSide(w.s); });
   subAll(w.s); beat(w.s);
   w.hb = setInterval(() => { if(w.on) w.X.FS.updateDoc(wRef(), { hbMs: Date.now() }).catch(() => {}); }, HB);
-  w.foc = e => { const et = e.target.closest && e.target.closest('.et'); if(et && et.dataset.tid && et.dataset.tid !== w.cur){ w.cur = et.dataset.tid; wTouch(); } };
+  w.foc = e => { if(e.target.closest && e.target.closest('.lv-rx')) return; const et = e.target.closest && e.target.closest('.et'); if(et && et.dataset.tid && et.dataset.tid !== w.cur){ w.cur = et.dataset.tid; wTouch(); } };
   w.root.addEventListener('focusin', w.foc);
+  w.clk = e => { const t = e.target; if(!t.closest || !w.s) return;
+    if(t.closest('[data-lvwho]')) return whoSet(w.s, !w.s.whoOpen);
+    const bar = t.closest('.lv-rx[data-rxt]'); if(!bar) return;
+    const r = t.closest('[data-rx]'); if(r) return toggleRx(w.s, bar.dataset.rxt, r.dataset.rx);
+    if(t.closest('[data-rxop]')){ if(!opReady(w.s, bar.dataset.rxt)) return; if(!document.querySelector('.lv-wp')) wOps(); opOn(w.s, bar.dataset.rxt); } };
+  w.root.addEventListener('click', w.clk);
+  w.agKnown = null; wAgendas();
   wPush(); wPaint();
 }
 function wClean(){
   const w = W; if(!w) return; w.on = false;
   clearInterval(w.hb); clearTimeout(w.pt); w.pt = null;
   if(w.foc) w.root.removeEventListener('focusin', w.foc);
+  if(w.clk) w.root.removeEventListener('click', w.clk);
+  w.root.querySelectorAll('.et > .lv-rx').forEach(x => x.remove());
+  document.documentElement.classList.remove('lv-wpon');
   if(w.s && S === w.s) disconnect(); w.s = null;
   document.querySelectorAll('.lv-wp').forEach(x => x.remove());
 }
@@ -300,7 +374,7 @@ export async function wStart(){
   finally{ w.busy = false; if(W === w) wPaint(); }
 }
 /* 글이 바뀔 때마다 — 2.5초에 한 번만 내보낸다 (앞의 것이 아직 가는 중이면 끝난 뒤에 한 번 더) */
-export function wTouch(){ const w = W; if(!w || !w.on || w.pt) return; w.pt = setTimeout(() => { w.pt = null; wPush(); }, Math.max(500, PUSH - (Date.now() - (w.pAt || 0)))); }
+export function wTouch(){ const w = W; if(!w || !w.on) return; wBars(); if(w.pt) return; w.pt = setTimeout(() => { w.pt = null; wPush(); }, Math.max(500, PUSH - (Date.now() - (w.pAt || 0)))); }
 async function wPush(){
   const w = W; if(!w || !w.on || !w.root.querySelector('.ed')) return;
   if(w.pushing){ w.again = true; return; }
@@ -326,22 +400,42 @@ export async function wEnd(why){
 }
 /* 편집기를 떠날 때 — 회의는 켜 둔 채 손만 뗀다 (다시 들어오면 이어짐) */
 export function wStop(){ if(W){ wClean(); W = null; } }
+/* 주제마다 맨 아래에 이모지 줄 (v293) — 회의록 글에는 들어가지 않음 (화면에만) */
+function wBars(){
+  const w = W; if(!w || !w.on || !w.s) return; const cm = ops(w.s);
+  w.root.querySelectorAll('.et[data-tid]').forEach(et => {
+    let b = et.querySelector(':scope > .lv-rx');
+    if(!b){ b = document.createElement('div'); b.className = 'lv-rx no-gx'; b.setAttribute('role', 'group'); b.setAttribute('aria-label', '이 주제에 남긴 이모지'); b.dataset.rxt = et.dataset.tid; et.appendChild(b); }
+    setH(b, rxHTML(w.s, et.dataset.tid, cm));
+  });
+}
+/* 회의 중에 새 안건이 올라오면 작성자에게 한 줄 알림 (v293) */
+export function wAgendas(){
+  const w = W, X = w && w.X; if(!w || !w.on || typeof X.agendas !== 'function' || (X.agReady && !X.agReady())) return;
+  const A = (X.agendas() || []).filter(a => w.E.org === 'lead' || a.org === w.E.org), old = w.agKnown; w.agKnown = new Set([...(old || []), ...A.map(a => a.id)]);
+  if(!old) return;
+  const nw = A.filter(a => !old.has(a.id) && a.uid !== X.CU.uid && (a.status || 'open') === 'open' && (X.C.tsMs(a.at) || a.atMs || Date.now()) >= (w.startedAt || 0) - 60000); if(!nw.length) return;
+  X.toast(nw.length > 1 ? `새 안건 ${nw.length}건이 올라왔어요` : `${(nw[0].byUid ? nw[0].byName : nw[0].name) || ''} 선생님이 안건을 올렸어요 — ${String(nw[0].title || '').slice(0, 40)}`, 'ok');
+}
 export const wOn = () => !!(W && W.on);
 export function wPaint(){
   const w = W, el = w && w.root.querySelector('#ed-lvw'); if(!el) return;
-  if(w.other){ el.innerHTML = `<button type="button" class="mt-btn lv-ed o" data-e="live" title="다른 작성자가 이 회의록으로 실시간 회의를 하고 있어요 — 끝났으면 눌러서 다시 확인해요"><i></i>${esc(w.other)} 실시간 회의 중</button>`; return; }
-  if(!w.on){ el.innerHTML = `<button type="button" class="mt-btn lv-go" data-e="live" title="참석자가 쓰는 내용을 바로 보고 이모지 · 의견을 남겨요 (본문은 작성자만)"><i class="lv-dot"></i><span class="lb"> 실시간 회의</span></button>`; return; }
-  const s = w.s, n = s ? alive(s).filter(p => p.id !== w.X.CU.uid).length : 0, all = s ? ops(s) : [], nw = all.filter(c => c.uid !== w.X.CU.uid && (c.atMs || 0) > s.seen).length;
-  el.innerHTML = `<span class="lv-ed"><i></i>실시간<span class="lb"> · 보는 사람 ${n}</span></span><button type="button" class="mt-btn lv-opb${nw ? ' new' : ''}" data-e="liveops" aria-label="의견 ${all.length}개${nw ? ` · 새 의견 ${nw}개` : ''}">💬 <b>${all.length}</b>${nw ? '<u></u>' : ''}</button><button type="button" class="mt-btn" data-e="liveend">회의 마치기</button>`;
+  if(w.other){ setH(el, `<button type="button" class="mt-btn lv-ed o" data-e="live" title="다른 작성자가 이 회의록으로 실시간 회의를 하고 있어요 — 끝났으면 눌러서 다시 확인해요"><i></i>${esc(w.other)} 실시간 회의 중</button>`); return; }
+  if(!w.on){ setH(el, `<button type="button" class="mt-btn lv-go" data-e="live" title="참석자가 쓰는 내용을 바로 보고 이모지 · 의견을 남겨요 (본문은 작성자만)"><i class="lv-dot"></i><span class="lb"> 실시간 회의</span></button>`); return; }
+  if(w.s && w.s.side && w.s.side.isConnected) w.s.seen = Date.now();      // 의견 창을 보고 있는 동안은 읽은 것
+  const s = w.s, P = s ? alive(s).filter(p => p.id !== w.X.CU.uid).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko')) : [], all = s ? ops(s) : [], nw = all.filter(c => c.uid !== w.X.CU.uid && (c.atMs || 0) > s.seen).length;
+  setH(el, `<span class="lv-whw"><button type="button" class="lv-ed" data-lvwho aria-expanded="${!!(s && s.whoOpen)}" aria-label="실시간 · 보는 사람 ${P.length}명 — 명단 보기" title="누가 보고 있는지 보기"><i></i><span class="lb">실시간 · </span>보는 사람 ${P.length}${avs(P, 3)}</button>${s ? whoPop(s, true) : ''}</span><button type="button" class="mt-btn lv-opb${nw ? ' new' : ''}" data-e="liveops" aria-label="의견 ${all.length}개${nw ? ` · 새 의견 ${nw}개` : ''}">💬 <b>${all.length}</b>${nw ? '<u></u>' : ''}</button><button type="button" class="mt-btn" data-e="liveend">회의 마치기</button>`);
+  wBars();
+  const iw = document.querySelector('.lv-wp .lv-inw'); if(iw) setH(iw, P.length ? `<b>보는 사람 ${P.length}</b> ${P.map(p => `<span>${esc(p.name || '')}</span>`).join('')}` : '아직 들어온 선생님이 없어요');
 }
 /* 쓰는 화면의 의견 창 (오른쪽 아래에 뜸) */
 export function wOps(){
   const w = W; if(!w || !w.on || !w.s) return;
-  const old = document.querySelector('.lv-wp'); if(old){ old.remove(); w.s.side = null; return; }
+  const old = document.querySelector('.lv-wp'); if(old){ old.remove(); w.s.side = null; w.s.seen = Date.now(); document.documentElement.classList.remove('lv-wpon'); wPaint(); return; }
   const p = document.createElement('aside'); p.className = 'lv-wp lv-side'; p.setAttribute('aria-label', '회의 중 의견');
-  p.innerHTML = `<div class="lv-wph"><b>회의 중 의견</b><button type="button" class="lv-x" data-wpx aria-label="닫기">닫기</button></div>${sideHTML()}`;
-  document.body.appendChild(p);
-  p.querySelector('[data-wpx]').onclick = () => { p.remove(); w.s.side = null; w.s.seen = Date.now(); wPaint(); };
+  p.innerHTML = `<div class="lv-wph"><b>회의 중 의견</b><button type="button" class="lv-x" data-wpx aria-label="닫기">닫기</button></div><div class="lv-inw"></div>${sideHTML()}`;
+  document.body.appendChild(p); document.documentElement.classList.add('lv-wpon');
+  p.querySelector('[data-wpx]').onclick = () => { p.remove(); document.documentElement.classList.remove('lv-wpon'); if(!w.s) return; w.s.side = null; w.s.seen = Date.now(); wPaint(); };
   w.s.seen = Date.now(); bindSide(w.s, p); wPaint();
 }
 
@@ -373,7 +467,7 @@ const CSS_TXT = `
 .lv-pill.off{background:var(--bg,#F2F0EB);color:var(--ink-2)}
 @keyframes lv-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .lv-who{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-2)}
-.lv-avs{display:flex}.lv-avs .lv-av{margin-left:-8px;border:2px solid var(--surface,#fff)}.lv-avs .lv-av:first-child{margin-left:0}
+.lv-avs{display:flex}.lv-avs{gap:2px}.lv-avs .lv-av{width:28px;height:28px;font-size:10px}.lv-avs .lv-av:first-child{margin-left:0}
 .lv-av{width:32px;height:32px;flex:none;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#1E3932}
 .lv-av.w{box-shadow:0 0 0 2px var(--lv-g)}.lv-av.more{background:#1E3932;color:#fff}
 .lv-chips{display:none;gap:6px;overflow-x:auto;padding-bottom:2px}
@@ -394,7 +488,35 @@ const CSS_TXT = `
 .lv-chip:active{transform:scale(.96)}.lv-chip.on{background:var(--mint,#D4E9E2);border-color:var(--lv-g);color:#1E3932}.lv-chip.c{background:var(--surface)}
 .lv-chip.add{border-style:dashed;background:var(--surface);color:var(--ink-2);justify-content:center;padding:0;width:30px;font-size:16px}
 .lv-chip[disabled]{cursor:default;opacity:.8}
-.lv-pick{display:none;gap:6px}.lv-rx.open .lv-pick{display:inline-flex;flex-wrap:wrap}
+.lv-chip.z{background:transparent;padding:0;width:34px;opacity:.85;justify-content:center}.lv-chip.z:hover,.lv-chip.z:focus-visible{opacity:1;background:var(--bg,#F2F0EB)}
+.et > .lv-rx{margin:0;padding:8px 14px 10px;border-top:1px dashed var(--line)}
+.lv-whw{position:relative;display:inline-flex}
+.lv-wb{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff);color:var(--ink);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.lv-pop{position:absolute;top:calc(100% + 8px);right:0;z-index:70;width:300px;max-height:min(420px,60vh);overflow-y:auto;background:var(--surface,#fff);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px rgba(30,57,50,.22);padding:12px 14px;text-align:left;font-weight:400}
+.lv-ph{display:flex;align-items:center;font-size:14px;margin-bottom:8px}.lv-ph.s{font-size:12.5px;font-weight:700;color:var(--ink-2);margin:12px 0 8px;padding-top:10px;border-top:1px solid var(--line)}
+.lv-pl{display:flex;flex-wrap:wrap;gap:6px}
+.lv-pn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px 0 4px;border-radius:999px;background:var(--bg,#F2F0EB);font-size:13px;font-weight:700;color:var(--ink)}
+.lv-pn .lv-av{width:28px;height:28px;font-size:10px}.lv-pn.off{height:28px;padding:0 10px;background:none;border:1px dashed var(--line);color:var(--ink-2);font-weight:600}
+.lv-pn i{font-style:normal;font-size:11px;font-weight:800;border-radius:6px;padding:2px 6px}.lv-p0{font-size:13px;color:var(--ink-2)}
+.lv-wph,.lv-tabs,.lv-cmp{flex:none}
+.lv-inw{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:6px 14px 0;font-size:12px;color:var(--ink-2);max-height:62px;overflow-y:auto;flex:none}
+.lv-inw b{color:var(--ink);margin-right:2px}.lv-inw span{padding:2px 8px;border-radius:999px;background:var(--mint,#D4E9E2);color:#1E3932;font-weight:700}
+.lv-rc{width:360px;flex:none;display:flex;flex-direction:column;gap:12px;position:sticky;top:76px;max-height:calc(100vh - 100px);overflow-y:auto}
+.lv-rc .lv-side{width:100%;position:static;max-height:none;flex:0 1 auto;min-height:300px}.lv-rc .lv-side:has(.lv-emo:not([hidden])){min-height:410px}
+.lv-rc .lv-ops,.lv-wp .lv-ops{min-height:60px}
+.lv-ag{flex:none;background:var(--surface,#fff);border:1px solid var(--line);border-radius:14px;box-shadow:0 1px 3px rgba(30,57,50,.08);overflow:hidden}
+.lv-ag[hidden]{display:none}
+.lv-ag summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;cursor:pointer;font-size:14px;color:var(--ink);list-style:none}
+.lv-ag summary::-webkit-details-marker{display:none}
+.lv-ag summary::after{content:'';margin-left:auto;width:8px;height:8px;border:solid var(--ink-3);border-width:0 2px 2px 0;transform:rotate(45deg);flex:none}.lv-ag[open] summary::after{transform:rotate(225deg)}
+.lv-agn{display:inline-flex;gap:6px}.lv-agn span,.lv-agm i{font-style:normal;font-size:12px;font-weight:800;padding:2px 8px;border-radius:999px;background:#FBF0D6;color:#6A4A00}.lv-agn .d,.lv-agm .d{background:#E6F0FB;color:#1E4E8C}
+.lv-agl{max-height:30vh;overflow-y:auto;padding:0 12px;display:flex;flex-direction:column;gap:8px}
+.lv-agc{border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--ink);flex:none}.lv-agc.in{border-color:var(--lv-g)}
+.lv-agc b{font-size:14px;overflow-wrap:anywhere}.lv-agc p{margin:4px 0 0;font-size:13px;line-height:1.5;color:var(--ink-2);white-space:pre-wrap;overflow-wrap:anywhere}
+.lv-agm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;font-size:12px;color:var(--ink-2)}
+.lv-agt{margin-left:auto;height:28px;padding:0 10px;border:0;border-radius:999px;background:var(--mint,#D4E9E2);color:#1E3932;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.lv-ag > .mt-btn{margin:10px 12px 12px;width:calc(100% - 24px);justify-content:center}.lv-ag > .mt-btn[hidden]{display:none}
+.lv-agl .lv-none{padding:10px 0}
 .lv-lock{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;background:var(--bg,#F2F0EB);border:1px solid var(--line);font-size:13px;color:var(--ink-2)}
 .lv.ended .lv-lock,.lv.ended .lv-meta .lv-ing{display:none}
 .lv-wait,.lv-end{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:48px 12px;color:var(--ink-2);font-size:14px}
@@ -410,15 +532,21 @@ const CSS_TXT = `
 .lv-wr{background:var(--mint,#D4E9E2);color:#1E3932}.lv-qq{background:#FFF4D6;color:#7A5200}
 .lv-x{margin-left:auto;border:0;background:none;color:var(--ink-3);font:inherit;font-size:12px;text-decoration:underline;cursor:pointer;padding:4px}
 .lv-ot{display:inline-block;margin-top:3px;border:0;background:none;padding:0;font:inherit;font-size:12px;font-weight:700;color:var(--ink-2);text-decoration:underline;text-underline-offset:2px;cursor:pointer;text-align:left}
+.lv-tx.big{font-size:30px !important;line-height:1.3;background:none !important;padding:0 !important}
 .lv-tx{font-size:14px;line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;margin-top:2px}
 .lv-op.wr .lv-tx{background:rgba(0,112,74,.07);border-radius:10px;padding:6px 10px}
 .lv-none{margin:auto;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--ink-3);font-size:13px;text-align:center;padding:20px 0}
 .lv-cmp{border-top:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
 .lv-cmp.off{opacity:.55}
 .lv-tsel{height:38px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:700;padding:0 8px;min-width:0;width:100%}
-.lv-emo{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
-.lv-emo button{height:38px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:17px;cursor:pointer}
-.lv-emo button.on{background:var(--mint,#D4E9E2);border-color:var(--lv-g)}.lv-emo button:active{transform:scale(.95)}
+.lv-emo{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;max-height:184px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:6px;background:var(--surface)}
+.lv-emo[hidden]{display:none}
+.lv-emo button{height:34px;border-radius:8px;border:0;background:none;font-size:20px;line-height:1;padding:0;cursor:pointer}
+.lv-emo button:hover,.lv-emo button:focus-visible{background:var(--mint,#D4E9E2)}
+.lv-tw{flex:1;min-width:0;position:relative;display:flex}.lv-tw .lv-txt{padding-right:42px}
+.lv-emb{position:absolute;right:3px;top:50%;transform:translateY(-50%);width:34px;height:32px;border:0;border-radius:8px;background:none;font-size:19px;line-height:1;padding:0;cursor:pointer}
+.lv-emb:hover,.lv-emb.on{background:var(--mint,#D4E9E2)}
+.lv-emo button:active{transform:scale(.95)}
 .lv-in{display:flex;gap:8px;align-items:center}
 .lv-q{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:700;color:var(--ink-2);white-space:nowrap;cursor:pointer}
 .lv-q input{width:16px;height:16px}
@@ -428,16 +556,22 @@ const CSS_TXT = `
 .lv-bt b{font-size:15px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lv-bt small{font-size:12.5px;color:var(--ink-2)}
 .lv-ban u{text-decoration:none;font-size:13px;font-weight:800;color:var(--brand,#00704A);white-space:nowrap}
 .lv-ed{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 12px;border-radius:10px;background:#FBE9E7;color:#B3261E;font-size:13px;font-weight:800;white-space:nowrap}
+button.lv-ed{border:1px solid #F3C5BF;font-family:inherit;cursor:pointer}button.lv-ed .lv-av{width:28px;height:28px;font-size:10px;margin-left:2px;border:0}
+html[data-theme="dark"] .lv-ed:not(.o),html[data-theme="dark"] .lv-pill:not(.off){background:#3A1B18;color:#FFB4A9;border-color:#6B2F29}
 .lv-ed.o{background:var(--bg,#F2F0EB);color:var(--ink-2)}
 #ed-lvw{display:inline-flex;align-items:center;gap:6px}
 .lv-opb{position:relative}.lv-opb u{position:absolute;top:6px;right:6px;width:8px;height:8px;border-radius:50%;background:#D93025}
-.lv-wp{position:fixed;right:16px;bottom:16px;z-index:60;width:min(360px,calc(100vw - 32px));height:min(520px,calc(100vh - 120px));top:auto;max-height:none;box-shadow:0 12px 32px rgba(30,57,50,.22)}
+.lv-wp{position:fixed;right:16px;bottom:16px;z-index:60;width:min(360px,calc(100vw - 32px));height:var(--wph);top:auto;max-height:none;box-shadow:0 12px 32px rgba(30,57,50,.22)}
+html{--wph:min(500px, 54vh)}
+/* 의견 창이 떠 있으면 «안건» 창은 그 위까지만 (안건 단추를 가리지 않게) */
+html.lv-wpon .ed.wide.ag-side .ed-ag{max-height:max(180px, calc((100vh - var(--hd-h, 56px) - var(--wph) - 44px) / var(--zoom, 1) - var(--edtop, 60px)))}
 .lv-wph{display:flex;align-items:center;padding:10px 14px 0;font-size:14px;color:var(--ink)}
 @media (max-width:900px){
-  .lv-cols{flex-direction:column}.lv-side{width:100%;position:static;max-height:none;overflow:visible}
+  .lv-cols{flex-direction:column}.lv-rc,.lv-side{width:100%;position:static;max-height:none;overflow:visible}.lv-rc .lv-side{min-height:0}
+  .lv-wp.lv-side{position:fixed;width:auto;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));height:min(480px, 62vh);overflow:hidden}.lv-wp .lv-emo{max-height:136px}.lv-pop{position:fixed;top:calc(64px + env(safe-area-inset-top));left:12px;right:12px;width:auto;max-height:34vh}
   .lv-ops{max-height:320px}.lv-chips{display:flex}
   .lv-side:not(.lv-wp) .lv-cmp{order:1;border-top:0;border-bottom:1px solid var(--line)}.lv-side:not(.lv-wp) .lv-ops{order:2;min-height:80px}
-  .lv-paper{padding:16px 16px}.lv-emo button{height:44px;font-size:20px}.lv-txt,.lv-tsel{height:44px;font-size:15px}.lv-chip{height:34px}
+  .lv-paper{padding:16px 16px}.lv-emo{grid-template-columns:repeat(8,minmax(0,1fr));max-height:224px}.lv-emo button{height:40px;font-size:22px}.lv-emb{width:40px;height:40px}.lv-tw .lv-txt{padding-right:46px}.lv-wb,button.lv-ed{height:40px}.lv-txt,.lv-tsel{height:44px;font-size:15px}.lv-chip{height:40px;min-width:40px;padding:0 8px}.lv-chip.z{width:40px;padding:0}.lv-rx{gap:4px}.lv-pn .lv-x,.lv-agt{min-height:36px}
   .lv-ing,.lv-away{margin-left:0}.lv-top .lb{display:none}
 }
 @media (prefers-reduced-motion: reduce){.lv-pill i,.lv-ed i,.lv-dot{animation:none}.lv-doc .md-t{transition:none}}

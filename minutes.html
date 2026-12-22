@@ -587,7 +587,7 @@ import { getFirestore, initializeFirestore, doc, getDoc, getDocs, setDoc, addDoc
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { cachedCol, dropLists } from './listcache.js?v=137';   // 📉 v137 명단을 같은 탭에서 잠깐 기억
 import * as C from './minutes-core.js';
-import * as LV from './minutes-live.js?v=291';      // 🔴 v291 실시간 회의 — 작성자만 쓰고, 참석자는 보면서 이모지 · 의견 (보안 규칙 v77)
+import * as LV from './minutes-live.js?v=293';      // 🔴 v291 실시간 회의 — 작성자만 쓰고, 참석자는 보면서 이모지 · 의견 (보안 규칙 v77)
 import { makeStore, saveBlob, cleanInlineCached, cleanTableCached } from './minutes-files.js';
 const SAFE = { clean: cleanInlineCached, cleanTbl: cleanTableCached };      // 🔒 보여 줄 때 다시 다듬기
 
@@ -872,6 +872,7 @@ function watchAgendas(){
     AG_GONE = all.filter(a => a.deleted).sort((a, b) => C.tsMs(b.deletedAt) - C.tsMs(a.deletedAt));   // 🗑 v225 지운 안건 (목록 아래 «지운 것»)
     paintAgBtn(); paintBin();
     if(VIEW === 'agenda') paintAgenda();
+    if(VIEW === 'live') LV.agendasChanged();      // v293 실시간 회의 보는 화면의 «안건»
     if(VIEW === 'edit' && EDITOR_MOD && EDITOR_MOD.agendasChanged) try{ EDITOR_MOD.agendasChanged(); }catch(e){}
   };
   const qs = LEAD ? [['lead', query(collection(db, COL.a), where('status', 'in', AG_LIVE))]]
@@ -977,11 +978,11 @@ function agCutMark(){
 const AG_OPEN = new Set();   // 펼쳐 본 설명 (다시 그려도 그대로)
 let _agRs = null; window.addEventListener('resize', () => { clearTimeout(_agRs); _agRs = setTimeout(() => { if(VIEW === 'agenda') agCutMark(); }, 150); });
 /* 안건 올리기 · 고치기 창 */
-function openAgendaForm(a, org0){
+function openAgendaForm(a, org0, type0){      // type0 = 실시간 회의에서 올릴 때 그 회의 종류를 미리 골라 둠 (v293)
   const edit = !!a;
   let org = edit ? a.org : (LEAD ? 'lead' : (org0 && canWrite(org0) ? org0 : (AG_ORG && AG_ORG !== 'all' && canWrite(AG_ORG) ? AG_ORG : (ORG && ORG !== 'all' && canWrite(ORG) ? ORG : (WRITE.find(o => o !== 'da') || WRITE[0] || '')))));
   if(!edit && !agCanPost(org)){ toast(LEAD ? '주임 멤버만 안건을 올릴 수 있어요' : '안건을 올릴 수 있는 기관이 없어요', 'err'); return; }
-  const typeOpts = () => `<option value="">어느 회의든 괜찮아요</option>${[...new Set([...typesOf(org), ...(edit && a.type ? [a.type] : [])])].map(t => `<option value="${esc(t)}"${edit && a.type === t ? ' selected' : ''}>${esc(t)}</option>`).join('')}`;
+  const typeOpts = () => `<option value="">어느 회의든 괜찮아요</option>${[...new Set([...typesOf(org), ...(edit && a.type ? [a.type] : [])])].map(t => `<option value="${esc(t)}"${(edit ? a.type : type0) === t ? ' selected' : ''}>${esc(t)}</option>`).join('')}`;
   const orgPick = LEAD ? '' : edit ? `<div class="fld"><label>기관</label><div style="font-size:14px;font-weight:800">${esc(MORG[org])}</div></div>`
     : `<div class="fld"><label>어느 회의록에 올릴까요</label><div class="mt-seg" id="agf-org">${WRITE.map(o => `<button type="button" class="${o === 'da' ? 'da ' : ''}${org === o ? 'on' : ''}" data-o="${o}">${esc(MORG[o])}</button>`).join('')}</div></div>`;
   /* 📮 v181 올린 사람 — 나 또는 그 기관 선생님 (회의 때 말로 받은 안건을 대신 올릴 때) · 주임 회의록은 주임 멤버 */
@@ -1106,7 +1107,7 @@ async function undoPublish(mid, btn){
     paintDraftBar(); paintDocDraft(); return; }
   if(!confirm(`«${u.title || C.titleOf(m)}»을(를) 게시 전 모습으로 되돌릴까요?\n\n이번에 바뀐 곳: ${u.sum || '(적힌 것 없음)'}\n\n· 뺀 주제 · 임무는 돌아오고, 고친 글은 고치기 전 글로 돌아가요.\n· 임무의 진행 상태 · 댓글은 그대로예요.\n· 지금 모습도 기록에 남아요.`)){ back(); return; }
   try{
-    if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=291');
+    if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=293');
     await EDITOR_MOD.saveRevert(edCtx(), m, { rev: u.prevRev, data: u.data }, '게시 전 모습으로 되돌림', true);
     toast('게시 전 모습으로 되돌렸어요 ✓');
     if(VIEW === 'doc' && CUR && CUR.id === mid) go({ m: mid }, true);
@@ -1209,7 +1210,8 @@ let EDIT_URL = '';
 /* ═══ 🔴 v291 실시간 회의 — 목록 위 알림 띠 · «?live=회의록 id» 보는 화면 (그리기는 minutes-live.js)
    · 볼 수 있는 사람 = 그 기관 회의록을 볼 수 있는 사람 (주임 회의록은 주임 멤버만 · leadLive)  · 본문은 작성자만 ═══ */
 let LIVES = [], unLives = null, LIVE_TICK = null, DLIVE = null, DLIVE_ID = '';
-const lvCtx = () => ({ db, FS, C, CU, SAFE, STORE, LEAD, COLm: COL.m, toast, go, root: $I('mt'), canWrite: o => canWrite(o) });
+const lvCtx = () => ({ db, FS, C, CU, SAFE, STORE, LEAD, COLm: COL.m, toast, go, root: $I('mt'), canWrite: o => canWrite(o),
+  agendas: () => AGENDAS, agErr: () => AG_ERR, agReady: () => AG_READY, agCan: o => agCanPost(o), agNew: (o, t) => openAgendaForm(null, o, t), agEdit: id => { const x = agFind(id); if(x) openAgendaForm(x); } });      // v293 참석자도 안건을 보고 올림
 function watchLives(){
   if(unLives) unLives();
   unLives = LV.watchLives({ db, FS, LEAD }, SEE.slice(), l => { LIVES = l; paintLives(); tidyLives(); });
@@ -1251,7 +1253,7 @@ async function route(){
   if(p.get('edit')){
     if(window.__mtDirty && !(await confirmLeave())) return;
     VIEW = 'edit'; closeDoc(); EDIT_URL = location.href;
-    if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=291');
+    if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=293');
     const id = p.get('edit');
     let m = null;
     if(id !== 'new'){
@@ -1888,7 +1890,7 @@ async function openHistory(m, focus){
     }
     if(b.dataset.h === 'revert'){
       if(!confirm(`${sel.rev}번째 모습으로 되돌릴까요? 지금 모습도 이력에 그대로 남아요.`)) return;
-      if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=291');
+      if(!EDITOR_MOD) EDITOR_MOD = await import('./minutes-editor.js?v=293');
       try{ await EDITOR_MOD.saveRevert(edCtx(), m, sel); md.close(); toast(`${sel.rev}번째 모습으로 되돌렸어요`); }
       catch(err){ toast(err.message === 'conflict' ? '그 사이 다른 분이 고쳤어요 — 다시 열어 주세요.' : '되돌리지 못했어요 — ' + (err.code || err.message), 'err'); }
     }
