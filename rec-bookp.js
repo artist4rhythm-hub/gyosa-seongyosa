@@ -194,7 +194,9 @@ export function html(hs){
 const infoHTML = () => `<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="rb-ch gr auto">마감된 학년도는 굳혀 둔 판 그대로</span><span class="rb-ch gold auto">마감 전이면 «검토용» 물결 글자</span><span class="rb-ch gy auto">주민등록번호 자리는 가린 모양이 기본</span><span class="rb-ch gy auto">출력할 때마다 기록이 남아요</span><span class="rb-ch gr auto">모두 마감본이면 발급번호를 매겨 발급</span></div>`;
 /* 미리보기 종이를 상자 너비에 맞춤 (종이는 늘 210mm로 그리고 보이는 크기만 줄임) */
 export function afterDraw(){ const pv = document.getElementById('rq-pv'); if(!pv) return; const p = pv.querySelector('.rq-paper'); if(!p) return;
-  try{ p.style.zoom = ''; const w = pv.clientWidth - 2, pw = p.offsetWidth; p.style.zoom = pw > w && w > 0 ? String(Math.max(0.3, w / pw)) : ''; }catch(e){} }
+  // v295 zoom → transform (아이패드 · 아이폰 사파리는 zoom 에서 글자가 줄지 않아 종이 모양이 틀어짐)
+  try{ const S = p.style; S.transform = S.transformOrigin = S.margin = ''; const w = pv.clientWidth - 2, pw = p.offsetWidth; if(!(pw > w && w > 0)) return; const z = Math.max(0.3, w / pw), h = p.offsetHeight;
+    S.transformOrigin = '0 0'; S.transform = `scale(${z.toFixed(4)})`; S.margin = `0 ${Math.floor(pw * (z - 1))}px ${Math.floor(h * (z - 1))}px 0`; }catch(e){} }
 /* 종이를 인쇄 자리에 넣고 인쇄 창을 연다 — 인쇄 창이 닫히면(afterprint) 지우고, 그 신호가 없는 기기는 2분 뒤에 지움 */
 /* 발급 대장의 «다시 인쇄» — 사진은 옆 문서에서 (볼 수 없으면 사진 없이) */
 export async function printIssued(issue, no){

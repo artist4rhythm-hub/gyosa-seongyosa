@@ -16,7 +16,7 @@
        - 많이 남는 쪽(5분의 1 넘게)은 위로 모으고 조금만 넉넉히, 나머지는 아래 여유로
        - 교표만 모든 속지 가운데에 아주 연하게 (opt.wm · 표지와 검토용 출력에는 없음)
    ═══════════════════════════════════════════════════════════ */
-import * as C from './nhp-core.js?v=294';      // v283 핵심 계산 파일이 바뀌어 주소만 새로 (이 파일의 동작은 그대로)
+import * as C from './nhp-core.js?v=295';      // v283 핵심 계산 파일이 바뀌어 주소만 새로 (이 파일의 동작은 그대로)
 const TH = C.TH;
 
 export const PAGE = { w: 794, h: 1123, m: 57, foot: 22 };   // A4 · 여백 15mm
@@ -29,7 +29,10 @@ export const PAGE_CSS = `
 .np .np-cv{position:absolute;left:${PAGE.m}px;right:${PAGE.m}px;top:${PAGE.m}px;bottom:${PAGE.m}px}
 .np .np-ft{position:absolute;left:${PAGE.m}px;right:${PAGE.m}px;bottom:${PAGE.m - 30}px;height:16px;display:flex;justify-content:space-between;font:600 9.5px/16px 'Noto Sans KR','Noto Sans',sans-serif;color:#8B948F;letter-spacing:.02em}
 .np .np-in > .nb:last-child{margin-bottom:0}
-.np-pages{zoom:var(--np-zoom,1)}
+/* v295 줄여 보기는 zoom 이 아니라 transform 으로 — 아이패드 사파리는 zoom 에서 쪽만 줄이고 글자는 그대로 두어 쪽 끝이 잘렸음 (transform 은 다 그린 쪽을 그림처럼 줄여 어디서나 같음) */
+.np,.np-host{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.np-pages{display:flex;flex-direction:column;align-items:center;width:max-content;min-width:100%}
+.np-pages > .np{flex:none;transform:scale(var(--np-zoom,1));transform-origin:center;margin:calc(${PAGE.h / 2}px*(var(--np-zoom,1) - 1)) calc(${PAGE.w / 2}px*(var(--np-zoom,1) - 1)) calc(${PAGE.h / 2}px*(var(--np-zoom,1) - 1) + 18px*var(--np-zoom,1))}
 .nr .nh.nhc,.nr.th-a .nh.nhc,.nr.th-c .nh.nhc{display:flex;align-items:baseline;gap:8px;margin:0 0 6px;padding:0;border:0;font-size:11.5px;font-weight:700;line-height:1.4;color:#5A6560;grid-template-columns:none}
 .nr .nh.nhc:after,.nr.th-a .nh.nhc:after{display:none}
 .nr .nh.nhc .t,.nr.th-a .nh.nhc .t,.nr.th-c .nh.nhc .t{font-family:inherit;font-size:11.5px;font-weight:800;letter-spacing:0;color:#1E3932;padding:0;display:inline}
@@ -54,7 +57,7 @@ export function ensureCSS(){
   if(!document.getElementById('np-css')){ const s = document.createElement('style'); s.id = 'np-css'; s.textContent = PAGE_CSS; document.head.appendChild(s); }
 }
 function el(html){ const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
-async function fontsReady(){ try{ if(document.fonts && document.fonts.ready) await document.fonts.ready; }catch(e){} }
+export async function fontsReady(){ try{ if(document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, TH.fontWait()))]); }catch(e){} }      // v295 글꼴이 안 와도 멈추지 않게 (기다림에 끝을 둠)
 function imgsReady(root){
   const ims = Array.from(root.querySelectorAll('img'));
   return Promise.all(ims.map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; setTimeout(r, 6000); })));
@@ -142,7 +145,7 @@ export async function paginate(doc, opt){
   const theme = (opt.inner === 'a' || opt.inner === 'c') ? opt.inner : 'old';
   const coverKey = TH.coverOf(opt.coverKey || (theme === 'old' ? 'old' : TH.DEF.cover)).k;
   await fontsReady();
-  await TH.fontsFor(coverKey, theme);
+  await TH.fontsFor(coverKey, theme, Array.from(new Set(JSON.stringify(doc) + '교사담임이어서나의학교생활평가매우잘함보통부족노력요함')).join(''));      // v295 이 문서에 나오는 글자의 글꼴을 모두 받은 뒤에 높이를 잼
   const lang = doc.lang || 'ko';
   const G = TH.CHROME[theme] || TH.CHROME.old;
   const IH = G.innerH;
@@ -388,17 +391,51 @@ function evenOut(inner, lim, usedOf){
   if(S < -.5) back(0);
 }
 
+/* v295 마지막 안전장치 — 화면 · 인쇄 · PDF 에 놓은 뒤 쪽마다 다시 재서, 혹시 넘치면 그 쪽 내용만 조금 줄여 모두 보이게 (잘리는 일은 없게) */
+export function fitPages(list){
+  let n = 0;
+  Array.from(list || []).forEach(p => { const inn = p.querySelector && p.querySelector('.np-in'); if(!inn) return;
+    if(inn.dataset.fit){ inn.style.transform = ''; inn.style.overflow = ''; delete inn.dataset.fit; }
+    const r = inn.getBoundingClientRect(), H = inn.offsetHeight; if(!r.height || !H) return;
+    const k = r.height / H; let bot = r.top, right = r.left; for(const c of inn.children){ const b = c.getBoundingClientRect(); if(b.bottom > bot) bot = b.bottom; if(b.right > right) right = b.right; }
+    const used = (bot - r.top) / k, W = inn.clientWidth, wide = Math.max(inn.scrollWidth, (right - r.left) / k); if(used <= H + .5 && wide <= W + 1.5) return;
+    inn.style.transformOrigin = wide > W + 1.5 ? '0 0' : 'top center'; inn.style.transform = `scale(${Math.min(used > H ? (H - 1) / used : 1, wide > W ? W / wide : 1).toFixed(4)})`; inn.style.overflow = 'visible'; inn.dataset.fit = '1'; n++; });
+  if(n) console.warn('나학평 출력 — 넘친 쪽을 줄여 맞춤', n);
+  return n;
+}
+/* 화면에 놓은 쪽 — 바로 한 번, 글꼴이 다 들어온 뒤 한 번 더 */
+export function fitSoon(holder){ const go = () => { if(holder.isConnected) fitPages(holder.querySelectorAll('.np')); }; go(); try{ document.fonts.ready.then(go); }catch(e){} setTimeout(go, 1500); }
+
+/* v295 보기 크기 — 컴퓨터 · 아이패드는 작게 · 보통 · 크게 / 좁은 화면(휴대폰 · 세로 아이패드)은 «화면에 맞춤»이 기본이고 더 크게 볼 수 있음 (돌리면 다시 맞춤) */
+export function viewZoom(holder, sel){
+  const pv = holder.parentElement, wide = Array.from(sel.options).map(o => [o.value, o.textContent]), narrow = [['1', '화면에 맞춤'], ['1.6', '크게'], ['2.4', '아주 크게']]; let mode = '', last = 0;
+  const apply = () => {
+    const cs = getComputedStyle(pv), W = pv.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0); if(W <= 0) return;
+    const fit = Math.max(.25, Math.min(1, W / PAGE.w)), m = fit < .8 ? 'n' : 'w';
+    if(m !== mode){ mode = m; sel.innerHTML = (m === 'n' ? narrow : wide).map(([v, t]) => `<option value="${v}">${t}</option>`).join(''); sel.value = m === 'n' ? '1' : '0.8'; }
+    const z = m === 'n' ? fit * Number(sel.value) : Number(sel.value);
+    if(Math.abs(z - last) < .0005) return;
+    const x = (pv.scrollLeft + pv.clientWidth / 2) / Math.max(1, pv.scrollWidth); last = z; holder.style.setProperty('--np-zoom', z.toFixed(4)); pv.scrollLeft = pv.scrollWidth * x - pv.clientWidth / 2;
+  };
+  sel.onchange = apply; apply();
+  const on = () => { if(holder.isConnected) apply(); else window.removeEventListener('resize', on); };
+  window.addEventListener('resize', on);
+}
+
 /* 인쇄 — 쪽 요소들을 인쇄 전용 자리에 놓고 브라우저 인쇄 */
+let PR_DONE = null;
 export function printPages(pages, name){
   ensureCSS();
   let root = document.getElementById('np-print-root');
   if(!root){ root = document.createElement('div'); root.id = 'np-print-root'; document.body.appendChild(root); }
   root.innerHTML = '';
   pages.forEach(p => root.appendChild(p.cloneNode(true)));
+  root.style.cssText = 'display:block;position:absolute;left:-12000px;top:0;width:794px'; fitPages(root.children); root.style.cssText = '';      // v295 인쇄 직전에 한 번 더 재기
   document.body.classList.add('np-printing');
-  const done = () => { document.body.classList.remove('np-printing'); root.innerHTML = ''; window.removeEventListener('afterprint', done); };
+  if(PR_DONE) window.removeEventListener('afterprint', PR_DONE);
+  const done = () => { window.removeEventListener('afterprint', done); if(PR_DONE !== done) return; PR_DONE = null; document.body.classList.remove('np-printing'); root.innerHTML = ''; }; PR_DONE = done;
   window.addEventListener('afterprint', done);
-  const go = () => { try{ window.print(); }catch(e){} setTimeout(done, 1500); };
+  const go = () => { try{ window.print(); }catch(e){} setTimeout(done, 120000); };      // v295 끝났다는 신호(afterprint)를 받고 지움 — 신호가 없는 기기는 2분 뒤 (아이패드는 준비 중에 1.5초 만에 지워질 수 있었음)
   if(window.FN && FN.printAs) FN.printAs(name || ['나학평'], go); else go();
 }
 
@@ -419,7 +456,7 @@ export async function pdfPages(pageSets, fileName, opt){
       const pg = all[i].cloneNode(true);
       pg.style.boxShadow = 'none'; pg.style.margin = '0';
       stage.innerHTML = ''; stage.appendChild(pg);
-      await imgsReady(pg);
+      await imgsReady(pg); await fontsReady(); fitPages([pg]);
       const cv = await window.html2canvas(pg, { scale, backgroundColor: '#ffffff', useCORS: true, logging: false, width: PAGE.w, height: PAGE.h, windowWidth: PAGE.w });
       if(i) pdf.addPage('a4', 'p');
       pdf.addImage(cv.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, 210, 297);

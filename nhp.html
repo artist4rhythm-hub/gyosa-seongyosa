@@ -817,9 +817,19 @@ html[data-theme="dark"] .rvm-t tr.grp td{color:#E2C778}
 @media (max-width:600px){ .dz-pick{display:flex;width:100%} .dz-pick label{flex:1 1 150px;min-width:0;white-space:nowrap} .dz-pick select{max-width:none;width:100%;min-width:0;flex:1 1 auto} }
 /* 출력 */
 .pv-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0}
-.pv-pages{background:#E9E6DD;border-radius:12px;padding:20px 10px;overflow:auto}
+.pv-pages{background:#E9E6DD;border-radius:12px;padding:20px 10px;overflow:auto;-webkit-overflow-scrolling:touch}
+/* v295 좁은 화면의 미리보기 — 창을 화면 가득 · 단추 줄은 함께 밀려 올라감 · 쪽은 화면 너비에 꽉 맞게 */
+@media (max-width:700px), (max-height:500px){
+  .mm-ov:has(> .pvw){padding:0}
+  .mm-box.pvw{border-radius:0;min-height:100vh;min-height:100dvh}
+  .pvw .mm-h{padding:10px 12px}
+  .pvw .mm-b{padding:0 0 calc(16px + env(safe-area-inset-bottom));max-height:calc(100vh - 62px);max-height:calc(100dvh - 62px)}
+  .pvw .pv-bar{position:static;padding:10px 12px;margin:0;gap:8px}
+  .pvw .pv-bar .nh-btn,.pvw .pv-bar .nh-sel{height:40px!important}
+  .pvw .pv-pages{border-radius:0;padding:10px 6px}
+  .pvw .pv-bar .dz-pick{order:9}
+}
 html[data-theme="dark"] .pv-pages{background:#0C1512}
-.pv-pages .np{transform-origin:top center}
 .st-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
 .st-list .st{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:8px;font-size:13px}
 .st-list .st b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800}
@@ -1327,8 +1337,8 @@ import { getFirestore, initializeFirestore, doc, getDoc, getDocs, setDoc, addDoc
   onSnapshot, serverTimestamp, Timestamp, writeBatch, runTransaction, orderBy, limit }
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { cachedCol } from './listcache.js?v=137';
-import * as C from './nhp-core.js?v=294';
-import * as P from './nhp-print.js?v=294';
+import * as C from './nhp-core.js?v=295';
+import * as P from './nhp-print.js?v=295';
 import * as ENTRY from './nhp-entry.js?v=294';
 import * as ACTS from './nhp-acts.js?v=238';
 import * as SETUP from './nhp-setup.js?v=294';
@@ -2255,7 +2265,7 @@ A.footForEn = (doc) => ({ footL: `${C.ORG_EN} · My School Life · ${doc.cover &
 A.RVM = RVM; A.canListsFn = () => ACTS.canLists(A); A.openActsEdit = () => ACTS.openActs(A);      // v272
 A.live = LIVE; A.chgBrief = id => ENTRY.chgBrief(id);      // 👥 v213 지금 작업 중 · 조금 전 (nhp-live.js)
 /* 🖨 v255 검토용 출력 — 내가 맡은 칸 · 내 차례 칸만 (nhp-rvprint.js · 처음 누를 때 불러옴) */
-A.reviewPrint = async function(opt){ try{ const RV = await import('./nhp-rvprint.js?v=263'); RV.open(A, C, P, opt); }catch(e){ A.toast('검토용 출력을 열지 못했어요 — ' + (e.message || e), 'err'); } };
+A.reviewPrint = async function(opt){ try{ const RV = await import('./nhp-rvprint.js?v=295'); RV.open(A, C, P, opt); }catch(e){ A.toast('검토용 출력을 열지 못했어요 — ' + (e.message || e), 'err'); } };
 A.canReviewPrint = function(s){ if(!s || s.removed) return false; const u = A.CU && A.CU.uid; return (s.teacherUids || []).includes(u) || ((s.state === 'review' || s.state === 'final') && (s.turn || []).includes(u)); };
 A.canDesign = () => !!A.isMgr;      // 🔐 v212 출력 모양(표지 · 속지 · 음영)을 고르는 것은 나학평 담당(학기 설정을 여는 분)만 — 다른 선생님은 정해진 모양으로 보기 · 출력만
 A.design = function(over){ return C.TH.pick(A.CFG, Object.assign({}, (A.canDesign() && A.SEL) || {}, over || {})); };
@@ -2361,16 +2371,15 @@ A.showPages = function(pages, title, doc, opt){
       <select class="nh-sel" data-x-zoom style="height:32px"><option value="0.6">작게</option><option value="0.8" selected>보통</option><option value="1">크게</option></select></div>
     <div class="pv-pages"><div class="np-pages" style="--np-zoom:.8"></div></div>`, '', 'wide');
   const holder = m.box.querySelector('.np-pages');
-  pages.forEach(p => holder.appendChild(p));
+  pages.forEach(p => holder.appendChild(p)); P.fitSoon(holder);      // v295 넘친 쪽이 없는지 다시 확인
   // v144 표지 · 속지 모양을 바꾸면 그 자리에서 다시 그림
   A.bindDesignPick(m.box, async () => {
     window.showLoading && showLoading('다시 그리는 중…');
-    try{ const np = await A.pagesOf(doc, opt.pageOpt || {}); pages = np; holder.innerHTML = ''; np.forEach(p => holder.appendChild(p)); m.box.querySelector('[data-x-n]').textContent = np.length + '쪽'; }
+    try{ const np = await A.pagesOf(doc, opt.pageOpt || {}); pages = np; holder.innerHTML = ''; np.forEach(p => holder.appendChild(p)); P.fitSoon(holder); m.box.querySelector('[data-x-n]').textContent = np.length + '쪽'; }
     catch(e){ A.toast('다시 그리지 못했어요 — ' + (e.message || e), 'err'); }
     window.hideLoading && hideLoading();
   });
-  if(innerWidth < 900){ holder.style.setProperty('--np-zoom', String(Math.max(0.35, (innerWidth - 60) / 794))); m.box.querySelector('[data-x-zoom]').style.display = 'none'; }
-  m.box.querySelector('[data-x-zoom]').onchange = e => holder.style.setProperty('--np-zoom', e.target.value);
+  m.box.classList.add('pvw'); P.viewZoom(holder, m.box.querySelector('[data-x-zoom]'));
   m.box.querySelector('[data-x-print]').onclick = () => P.printPages(pages, [doc.lang === 'en' ? 'My School Life' : '나학평', doc.cover.term, doc.cover.cls, doc.cover.name]);
   m.box.querySelector('[data-x-pdf]').onclick = async () => {
     window.showLoading && showLoading('PDF를 만드는 중…');

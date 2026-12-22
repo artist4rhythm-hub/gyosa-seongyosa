@@ -514,10 +514,17 @@ export function contentsOf(doc, KEY_HEAD){
   }).filter(Boolean);
 }
 /* 쓰는 글꼴 — 명조가 들어가는 모양이면 미리 받아 둔다 (PDF 그림에 빠지지 않게) */
-export async function fontsFor(cover, inner){
+let SLOW = 0;      // v295 글꼴이 늦게 오는 곳에서는 한 번만 오래 기다림 (학생마다 8초씩 기다리지 않게 · 1분 뒤 다시)
+export const fontWait = () => Date.now() < SLOW ? 300 : 8000;
+export async function fontsFor(cover, inner, chars){
   if(typeof document === 'undefined' || !document.fonts || !document.fonts.load) return;
   const need = [];
   if(['af', 'acf'].includes(cover) || inner === 'a') need.push("900 20px 'Noto Serif KR'", "700 20px 'Noto Serif KR'", "500 20px 'Noto Serif KR'");
   need.push("900 20px 'Noto Sans KR'", "800 20px 'Noto Sans KR'", "700 20px 'Noto Sans KR'", "500 20px 'Noto Sans KR'");
+  if(chars){      // v295 본문(보통 굵기)까지, 문서에 실제로 나오는 글자로 — 글꼴이 나중에 들어와 줄바꿈이 달라지지 않게 (8초까지만 기다림)
+    const all = need.concat("400 20px 'Noto Sans KR'", ...[400, 600, 700, 900].map(w => `${w} 20px 'Noto Sans'`));
+    try{ await Promise.race([Promise.all(all.map(f => document.fonts.load(f, chars).catch(() => 0))), new Promise(r => setTimeout(() => r('slow'), fontWait()))]).then(x => { if(x === 'slow' && Date.now() >= SLOW) SLOW = Date.now() + 60000; }); }catch(e){}
+    return;
+  }
   try{ await Promise.all(need.map(f => document.fonts.load(f, '나의 학교생활 가나다 2026'))); }catch(e){}
 }

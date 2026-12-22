@@ -14,7 +14,7 @@
    ═══════════════════════════════════════════════════════════ */
 import * as W from './rec-bookw.js?v=289';      // ✍️ v285 2단계 — 가져오기 · 학생별 작성 · 단계 · 기록
 import * as K from './rec-bookc.js?v=289';      // 🔒 v287 3단계 — 학년 마감 · 다시 열기
-import * as P from './rec-bookp.js?v=289';      // 🖨 v288 4단계 — 출력 (A4)
+import * as P from './rec-bookp.js?v=295';      // 🖨 v288 4단계 — 출력 (A4)
 import * as S from './rec-books.js?v=289';      // 🔐 v288 주민등록번호 보관 (암호문 · 관리자만 입력 · 전체 보기)
 export const SRC = { stu: ['학적 기록', 'bl'], nhp: ['나학평 자동', 'gr'], hand: ['직접 입력', 'gy'], tr: ['성적 증명', 'gold'], mix: ['나학평 + 직접', 'gr'] };
 export const MAX_SECS = 40;

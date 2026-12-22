@@ -304,9 +304,8 @@ function show(A, C, P, sets, subs, mode, stu){
       <select class="nh-sel" data-x-zoom style="height:32px"><option value="0.6">작게</option><option value="0.8" selected>보통</option><option value="1">크게</option></select></div>
     <div class="pv-pages"><div class="np-pages" style="--np-zoom:.8"></div></div>`, '', 'wide');
   const holder = m.box.querySelector('.np-pages');
-  pages.forEach(p => holder.appendChild(p));
-  if(innerWidth < 900){ holder.style.setProperty('--np-zoom', String(Math.max(0.35, (innerWidth - 60) / 794))); m.box.querySelector('[data-x-zoom]').style.display = 'none'; }
-  m.box.querySelector('[data-x-zoom]').onchange = e => holder.style.setProperty('--np-zoom', e.target.value);
+  pages.forEach(p => holder.appendChild(p)); P.fitSoon(holder);      // v295 넘친 쪽이 없는지 다시 확인
+  m.box.classList.add('pvw'); P.viewZoom(holder, m.box.querySelector('[data-x-zoom]'));
   const fname = ['나학평 검토용', C.termLabel(A.TERM), nm];
   m.box.querySelector('[data-x-print]').onclick = () => P.printPages(pages, fname);
   m.box.querySelector('[data-x-pdf]').onclick = async () => {
