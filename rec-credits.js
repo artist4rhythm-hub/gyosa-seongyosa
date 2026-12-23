@@ -2,6 +2,7 @@
    · 1 Credit = 한 주 40분 (한 교시) · 0.5 단위로 맞춤
    · SEED = 학교가 준 수업 시간표(학년별)에서 센 «주당 분» — 과목 이름은 나학평에 적힌 이름
        2025-1: «25년 1학기 수업시간표» · 2026-1: «26년도 1학기 수업 시간표»(Step Schedule)
+   · v298 2026-2부터 = «교사 선교사»에 게시된 시간표에서 저절로 센 값 (rec-tt.js 가 세고 · recConfig/tt_학기 에 보관 · putSeed 로 올림)
    · 학교가 «환산 기준 · 과목» 탭에서 고친 값(courses[열쇠].cr[학기][학년])이 늘 먼저 */
 export const MIN_PER_CREDIT = 40;
 const nk = s => String(s == null ? '' : s).replace(/\s+/g, '').replace(/（/g, '(').replace(/）/g, ')').replace(/＆/g, '&').toLowerCase();      // 띄어쓰기 · 전각 괄호가 달라도 같은 과목
@@ -50,20 +51,41 @@ const S2026_1 = mix(
 );
 export const SEED = { '2025-1': S2025_1, '2026-1': S2026_1 };
 export const termKey = (year, term) => `${Number(year) || 0}-${Number(term) || 0}`;
-export const seedTerms = () => Object.keys(SEED).sort();
+/* v298 게시된 시간표에서 센 학기 (recConfig/tt_학기 에 보관한 것 · 화면이 읽어 와 여기에 올린다) — 코드에 넣은 학기(SEED)가 늘 먼저 */
+const EXTRA = {}, XSUB = {}, XLABEL = {};
+const safeK = k => !!k && k !== '__proto__' && k !== 'constructor' && k !== 'prototype';
+export function putSeed(tk, g, lb, sub){
+  if(!/^\d{4}-[12]$/.test(String(tk)) || SEED[tk]) return false;
+  const out = {}; Object.keys(g || {}).forEach(gn => { const n = Number(gn); if(!(n >= 1 && n <= 12)) return; const row = {}; Object.keys(g[gn] || {}).forEach(k => { const v = Number(g[gn][k]); if(safeK(k) && isFinite(v) && v > 0 && v <= 3000) row[k] = v; }); out[String(n)] = row; });
+  // 과목 칸마다 다른 값 (수준별 반 · 다른 학년 수업을 듣는 조) — { 과목 칸 번호: { 학년: 주당 분 } }
+  const sv = {}; Object.keys(sub || {}).forEach(id => { if(!safeK(id) || !sub[id] || typeof sub[id] !== 'object') return; const row = {}; Object.keys(sub[id]).forEach(gn => { const n = Number(gn), v = Number(sub[id][gn]); if(n >= 1 && n <= 12 && isFinite(v) && v > 0 && v <= 3000) row[String(n)] = v; }); if(Object.keys(row).length) sv[id] = row; });
+  XSUB[tk] = sv;
+  EXTRA[tk] = out; Object.keys(lb || {}).forEach(k => { if(safeK(k) && typeof lb[k] === 'string' && lb[k].trim()) XLABEL[k] = lb[k].trim().slice(0, 60); });
+  return true;
+}
+export const dropSeed = tk => { delete EXTRA[tk]; delete XSUB[tk]; };
+/* 그 과목 칸(성적 증명의 줄 번호 = 나학평 과목 칸 번호)에만 다른 주당 분 (없으면 null) */
+export function seedSub(year, term, gradeNo, rowId){
+  const m = XSUB[termKey(year, term)]; const r = m && rowId != null && safeK(String(rowId)) && Object.prototype.hasOwnProperty.call(m, String(rowId)) ? m[String(rowId)] : null; const v = r && r[String(Number(gradeNo) || 0)];
+  return isN(v) ? Number(v) : null;
+}
+const seedOf = tk => SEED[tk] || EXTRA[tk] || null;
+export const seedKind = tk => SEED[tk] ? 'file' : (EXTRA[tk] ? 'pub' : '');      // file = 받은 시간표 파일에서 센 것 · pub = 게시된 시간표에서 센 것
+export const hasSeed = tk => !!seedOf(tk);
+export const seedTerms = () => Array.from(new Set([...Object.keys(SEED), ...Object.keys(EXTRA)])).sort();
 /* 시간표에서 센 주당 분 (없으면 null) */
 export function seedMin(year, term, gradeNo, ko){
-  const t = SEED[termKey(year, term)]; const g = t && t[String(Number(gradeNo) || 0)]; const v = g && g[nk(ko)];
+  const t = seedOf(termKey(year, term)); const g = t && t[String(Number(gradeNo) || 0)]; const v = g && g[nk(ko)];
   return isN(v) ? Number(v) : null;
 }
 /* 그 학기 · 학년에 시간표에 있는 과목 열쇠들 */
-export function seedKeys(year, term, gradeNo){ const t = SEED[termKey(year, term)]; const g = t && t[String(Number(gradeNo) || 0)]; return g ? Object.keys(g) : []; }
+export function seedKeys(year, term, gradeNo){ const t = seedOf(termKey(year, term)); const g = t && t[String(Number(gradeNo) || 0)]; return g ? Object.keys(g) : []; }
 /* 나학평에 적힌 과목 이름 (띄어쓰기 그대로) — 화면에 보여 줄 때 · 과목 표에 새로 넣을 때 */
 export const LABEL = { 'encounteringgod(영성)': 'Encountering God(영성)', '큰소리영어': '큰소리 영어', '사회성훈련및자치활동': '사회성 훈련 및 자치 활동', '성경과세계사': '성경과 세계사',
   'choose&read': 'Choose & Read', 'gc': 'GC', '이음프로젝트(학부모참여수업)': '이음프로젝트(학부모 참여수업)', '킹덤히스토리': '킹덤 히스토리', '논리탐구': '논리 탐구', '창의탐구': '창의 탐구',
   '주제탐구': '주제 탐구', '마음의창': '마음의 창', '사고의숲': '사고의 숲', '사고의숲(읽기)': '사고의 숲(읽기)', '위클리플래닝': '위클리 플래닝', '한겨레이야기': '한겨레 이야기', '한겨레이야기1': '한겨레 이야기1',
   '자기주도플래닝(소논문)': '자기주도 플래닝(소논문)', '자기주도플래닝(수학)': '자기주도 플래닝(수학)', '지혜의계단': '지혜의 계단' };
-export const labelOf = k => LABEL[k] || k;
+export const labelOf = k => LABEL[k] || XLABEL[k] || k;
 export const nkey = nk;
 /* 학교가 고쳐 둔 값 — conf = courses[과목 열쇠] (또는 띄어쓰기만 다른 같은 과목들의 묶음) */
 export function savedCredit(conf, year, term, gradeNo){
@@ -77,9 +99,10 @@ export function savedCredit(conf, year, term, gradeNo){
 }
 /* 과목 표에서 띄어쓰기만 다른 같은 과목들 — «뿌리깊은나무» · «뿌리깊은 나무» */
 export function confsOf(courses, ko){ const k = nk(ko); const out = []; if(!k || !courses) return out; Object.keys(courses).forEach(key => { if(key !== '__proto__' && nk((courses[key] && courses[key].ko) || key) === k) out.push(courses[key]); }); return out; }
-/* 그 학기의 Credit — 학교가 고친 값('term') → 시간표('seed') → null */
-export function termCredit(conf, year, term, gradeNo, ko){
+/* 그 학기의 Credit — 학교가 고친 값('term') → 시간표('seed' · 그 과목 칸만 다른 값이 있으면 그것 먼저) → null */
+export function termCredit(conf, year, term, gradeNo, ko, rowId){
   const s = savedCredit(conf, year, term, gradeNo); if(s != null) return { v: s, from: 'term' };
+  const o = seedSub(year, term, gradeNo, rowId); if(o != null) return { v: toCredit(o), from: 'seed', min: o, sub: true };      // v298 그 과목 칸만 다른 값 (수준별 반 · 조)
   const m = seedMin(year, term, gradeNo, ko); if(m != null) return { v: toCredit(m), from: 'seed', min: m };
   return null;
 }
