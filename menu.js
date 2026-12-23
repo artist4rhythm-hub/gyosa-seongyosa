@@ -17,6 +17,7 @@
    deny   : 이 역할은 늘 닫힘 (예: ['partner'] — 협력교사)
    roles  : 이 역할만 (예: 학부모 관리 = 수퍼 · 기관관리자)
    allow  : 관리자용이지만 사람마다 «열어 주기»(staff.pageAllow) 가능
+   hold   : true 면 기본이 닫힘 — 수퍼관리자만 보이고, 사람마다 «열어 주기»(staff.pageAllow)로 연다 (v300 · 새 화면을 먼저 써 볼 때)
    acc    : false 면 접근 권한 표에 안 나옴 (바깥 주소 · 관리자 화면 자체)
    ═══════════════════════════════════════════════ */
 
@@ -125,8 +126,12 @@ const MENU = [
         badge:'message' },
       { key:'board', label:'게시판', sub:'기관별 · 전체 게시판 — 글 · 댓글', icon:'push_pin', href:'board.html',
         desc:'글 · 댓글' },
-      { key:'family', label:'가정통신문', sub:'통신문 작성 · 발행 · 학부모 공유', icon:'campaign', href:'family-notice.html',
-        desc:'통신문 작성 · 발행 · 학부모 공유' },
+      // 📰 v300 가정통신문 신 모델 — 기관(다니엘아마츠학교 · 그루터기 선교원)을 골라 들어감 · 처음에는 수퍼관리자만, 담당으로 정하거나 «열어 주면» 보임(hold)
+      { key:'letter', label:'가정통신문 (신 모델)', sub:'학기 통신문 만들기 · A5 인쇄 · 배포 저장함 · 과거 보관함', icon:'newspaper', href:'school-letter.html', hold:true, allow:true,
+        desc:'기관별 학기 통신문 — 학사일정 · 마감된 경비 가져오기 · A5 책자 인쇄 · 배포하면 잠금 · 학부모 링크 · 과거 통신문 보관함',
+        tabs:['작성 중','배포 저장함','과거 보관함'] },
+      { key:'family', label:'가정통신문 (구 모델)', sub:'행사 안내 · 배정 · 예산 통신문 작성 · 발행 · 학부모 공유', icon:'campaign', href:'family-notice.html',
+        desc:'행사 안내 · 배정 · 예산 통신문 작성 · 발행 · 학부모 공유' },
       { key:'sharecenter', label:'공유 링크', sub:'발행한 공유 링크 대장 · 조회 흐름', icon:'link', href:'share-center.html',
         desc:'발행한 모든 공유 링크의 대장·조회 이력 — 살아있는 링크를 한눈에' },
       { key:'psite', label:'학부모 사이트 (게시판 · 연결)', icon:'diversity_3',
@@ -220,7 +225,8 @@ function menuAccess(it, u){
   const denied = Array.isArray(u.pageDeny) && u.pageDeny.includes(it.key);
   const allowed = Array.isArray(u.pageAllow) && u.pageAllow.includes(it.key);
   let why = '';
-  if(adm && !MENU_ADMIN_ROLES.includes(u.role)){
+  if(it.hold){ why = 'admin'; }      // 📰 v300 먼저 써 보는 화면
+  else if(adm && !MENU_ADMIN_ROLES.includes(u.role)){
     if(!it.allow) return { ok:false, kind:'role' };
     why = 'admin';
   } else if(Array.isArray(it.orgs) && it.orgs.length && !menuOrgsOf(u).some(o => it.orgs.includes(o))){

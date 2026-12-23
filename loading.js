@@ -15,7 +15,7 @@
     var add = function(rel, href, co){ var l = document.createElement('link'); l.rel = rel; l.href = href; if(co != null) l.crossOrigin = co; h.appendChild(l); };
     add('preconnect', 'https://firestore.googleapis.com', 'anonymous');
     add('preconnect', 'https://www.gstatic.com', 'anonymous');
-    if(!/(^|\/)(about|install-guide|verify|share|share-family|share-timetable|act-report-share|parent-expense)\.html/.test(location.pathname)){
+    if(!/(^|\/)(about|install-guide|verify|share|share-family|share-letter|share-timetable|act-report-share|parent-expense)\.html/.test(location.pathname)){
       ['app', 'auth', 'firestore'].forEach(function(n){ add('modulepreload', V + n + '.js'); });
     }
   }catch(e){}

@@ -27,7 +27,7 @@ const PERM_DOCS = [                       // 담당자 명단(권한용) — 여
   ['academicConfig','editors','학사일정 편집'], ['actConfig','editors','활동 경비 총괄'],
   ['attendConfig','editors','출석부 편집'],   ['attendConfig','gradeAssign','출석 학년 담당'],
   ['bldConfig','editors','공사 경비 총괄'],   ['classConfig','editors','반편성 편집'],
-  ['expenseConfig','managers','수행성 경비 관리자'], ['famConfig','editors','가정통신문 편집'],
+  ['expenseConfig','managers','수행성 경비 관리자'], ['famConfig','editors','가정통신문 편집'], ['letterConfig','managers','가정통신문 신 모델 담당'],
   ['payConfig','managers','경비 지급 요청서 담당'], ['timetableConfig','editors','시간표 편집'],
   ['systemConfig','union','연합 열쇠'],       ['clubConfig','managers','동아리 관리자'],
 ];

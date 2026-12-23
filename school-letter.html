@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ko">
+<!-- 📰 school-letter.html (v300 · 2026-12-23) — 가정통신문 (신 모델)
+     무엇: 학기마다 나가는 가정통신문을 기관별로 만들고 · A5로 인쇄하고 · 배포하면 잠가 저장함에 꽂고 · 학부모 링크로 연다. 과거 통신문 보관함도 여기.
+     왜: 예전 화면(family-notice.html · 구 모델)은 행사 안내 · 배정 · 예산용으로 그대로 두고, 학기 통신문은 쉽고 예쁘게 만들려고. 두 화면은 자료를 나누어 쓰지 않는다.
+     부품: school-letter-app.js(화면) · -store.js(저장) · -src.js(학사일정 · 마감된 경비 가져오기, 읽기만) · -boot.js · school-letter.css -->
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>가정통신문 · 교사 선교사</title>
+<meta name="theme-color" content="#1E3932">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="theme.css">
+<style>
+#gate{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center}
+.gbox{background:var(--surface,#fff);border-radius:20px;padding:36px 32px;width:100%;max-width:400px;box-shadow:0 8px 40px rgba(30,57,50,.12)}
+.gtitle{font-size:20px;font-weight:800;color:var(--ink,#1E3932);margin-bottom:8px}.gsub{font-size:14px;color:var(--ink-2,#5A6560);line-height:1.7}
+.gbtn{display:inline-block;margin-top:18px;padding:12px 22px;background:#00704A;color:#fff;border-radius:10px;font-weight:700;text-decoration:none}
+#ms{display:none}#sl-host{width:100%;max-width:var(--page-dash,1680px);margin:0 auto}
+@media print{body.sl-on>*:not(#sl-pr){display:none!important}body.sl-on #sl-pr{display:block!important}html,body.sl-on{background:#FFF!important;margin:0!important;padding:0!important;zoom:1!important}
+#sl-pr .sh{display:flex;overflow:hidden;break-after:page;break-inside:avoid}#sl-pr .sh:last-child{break-after:auto}#sl-pr .sh.a5{width:148mm;height:209.6mm}#sl-pr .sh.a4{width:297mm;height:209.6mm}#sl-pr .hf{width:148.5mm;height:209.6mm;overflow:hidden;flex:none}#sl-pr .fz{width:559px;height:794px;overflow:hidden;background:#FFF}}
+#sl-pr{display:none}#sl-ms{position:absolute;left:-9999px;top:0;width:0;height:0;overflow:hidden}
+</style>
+<link rel="stylesheet" href="ui.css">
+<script src="loading.js"></script>
+<script src="modal-close.js"></script>
+<script src="menu.js"></script>
+<script src="org-core.js"></script>
+<script src="filename.js"></script>
+<script src="drawer.js"></script>
+<script src="sidebar.js"></script>
+<script src="qr.js"></script>
+<script src="timemachine.js"></script>
+<script type="module" src="union.js?v=64"></script>
+<script type="module" src="badges.js"></script>
+<script type="module" src="presence.js"></script>
+</head>
+<body>
+<div id="gate"><div class="gbox"><div class="gtitle">가정통신문</div><div class="gsub" id="gate-msg">로그인 확인 중…</div><a class="gbtn" id="gate-btn" href="index.html" style="display:none">홈으로</a></div></div>
+<div id="ms"><div id="sl-host"></div></div>
+<script type="module">
+import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+import { getFirestore, initializeFirestore, doc, getDoc, setDoc, addDoc, deleteDoc, getDocs, collection, query, where, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { makeStore, managers } from './school-letter-store.js?v=300';
+import * as SRC from './school-letter-src.js?v=300';
+import { box } from './school-letter-boot.js?v=300';
+import { start } from './school-letter-app.js?v=300';
+
+const firebaseConfig = { apiKey: "AIzaSyCtgr79jKqkec6HwqkxYNxSubWAhfEkM7g", authDomain: "daniel-amatz.firebaseapp.com", projectId: "daniel-amatz",
+  storageBucket: "daniel-amatz.firebasestorage.app", messagingSenderId: "455744290312", appId: "1:455744290312:web:3ce7e7d3e58f6f1d185bbd", measurementId: "G-E91V0S88T8" };
+const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = (()=>{ try{ return initializeFirestore(app, { experimentalAutoDetectLongPolling: true }); }catch(e){ return getFirestore(app); } })();
+const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
+const ORG = { daniel: ['다니엘아마츠학교', '1~12학년'], jihyebit: ['그루터기 선교원', '4~7세'] };
+const stop = (m, btn = true) => { $('gate').style.display = 'flex'; $('ms').style.display = 'none'; $('gate-msg').innerHTML = m; $('gate-btn').style.display = btn ? 'inline-block' : 'none'; };
+let CU = null, MG = {}, APP = null, going = 0;
+const isSup = () => CU.role === 'super', isMgr = o => isSup() || (MG[o] || []).includes(CU.uid);
+/* 들어갈 수 있는 기관 = 담당인 기관 + 내가 속한 기관(배포한 것 보기) */
+const myOrgs = () => { const mine = (window.menuOrgsOf ? menuOrgsOf(CU) : [CU.org]); return ['daniel', 'jihyebit'].filter(o => isMgr(o) || mine.includes(o)); };
+
+onAuthStateChanged(auth, async user => {
+  if(!user) return stop('로그인이 필요합니다. 메인 화면에서 먼저 로그인해 주세요.');
+  try{
+    const s = await getDoc(doc(db, 'staff', user.uid)); if(!s.exists()) return stop('교직원 계정이 아닙니다.');
+    CU = Object.assign({ uid: user.uid }, s.data());
+    if(['leave', 'quit'].includes(CU.acStatus || 'active')) return stop('휴직 · 퇴직 처리된 계정입니다.');
+    if(window.renderShell) renderShell('letter', CU);
+    if(window.guardPage && !guardPage(CU, 'letter')){ window.hideLoading && hideLoading(); $('gate').style.display = 'none'; return; }
+    try{ MG = await managers(db); }catch(e){ MG = {}; }
+    // 타임머신은 다른 화면과 같은 보관함을 쓰되, 되돌리기 창은 이 화면의 것을 쓴다(저장 번호가 어긋나지 않게)
+    window.TM._cfg = { page: 'letter', pageLabel: '가정통신문', F: { doc, getDoc, setDoc, addDoc, deleteDoc, getDocs, collection, query, where, Timestamp }, db, me: () => ({ uid: CU.uid, name: CU.name || '' }) };
+    $('gate').style.display = 'none'; $('ms').style.display = 'flex'; window.hideLoading && hideLoading();
+    top(); route();
+  }catch(e){ console.error(e); stop('불러오지 못했습니다. ' + esc(e.message)); }
+});
+/* 위 막대가 붙어 있는 만큼 우리 머리를 내려 붙인다 */
+function top(){ const t = $('tb'); $('sl-host').style.setProperty('--sltop', (t && getComputedStyle(t).position === 'sticky' ? t.offsetHeight : 0) + 'px'); }
+addEventListener('resize', top);
+addEventListener('hashchange', route);
+async function route(){
+  if(!CU) return; const L = myOrgs(), want = location.hash.slice(1), org = L.includes(want) ? want : L.length === 1 ? L[0] : '', n = ++going;
+  if(APP){ await APP.flush(); APP.stop(); APP = null; } if(n !== going) return;
+  if(window.setCrumb) setCrumb(org ? [ORG[org][0]] : []);
+  if(!L.length) return stop('가정통신문을 볼 수 있는 기관이 없습니다.');
+  try{
+    if(!org){ const { root } = await box($('sl-host'), 'daniel'); if(n !== going) return; dark(root);
+      root.getElementById('app').innerHTML = `<div class="ogh"><h2>어느 기관의 통신문인가요?</h2><p>기관마다 통신문과 저장함이 따로 있습니다.</p></div><div class="orgs">${L.map(o => `<button class="og ${o === 'jihyebit' ? 'jh' : ''}" data-o="${o}"><img src="img/letter-logo-${o}.png" alt=""><b>${ORG[o][0]}</b><span>${ORG[o][1]} · ${isMgr(o) ? '만들기 · 배포 · 보관함' : '배포한 통신문 보기'}</span></button>`).join('')}</div>`;
+      root.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { location.hash = b.dataset.o; }); return; }
+    const mgr = isMgr(org), me = { uid: CU.uid, name: CU.name || '', mgr }, store = makeStore(db, org, me, window.TM);
+    const [b, cfg] = await Promise.all([box($('sl-host'), org), store.cfg().catch(() => ({}))]); if(n !== going) return;
+    let view = {}; try{ view = JSON.parse(localStorage.getItem('gyosa_fold_letter_view') || '{}'); }catch(e){}
+    const c = {}; ['addr', 'tel', 'notice'].forEach(k => { if(typeof cfg[k] === 'string') c[k] = cfg[k]; });
+    APP = start({ ...b, org, store, cfg: c, view: { view: [1, 2, 3].includes(view.view) ? view.view : 1, device: [344, 390, 820, 1180].includes(view.device) ? view.device : 390 }, mgr, sup: isSup(), many: L.length > 1, onOrgs: () => { location.hash = ''; }, test: !!window.__SLTEST,
+      src: { academic: (a, z) => SRC.academic(db, org, a, z), terms: () => SRC.terms(db, org), closedSems: () => SRC.closedSems(db, org) } });
+    window.__sl = APP;
+  }catch(e){ console.error(e); stop('화면을 열지 못했습니다. ' + esc(e.message)); }
+}
+const dark = r => r.host.classList.toggle('dk', document.documentElement.dataset.theme === 'dark');
+</script>
+<!-- 📡 v226 현우의 관제탑 연결 -->
+<script>(function(){try{var a='gyosa-seongyosa',k=function(){return 'hc_seenp_'+a+'_'+(location.pathname+location.hash).slice(0,120)},m=function(){var d=new Date().toISOString().slice(0,10);if(localStorage.getItem('hc_seen_'+a)===d)localStorage.setItem(k(),d)};m();addEventListener('hashchange',m)}catch(e){}})();</script>
+<script src="https://artist4rhythm-hub.github.io/hyunwoo-control/connect.js" data-app="gyosa-seongyosa" defer></script>
+</body>
+</html>
