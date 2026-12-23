@@ -626,43 +626,7 @@ tr.bg-subrow .bg-amt{color:#8a6410}
   .blkbody{padding:10px 9px}
 }
 
-/* ═══ 인쇄 ═══ */
-#printArea{display:none}
-@media print{
-  /* 종이 여백을 0으로 — 브라우저가 여백에 찍는 날짜·제목·주소·쪽수가 사라진다.
-     본문 여백은 printArea 패딩으로 직접 준다 */
-  @page{ size:A4; margin:0 }
-  body.pr *{visibility:hidden}
-  body.pr #printArea, body.pr #printArea *{visibility:visible}
-  body.pr #printArea{display:block;position:absolute;left:0;top:0;width:100%;background:#fff;
-    padding:0 12mm;box-sizing:border-box}
-  /* 블록: 통째 유지 + 투명 윗테두리 → 어느 페이지 맨 위에 와도 위 여백이 생긴다 */
-  #printArea .pblk{page-break-inside:avoid;margin-bottom:7mm;border-top:9mm solid transparent}
-  /* 표 줄은 페이지 경계에서 중간에 잘리지 않게 */
-  #printArea .rv-tb tr,#printArea .rv-kv tr,#printArea .rv-ag tr,#printArea .rv-sch tr{page-break-inside:avoid}
-  /* 표 칸 여유 + 명단 학년·인원 한 줄 + 빈 비고 칸 폭 */
-  #printArea .rv-tb th,#printArea .rv-tb td{padding:8px 9px}
-  #printArea .rv-tb td.nwc{white-space:nowrap}
-  #printArea .rv-tb td:empty{min-width:42px}
-  #printArea .pcover{page-break-after:always;display:flex;flex-direction:column;
-    justify-content:center;height:296mm;box-sizing:border-box;padding:12mm 0;margin:0;border-top:0}
-  #printArea .pcover .rv-cover{width:100%;box-sizing:border-box;min-height:100%;
-    display:flex;flex-direction:column;justify-content:center;
-    -webkit-print-color-adjust:exact;print-color-adjust:exact}
-  #printArea .pcover .rv-cover.cv-band,#printArea .pcover .rv-cover.cv-duotone{justify-content:stretch}
-  #printArea .pcover .cbig{font-size:42px;letter-spacing:4px;line-height:1.4}
-  #printArea .pcover .csub{font-size:17px;margin-top:14px}
-  #printArea .pcover .cmeta{font-size:14px;margin-top:26px;line-height:2.1}
-  #printArea .pcover .clogo{height:84px;max-width:260px;margin-bottom:22px}
-  #printArea .pcover .cv-band .cband{padding:22px}
-  #printArea .pcover .cv-band .cband .clogo{height:52px;margin:0}
-  #printArea .pcover .cv-band .cbody{flex:1;display:flex;flex-direction:column;justify-content:center}
-  #printArea .pcover .cv-duotone .cbody{flex:1;display:flex;flex-direction:column;justify-content:center}
-  #printArea .pcover .cv-elegant .cinner{flex:1;display:flex;flex-direction:column;justify-content:center}
-  #printArea .ph{font-size:16px;font-weight:900;color:var(--gd);border-bottom:2.5px solid var(--gd);
-    padding-bottom:5px;margin-bottom:9px}
-  #printArea .pfoot{text-align:center;font-size:10px;color:var(--tl);margin-top:26px}
-}
+/* ═══ 인쇄 ═══ v297 — 종이 모양은 print-paper.js(공통 부품)가 맡는다 */
 </style>
 <script type="module" src="badges.js"></script>
 <script type="module" src="presence.js"></script>
@@ -684,7 +648,6 @@ tr.bg-subrow .bg-amt{color:#8a6410}
 
 <div id="modal-mount"></div>
 <div id="modal-mount2"></div>
-<div id="printArea"></div>
 <div class="toast" id="toast"></div>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -696,6 +659,7 @@ tr.bg-subrow .bg-amt{color:#8a6410}
 <script src="org-core.js"></script>
 <script src="student-status.js"></script>
 <script src="filename.js"></script>
+<script src="print-paper.js?v=297"></script>   <!-- 🖨 v297 종이 쪽 나누기 -->
 <script src="sidebar.js"></script>
 <script type="module" src="union.js?v=64"></script>
 <script type="module">
@@ -4748,35 +4712,19 @@ window.openPrintModal = function(){
 window.doPrint = function(){
   const scope = $I('pr-scope').value;
   closeModal();
-  const blocks = CUR.blocks.filter(b=>scope==='all' || b.pub);
-  let html = '';
-  blocks.forEach(b=>{
+  /* v297 쪽 나누기를 공통 부품으로 — 넓은 표 · 긴 시간 계획의 오른쪽이 잘리던 것, 둘째 쪽부터 여백이 없던 것을 고침 */
+  const items = [];
+  CUR.blocks.filter(b=>scope==='all' || b.pub).forEach(b=>{
     const body = renderBlock(b);
     if(!body) return;
-    if(b.type === 'cover'){
-      html += `<div class="pcover">${body}</div>`;   // 시안·로고 그대로 인쇄
-    } else {
-      html += `<div class="pblk"><div class="ph">${esc(b.title||'')}</div>${body}</div>`;
-    }
+    if(b.type === 'cover') items.push({ full:true, html:`<div class="pcover">${body}</div>` });   // 시안·로고 그대로 인쇄
+    else items.push(`<div class="pblk"><div class="ph">${esc(b.title||'')}</div>${body}</div>`);
   });
+  if(!items.length){ toast('인쇄할 블록이 없어요.','err'); return; }
   const ORG_OFFICIAL = { daniel:'경기도교육청 등록 대안교육기관 다니엘아마츠학교' };   // 🏫 v172 바깥으로 나가는 인쇄물 — 등록증의 공식 명칭
-  html += `<div class="pfoot">${esc(ORG_OFFICIAL[CUR.org]||ORG_L[CUR.org]||'')} · ${esc(CUR.title||'')}</div>`;
-  $I('printArea').innerHTML = html;
-  document.body.classList.add('pr');
-  // ⏰ 시간계획이 한 장을 넘으면 그 표만 살짝 줄여 한 장에 맞춘다
-  document.querySelectorAll('#printArea .rv-tg').forEach(tg=>{
-    const bd = tg.querySelector('.tg-bd');
-    const h = (parseFloat(bd && bd.style.height) || 0) + 34;   // 요일 머리줄 포함
-    const MAX = 950;                                            // 한 장에서 제목·여백을 뺀 높이(px)
-    tg.style.zoom = h > MAX ? Math.max(.6, MAX/h).toFixed(3) : '';
-  });
-
   // 파일 이름 «가정통신문_{제목}_{기관}» · 학부모 공개 블록만이면 «_학부모 공개용» (v-115)
-  const nm = ['가정통신문', CUR.title||'', ORG_L[CUR.org]||'', scope==='pub' ? '학부모 공개용' : ''];
-  setTimeout(()=>{
-    if(window.FN) FN.printAs(nm); else window.print();
-    setTimeout(()=>document.body.classList.remove('pr'), 400);
-  }, 60);
+  Paper.print({ items, css:Paper.FAMILY, foot:`${ORG_OFFICIAL[CUR.org]||ORG_L[CUR.org]||''} · ${CUR.title||''}`,
+    name:['가정통신문', CUR.title||'', ORG_L[CUR.org]||'', scope==='pub' ? '학부모 공개용' : ''] });
 };
 /* Ctrl+P · 브라우저 메뉴 인쇄 — 열린 통신문이 있으면 그 제목으로 */
 window.fileNameContext = ()=> (typeof CUR!=='undefined' && CUR) ? ['가정통신문', CUR.title||'', ORG_L[CUR.org]||''] : null;

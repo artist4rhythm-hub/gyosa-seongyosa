@@ -119,22 +119,7 @@
   .mbox{padding:15px 12px}
 }
 /* 인쇄: 보고서만 */
-@media print{
-  @page{ size:A4 portrait; margin:11mm 10mm }
-  body.pr *{visibility:hidden}
-  body.pr #panel-rep, body.pr #panel-rep *{visibility:visible}
-  body.pr #panel-rep{position:absolute;left:0;top:0;width:100%;border:none;box-shadow:none}
-  body.pr .no-print{display:none !important}
-  /* 🎨 배경색을 빼지 말 것 — 표 제목줄(짙은 바탕·흰 글씨)과 원형 그래프가 사라지지 않게 */
-  body.pr #panel-rep, body.pr #panel-rep *{
-    -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; }
-  /* ✂️ 줄이 페이지 경계에서 반으로 잘리지 않게 */
-  body.pr #panel-rep .acttbl tr{ break-inside:avoid; page-break-inside:avoid; }
-  body.pr #panel-rep .tblwrap{ overflow:visible !important; }
-  body.pr #panel-rep .pie-box{ break-inside:avoid; page-break-inside:avoid; }
-  /* 📄 공식 문서엔 «실제 지급 기준» 표 하나만 — 조정 전 참고표는 인쇄에서 뺀다 */
-  body.pr #panel-rep .superseded{ display:none !important; }
-}
+/* v297 종이 모양은 print-paper.js(공통 부품)가 맡는다 */
 .superseded{opacity:.6}
 .acttbl tr.selrow td{background:var(--gp) !important}
 .acttbl.gsum th{font-size:11px;padding:6px 4px}
@@ -211,6 +196,7 @@
 <script src="org-core.js"></script>
 <script src="student-status.js"></script>
 <script src="filename.js"></script>
+<script src="print-paper.js?v=297"></script>   <!-- 🖨 v297 종이 쪽 나누기 -->
 <script src="sidebar.js"></script>
 <script type="module" src="union.js?v=64"></script>
 <script src="timemachine.js?v=226"></script>
@@ -2416,13 +2402,20 @@ window.restoreExpense = async function(revId){
   } catch(e){ toast('되돌리기 실패: '+(e.message||''),'err'); }
   finally { window._trBusy = false; }
 };
+/* v297 인쇄 — 둘째 쪽부터 머리줄이 없고, 끝 쪽에 회색 바탕이 찍히던 것을 고침 (쪽 나누기 공통 부품) */
+const REP_CSS = `
+#pz-root .no-print,#pz-root .superseded{display:none!important}
+#pz-root .acttbl th{background:var(--gd);color:#fff;border-bottom:0}
+#pz-root .tblwrap .acttbl{min-width:0}#pz-root .acttbl{background:#fff}`;
 window.printReport = function(){
-  document.body.classList.add('pr');
+  const p = $I('panel-rep'); if(!p) return;
+  const items = [...p.children].flatMap(x=> x.classList.contains('rep2') ? [...x.children].flatMap(c=>[...c.children]) : [x])
+    .filter(x=>!x.matches('.no-print,.superseded'));
+  items.forEach((x,i)=>{ if(i && !x.style.marginTop) x.dataset.gap = 1; });
   // 파일 이름 «활동경비_회계보고_{활동 이름}_{기관}_{오늘}» (v-115)
   const nm = window.FN ? FN.make(['활동경비', '회계보고', CUR&&CUR.name, FN.orgName(CUR&&CUR.org)], {date:true}) : '';
-  setTimeout(()=>{ if(window.FN) FN.printAs(nm); else window.print(); }, 60);
+  return Paper.print({ items, css:REP_CSS+'#pz-root [data-gap]{margin-top:12px}', foot:'', name:nm });
 };
-window.addEventListener('afterprint', ()=>document.body.classList.remove('pr'));
 /* Ctrl+P · 브라우저 메뉴 인쇄 — 열린 활동이 있으면 그 이름으로 */
 window.fileNameContext = ()=> CUR ? ['활동경비', CUR.name, window.FN&&FN.orgName(CUR.org), window.FN&&FN.today()] : null;
 

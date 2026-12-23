@@ -155,17 +155,8 @@ table.tb.ex tr.sel td{background:#EAF5EF}
 .rep1 .lg{font-size:11px;line-height:1.85;color:var(--ts)}.rep1 .lg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .rep1 .lg b{color:var(--tx)}
 .rep1 .foot{text-align:right;font-size:9.5px;color:var(--tl);margin-top:10px}
-.rep1.pm .kpi{grid-template-columns:repeat(4,1fr)!important}.rep1.pm .two{grid-template-columns:1fr 1fr!important}
 @media(max-width:620px){.rep1{padding:14px 10px}.rep1 .kpi{grid-template-columns:repeat(2,1fr)}.rep1 .two{grid-template-columns:1fr}}
 @media print{ .no-print{display:none !important} body{background:#fff}
-  @page{ size:A4 portrait; margin:10mm }
-  body.pr1 *{visibility:hidden}
-  body.pr1 #rep1, body.pr1 #rep1 *{visibility:visible; -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important}
-  body.pr1 #rep1{position:absolute;left:0;top:0;width:190mm;max-width:none;border:0;border-radius:0;padding:0;margin:0}
-  body.pr1 #rep1 .tblwrap{overflow:visible!important;border:0}
-  body.pr1 #rep1 tr{break-inside:avoid;page-break-inside:avoid}
-  body.pr1 #rep1 .kpi, body.pr1 #rep1 .two{display:grid!important}
-  body.pr1 #rep1 .kpi{grid-template-columns:repeat(4,1fr)!important} body.pr1 #rep1 .two{grid-template-columns:1fr 1fr!important}
 }
 </style>
 </head>
@@ -970,21 +961,15 @@ function repTabHTML(){
 const buildName = (kind, ext)=> window.FN
   ? FN.make(['공사경비', kind, CUR&&CUR.name, FN.orgName(CUR&&CUR.org)], {date:true, ext})
   : `공사경비_${kind?kind+'_':''}${String((CUR&&CUR.name)||'').replace(/[\\/:*?"<>|]/g,'')}_${todayDs()}${ext||''}`;
-/* v260 한 장에 맞춤 — A4(위아래 여백 10mm) 높이를 넘으면 글자를 줄임 (너무 작아지면 2장으로) */
+/* v260 한 장에 맞춤 · v297 공통 부품으로 — 조금 넘치면 한 장에 담고, 글자가 너무 작아질 만큼 길면 원래 크기로 여러 장(머리줄 다시 적기).
+   예전 방식(zoom)은 아이패드에서 글자가 줄지 않아 넘칠 수 있었다 */
+const REP1_CSS = `
+#pz-root .rep1{max-width:none;margin:0;border:0;border-radius:0;padding:0}
+#pz-root .rep1 .kpi{grid-template-columns:repeat(4,1fr)!important}#pz-root .rep1 .two{grid-template-columns:1fr 1fr!important}
+#pz-root .rep1 .tblwrap{border:0}#pz-root .rep1 table.tb{min-width:0}`;
 window.printBuildReport = ()=>{
   const r = $I('rep1'); if(!r){ setTab('rep'); setTimeout(()=>window.printBuildReport(), 80); return; }
-  if(window.__prDone) window.__prDone();      // 두 번 눌렀으면 앞 것을 먼저 정리
-  document.body.classList.add('pr1');
-  const W = 190 * 96 / 25.4, H = 277 * 96 / 25.4;      // 인쇄할 수 있는 너비 · 높이 (px)
-  const old = r.getAttribute('style') || '';
-  r.classList.add('pm'); r.style.cssText = `width:${W}px;max-width:none;padding:0;border:0`;      // 인쇄 모양(4칸 · 2단)으로 재기
-  const z = Math.max(0.62, Math.min(1, (H - 4) / r.scrollHeight, W / Math.max(W, r.scrollWidth)));      // 높이 · 너비 둘 다 맞춤
-  r.classList.remove('pm'); r.setAttribute('style', old);
-  if(z < 1){ r.style.zoom = String(z); r.style.width = `${W / z}px`; }      // 줄인 만큼 넓혀 종이 너비를 그대로 씀
-  const done = ()=>{ document.body.classList.remove('pr1'); r.setAttribute('style', old); window.removeEventListener('afterprint', done); window.__prDone = null; };
-  window.__prDone = done;
-  window.addEventListener('afterprint', done);
-  setTimeout(()=>{ if(window.FN) FN.printAs(buildName('정산보고')); else window.print(); }, 60);
+  return Paper.print({ items:[...r.children], cls:'rep1', css:REP1_CSS, one:.62, foot:'', name:buildName('정산보고') });
 };
 window.fileNameContext = ()=> CUR ? ['공사경비', CUR.name, window.FN&&FN.orgName(CUR.org), window.FN&&FN.today()] : null;
 window.exportCSV = ()=>{
@@ -1199,6 +1184,7 @@ onAuthStateChanged(auth, async user=>{
 <script src="org-core.js"></script>
 <script src="menu.js"></script>
 <script src="filename.js"></script>
+<script src="print-paper.js?v=297"></script>   <!-- 🖨 v297 종이 쪽 나누기 -->
 <script src="sidebar.js"></script>
 <script type="module" src="union.js?v=64"></script>
 <!-- 📡 v226 현우의 관제탑 연결 — 하루 한 번 «열림»(기기마다 · 앱 단위)과 화면 오류만 보냄 (입력한 내용 · 로그인 정보는 보내지 않음)

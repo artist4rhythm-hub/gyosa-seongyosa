@@ -4539,6 +4539,7 @@ function collectBreakPoints(node, canvas, breakSelectors){
   const scale  = canvas.width / (node.offsetWidth || 1);
   const docTop = node.getBoundingClientRect().top;
   const cuts   = new Set([0]);
+  const all    = [...node.querySelectorAll((breakSelectors||[]).join(',')||'x-none')], leaf = all.filter(e=>!all.some(o=>o!==e && e.contains(o))).map(e=>{ const r=e.getBoundingClientRect(); return [Math.round((r.top-docTop)*scale), Math.round((r.bottom-docTop)*scale)]; });
   (breakSelectors||[]).forEach(sel=>{
     node.querySelectorAll(sel).forEach(el=>{
       const r = el.getBoundingClientRect();
@@ -4546,7 +4547,8 @@ function collectBreakPoints(node, canvas, breakSelectors){
       cuts.add(Math.round((r.bottom - docTop) * scale));
     });
   });
-  return [...cuts].filter(v=>v>=0).sort((a,b)=>a-b);
+  // v297 옆 칸(나란히 놓인 영수증)의 가운데를 지나는 자리는 뺀다 — 키가 다른 두 장이 나란하면 큰 쪽이 두 쪽에 걸쳐 잘렸다
+  return [...cuts].filter(v=>v>=0 && !leaf.some(([t,b])=>v>t+2 && v<b-2)).sort((a,b)=>a-b);
 }
 
 /* 반드시 새 페이지 맨 위에서 시작해야 하는 요소들의 위치

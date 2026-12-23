@@ -3979,12 +3979,14 @@ window.printPendingList = function(){
     td.nm{font-weight:700}.c{text-align:center}.r{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
     .dep{color:#1E7A4F;font-weight:800}.ref{color:#2E6FD8;font-weight:800}
     .ft{margin-top:14px;font-size:11px;color:#93A09A;text-align:right}
-    @media print{ body{padding:10mm} }
+    /* v297 쪽마다 위아래 여백 · 줄이 반으로 갈라지지 않게 · 머리줄 다시 적기 */
+    @page{ size:A4; margin:12mm }
+    @media print{ body{padding:0} tr{break-inside:avoid;page-break-inside:avoid} thead{display:table-header-group} *{-webkit-print-color-adjust:exact;print-color-adjust:exact} }
   </style></head><body>
     <h1>수행성 경비 미처리 명단<small>${esc(ORGS[payOrg]||payOrg)} · ${esc(semKor(paySem))}</small></h1>
     <div class="meta">총 <b>${total}명</b> · 추출일 ${new Date().toISOString().slice(0,10)} · 담임별 정리 — 처리 완료 시 체크해 주세요 ☑</div>
-    <table><tr><th style="width:110px">담임</th><th style="width:80px">반</th><th style="width:90px">이름</th>
-      <th style="width:70px">구분</th><th style="width:100px">금액</th><th style="width:100px">환급 계좌</th></tr>${rows}</table>
+    <table><thead><tr><th style="width:110px">담임</th><th style="width:80px">반</th><th style="width:90px">이름</th>
+      <th style="width:70px">구분</th><th style="width:100px">금액</th><th style="width:100px">환급 계좌</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="ft">교사 선교사 · 수행성 경비</div>
     <script>window.onload=()=>setTimeout(()=>window.print(),200);<\/script>
   </body></html>`);
@@ -4753,6 +4755,7 @@ function collectBreakPoints(node, canvas, breakSelectors){
   const scale  = canvas.width / (node.offsetWidth || 1);
   const docTop = node.getBoundingClientRect().top;
   const cuts   = new Set([0]);
+  const all    = [...node.querySelectorAll((breakSelectors||[]).join(',')||'x-none')], leaf = all.filter(e=>!all.some(o=>o!==e && e.contains(o))).map(e=>{ const r=e.getBoundingClientRect(); return [Math.round((r.top-docTop)*scale), Math.round((r.bottom-docTop)*scale)]; });
   (breakSelectors||[]).forEach(sel=>{
     node.querySelectorAll(sel).forEach(el=>{
       const r = el.getBoundingClientRect();
@@ -4760,7 +4763,8 @@ function collectBreakPoints(node, canvas, breakSelectors){
       cuts.add(Math.round((r.bottom - docTop) * scale));
     });
   });
-  return [...cuts].filter(v=>v>=0).sort((a,b)=>a-b);
+  // v297 옆 칸(나란히 놓인 영수증)의 가운데를 지나는 자리는 뺀다 — 키가 다른 두 장이 나란하면 큰 쪽이 두 쪽에 걸쳐 잘렸다
+  return [...cuts].filter(v=>v>=0 && !leaf.some(([t,b])=>v>t+2 && v<b-2)).sort((a,b)=>a-b);
 }
 
 /* 반드시 새 페이지 맨 위에서 시작해야 하는 요소들의 위치
@@ -5290,19 +5294,9 @@ async function printAllSheet(){
     for(let di=0; di<docs.length; di++){
       window.setLoadDetail && window.setLoadDetail(`${di+1} / ${docs.length}장 만드는 중…`);
       const canvas = await window.html2canvas(docs[di], {scale:2, backgroundColor:'#ffffff', useCORS:true});
-      const ih=canvas.height*iw/canvas.width;
-      if(ih<=ph-margin*2){
-        if(!first) pdf.addPage(); first=false;
-        pdf.addImage(canvas.toDataURL('image/jpeg',0.92),'JPEG',margin,margin,iw,ih);
-      } else {
-        // 한 장이 A4 한 페이지보다 길면 그 장 안에서만 이어서 자른다
-        let remaining=canvas.height, pos=0; const pageH=Math.floor(canvas.width*(ph-margin*2)/iw);
-        while(remaining>0){ const sl=document.createElement('canvas'); sl.width=canvas.width; sl.height=Math.min(pageH,remaining);
-          sl.getContext('2d').drawImage(canvas,0,pos,canvas.width,sl.height,0,0,canvas.width,sl.height);
-          const sh=sl.height*iw/canvas.width; if(!first) pdf.addPage(); first=false;
-          pdf.addImage(sl.toDataURL('image/jpeg',0.92),'JPEG',margin,margin,iw,sh);
-          remaining-=sl.height; pos+=sl.height; }
-      }
+      // v297 한 장보다 길면 표의 줄 사이에서 끊는다 (예전에는 종이 끝에서 그대로 잘려 글줄이 반으로 갈라졌다)
+      if(!first) pdf.addPage(); first=false;
+      addCanvasToPDF(pdf, canvas, collectBreakPoints(docs[di], canvas, ['.sheet-tbl tr','.sheet-head']), {margin, quality:0.92});
     }
     document.body.removeChild(holder);
     pdf.save(expName(['전체취합', semKor(reportSem), reportOrg], '.pdf'));

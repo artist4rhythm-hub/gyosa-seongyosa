@@ -291,11 +291,11 @@ function printSet(){
   const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(f);
   f.contentDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(CUR.name)}</title><style>
     @page{size:A4;margin:14mm}body{font-family:'Noto Sans KR','Malgun Gothic',sans-serif;color:#1F2320}h1{font-size:18px;margin:0 0 4px}p.s{margin:0 0 14px;color:#5A6560;font-size:12px}
-    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}section{border:1px solid #C9D6D0;border-radius:6px;padding:8px 10px;break-inside:avoid}h2{font-size:14px;margin:0;color:#1E3932}h2 small{font-size:11px;color:#5A6560}
+    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}section{min-width:0;overflow-wrap:anywhere;border:1px solid #C9D6D0;border-radius:6px;padding:8px 10px;break-inside:avoid}h2{font-size:14px;margin:0;color:#1E3932}h2 small{font-size:11px;color:#5A6560}
     p.t{font-size:11px;color:#00704A;margin:2px 0 6px}table{width:100%;border-collapse:collapse;font-size:12px}td{padding:3px 2px;border-top:1px solid #E3E1DA}td:nth-child(n+2){color:#5A6560;width:48px}
   </style></head><body><h1>${esc(CUR.name)}</h1><p class="s">${X.year()}학년도 ${TERM}학기 · ★ 조장</p><div class="grid">${body}</div></body></html>`);
   f.contentDocument.close();
-  setTimeout(() => { try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){} setTimeout(() => f.remove(), 2000); }, 300);
+  setTimeout(() => { try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){} setTimeout(() => f.remove(), 120000); }, 300);      // v297 아이패드는 인쇄 준비가 늦어 2초 만에 지우면 빈 종이가 나올 수 있었다
 }
 export const CSS = `
 .g-top{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}

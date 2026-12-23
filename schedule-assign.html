@@ -968,26 +968,6 @@
     background:var(--gold-bg,#F7EFD8);color:var(--gold,#8A6410);border-radius:6px;padding:1px 5px}
 
   /* 인쇄 — 고른 시간표만 A4 세로 한 장씩 */
-  #printArea{display:none}
-  @media print{
-    @page{ size:A4 portrait; margin:10mm }
-    html,body{background:#fff !important}
-    body.printing > *{display:none !important}
-    body.printing #printArea{display:block !important}
-    body.printing #sb, body.printing #tb, body.printing #mn,
-    body.printing .mov, body.printing #toast{display:none !important}
-    #printArea .pr-page{page-break-after:always;break-after:page;overflow:hidden}
-    #printArea .pr-page:last-child{page-break-after:auto;break-after:auto}
-    #printArea .tv-sheet{border:none;padding:0;box-shadow:none;overflow:visible}
-    #printArea .tv-board{min-width:0;width:100%}
-    #printArea .tv-zoom{display:none}
-    #printArea .tv-head{margin-bottom:9px}
-    #printArea .tv-title{font-size:16px}
-    #printArea .tv-meta{font-size:10.5px}
-    #printArea .tv-card,#printArea .tv-bg,#printArea .tv-hd,
-    #printArea .tv-c-foot,#printArea .tv-times{
-      -webkit-print-color-adjust:exact;print-color-adjust:exact}
-  }
   .fp-noimg{text-align:center;padding:50px 20px;border:2px dashed var(--ivd,#E3E1DA);border-radius:10px;color:var(--ts,#5a6560)}
   .fp-noimg .ico{font-size:36px;margin-bottom:10px}
   .room-list{margin-top:6px}
@@ -4585,6 +4565,7 @@ async function tvRenderPageCanvas(page){
   document.body.appendChild(holder);
   try {
     await new Promise(r=>setTimeout(r, 60));
+    Paper.cards(holder);             // v297 좁은 칸의 이름이 잘리지 않게
     return await window.html2canvas(holder, {
       scale: TVX_SCALE, backgroundColor:'#ffffff', useCORS:true, logging:false,
       width: TVX_W, height: TVX_H, windowWidth: TVX_W
@@ -4705,24 +4686,21 @@ function prOptCls(){
   try{ const a = localStorage.getItem('sa_pr_align'); if(a==='center'||a==='right') c += ' pr-al-'+a; }catch(e){}
   return c.trim();
 }
+/* v297 쪽 나누기 공통 부품으로 — 종이보다 1px 높아 빈 쪽이 끼던 것 · 좁은 칸의 과목 이름이 «…»으로 잘리던 것 · 어둡게 보기의 짙은 카드가 찍히던 것을 고침 */
+const TV_PRINT_CSS = `
+#pz-root .pz-in{left:10mm;right:10mm;top:10mm;bottom:10mm}
+#pz-root .tv-sheet{border:none;padding:0;box-shadow:none;overflow:visible}
+#pz-root .tv-board{min-width:0;width:100%;box-sizing:border-box}
+#pz-root .tv-zoom{display:none}
+#pz-root .tv-head{margin-bottom:9px}
+#pz-root .tv-title{font-size:16px}
+#pz-root .tv-meta{font-size:10.5px}`;
 window.doTvPrint = function(){
   if(!prPicked.size){ toast('인쇄할 것을 골라 주세요.','err'); return; }
   const pageList = buildTvPages();
   if(!pageList.length){ toast('내보낼 내용이 없습니다.','err'); return; }
-  const pages = pageList.map(p=>`<div class="pr-page">${p.html}</div>`).join('');
-
-  $I('printArea').innerHTML = pages;
-  $I('printArea').className = prOptCls();
-  closeTvPrint();
-  document.body.classList.add('printing');
-  const done = ()=>{
-    document.body.classList.remove('printing');
-    $I('printArea').innerHTML=''; $I('printArea').className='';
-    window.removeEventListener('afterprint', done);
-  };
-  window.addEventListener('afterprint', done);
-  const nm = tvName(tvNameParts(pageList));
-  setTimeout(()=>{ if(window.FN) FN.printAs(nm); else window.print(); }, 120);
+  const cls = prOptCls(); closeTvPrint();
+  return Paper.print({ items:pageList.map(p=>`<div class="${cls}">${p.html}</div>`), each:true, css:TV_PRINT_CSS, name:tvName(tvNameParts(pageList)) });
 };
 
 // ═══════════════════════════════════════════
@@ -6918,9 +6896,9 @@ window.addEventListener('beforeunload', e=>{ if(dirty){ e.preventDefault(); e.re
 <script src="timemachine.js?v=226"></script>
 <script src="org-core.js"></script>
 <script src="filename.js"></script>
+<script src="print-paper.js?v=297"></script>   <!-- 🖨 v297 종이 쪽 나누기 -->
 <script src="sidebar.js"></script>
 <script type="module" src="union.js?v=64"></script>
-<div id="printArea"></div>
 <!-- 📡 v226 현우의 관제탑 연결 — 하루 한 번 «열림»(기기마다 · 앱 단위)과 화면 오류만 보냄 (입력한 내용 · 로그인 정보는 보내지 않음)
      같은 날 두 번째 화면부터는 화면별 «열림»을 보내지 않음: 화면이 40여 개라 관제탑의 최근 기록 칸(7일 1천 건 · 30일 5천 건)을 다른 앱 몫까지 채우지 않게 -->
 <script>(function(){try{var a='gyosa-seongyosa',k=function(){return 'hc_seenp_'+a+'_'+(location.pathname+location.hash).slice(0,120)},m=function(){var d=new Date().toISOString().slice(0,10);if(localStorage.getItem('hc_seen_'+a)===d)localStorage.setItem(k(),d)};m();addEventListener('hashchange',m)}catch(e){}})();</script>

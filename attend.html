@@ -405,6 +405,7 @@ html[data-theme="dark"]{--rt-ok:#57C79A;--rt-mid:#E9B65A;--rt-bad:#F87171}
 <script src="menu.js"></script>
 <script src="timemachine.js?v=226"></script>
 <script src="filename.js"></script>
+<script src="print-paper.js?v=297"></script>   <!-- 🖨 v297 종이 쪽 나누기 -->
 <script src="drawer.js"></script>
 <script src="sidebar.js"></script>
 <script type="module" src="union.js?v=64"></script>
@@ -800,7 +801,7 @@ window.printReport = function(){
   if(!RPT.rows || !RPT.rows.length){ toast('먼저 표를 불러와 주세요.','err'); return; }
   const term = RPT.term, sd = RPT.schoolDays, note = closureNote(term);
   const one = r => `
-    <div style="page-break-inside:avoid;margin-bottom:26px">
+    <div style="margin-bottom:26px">
       <div style="font-weight:800;font-size:14px;margin-bottom:6px">▶ ${esc(r.st.name)} — 출결 (정상 수업 기간 : ${term.start.slice(5).replace('-','.')}~${term.end.slice(5).replace('-','.')})</div>
       <table style="border-collapse:collapse;width:100%;font-size:12px;text-align:center">
         <tr>
@@ -824,19 +825,14 @@ window.printReport = function(){
       </table>
       ${note?`<div style="font-size:11px;margin-top:7px;line-height:1.7"><b>*휴교 사유</b><br>${esc(note)}</div>`:''}
     </div>`;
-  const pa = $I('print-area') || (()=>{ const d=document.createElement('div'); d.id='print-area'; document.body.appendChild(d);
-    const st=document.createElement('style'); st.textContent='@media print{ body *{visibility:hidden} #print-area,#print-area *{visibility:visible} #print-area{position:absolute;left:0;top:0;width:100%} }'; document.head.appendChild(st); return d; })();
-  pa.style.display='block';
-  pa.innerHTML = `<div style="font-family:inherit;padding:16px">
-    <h2 style="margin:0 0 3px;font-size:17px">${ORGS[term.org]||term.org} ${term.year}학년도 ${TERM_NAMES[term.term]||''} 출결 현황</h2>
-    <p style="font-size:11px;color:#555;margin:0 0 16px">수업일수 ${sd}일 · ${term.start} ~ ${term.end}</p>
-    ${RPT.rows.map(one).join('')}</div>`;
   // 파일 이름 «출결현황_2026학년도 1학기_다니엘아마츠학교_[1학년] 사랑반» (v-115) — 한 명이면 이름까지
   const cls = CLASSES.find(x=>x.id===($I('rp-class')?.value||''));
   const nm = ['출결현황', `${term.year}학년도 ${TERM_NAMES[term.term]||''}`, window.FN?FN.orgName(term.org):(ORGS[term.org]||''),
     cls ? `${cls.grade?cls.grade+' ':''}${cls.name||''}` : '', RPT.rows.length===1 ? RPT.rows[0].st.name : ''];
-  if(window.FN) FN.printAs(nm); else window.print();
-  setTimeout(()=>{ pa.style.display='none'; }, 300);
+  /* v297 인쇄 — 바탕이 회색으로 찍히던 것 · 아이패드에서 준비 중에(0.3초) 내용이 지워지던 것을 고침 (쪽 나누기 공통 부품) */
+  Paper.print({ name:nm, foot:`${ORGS[term.org]||''} · 출결 현황`, items:[
+    `<div><h2 style="margin:0 0 3px;font-size:17px">${ORGS[term.org]||term.org} ${term.year}학년도 ${TERM_NAMES[term.term]||''} 출결 현황</h2>
+      <p style="font-size:11px;color:#555;margin:0 0 16px">수업일수 ${sd}일 · ${term.start} ~ ${term.end}</p></div>`, ...RPT.rows.map(one)] });
 };
 
 window.toggleMonthLock = async function(){

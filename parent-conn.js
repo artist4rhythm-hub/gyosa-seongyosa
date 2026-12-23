@@ -418,22 +418,21 @@ export async function printSlips(list, title){
         <div class="slip-f">QR이 안 되면: ${esc(PARENT_URL.replace(/^https:\/\//, ''))}/${page} 에서 코드 입력${ci.exp ? ` · <b>${md(ci.exp)}까지</b> 사용` : ''}<br>코드는 우리 자녀 연결에만 쓰여요 — 다른 가정과 나누지 마세요.</div>
       </div></div></div>`;
   };
-  const pa = C.$I('print-area');
-  pa.style.display = 'block';
-  pa.innerHTML = `<style>
-    #print-area .slips{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-family:inherit;padding:8px}
-    #print-area .slip{border:1.5px dashed #999;border-radius:12px;padding:12px 13px;break-inside:avoid;page-break-inside:avoid;color:#111}
-    #print-area .slip-h{font-size:11px;font-weight:800;color:#444;margin-bottom:6px}
-    #print-area .slip-b{display:flex;gap:12px;align-items:flex-start}
-    #print-area .slip-qr svg{display:block;width:118px;height:118px}
-    #print-area .slip-n{font-size:17px;font-weight:900}#print-area .slip-n small{font-size:12px;font-weight:600;color:#555;margin-left:4px}
-    #print-area .slip-c{font-family:ui-monospace,Menlo,monospace;font-size:19px;font-weight:900;letter-spacing:2px;margin:4px 0 6px}
-    #print-area ol{margin:0;padding-left:18px;font-size:11.5px;line-height:1.6}#print-area ol span{color:#666}
-    #print-area .slip-f{font-size:10px;color:#555;margin-top:6px;line-height:1.5}
-  </style><div class="slips">${ready.map(slip).join('')}</div>`;
+  /* v297 두 장씩 한 줄 — 쪽 나누기 공통 부품 (아이패드에서 준비 중에 0.4초 만에 지워지던 것을 고침) */
+  const css = `
+    #pz-root .slips{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-family:inherit;margin:0 0 10px}
+    #pz-root .slip{border:1.5px dashed #999;border-radius:12px;padding:12px 13px;break-inside:avoid;page-break-inside:avoid;color:#111}
+    #pz-root .slip-h{font-size:11px;font-weight:800;color:#444;margin-bottom:6px}
+    #pz-root .slip-b{display:flex;gap:12px;align-items:flex-start}
+    #pz-root .slip-qr svg{display:block;width:118px;height:118px}
+    #pz-root .slip-n{font-size:17px;font-weight:900}#pz-root .slip-n small{font-size:12px;font-weight:600;color:#555;margin-left:4px}
+    #pz-root .slip-c{font-family:ui-monospace,Menlo,monospace;font-size:19px;font-weight:900;letter-spacing:2px;margin:4px 0 6px}
+    #pz-root ol{margin:0;padding-left:18px;font-size:11.5px;line-height:1.6}#pz-root ol span{color:#666}
+    #pz-root .slip-f{font-size:10px;color:#555;margin-top:6px;line-height:1.5}
+`;
+  const rows = []; for(let i = 0; i < ready.length; i += 2) rows.push(`<div class="slips">${ready.slice(i, i + 2).map(slip).join('')}</div>`);
   const nm = ['학부모연결코드', ORG_L[ORG] || '', title || ''];
-  if(window.FN) window.FN.printAs(nm); else window.print();
-  setTimeout(() => { pa.style.display = 'none'; }, 400);
+  window.Paper.print({ items: rows, css, name: nm });
   rerender();
 }
 const unusedOf = ids => ids.map(id => S.students.get(id)).filter(s => s && ['active', 'leave'].includes(stOf(s)) && !activeLinks(s.id).length);

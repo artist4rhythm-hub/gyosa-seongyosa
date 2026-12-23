@@ -484,28 +484,6 @@
 
   /* ── 인쇄 ──
      화면에 보이는 것 말고, 고른 시간표만 한 장에 하나씩 나오게 한다 */
-  #printArea{display:none}
-  @media print{
-    @page{ size:A4 portrait; margin:10mm }
-    html,body{background:#fff !important}
-    body.printing > *{display:none !important}
-    body.printing #printArea{display:block !important}
-    body.printing #sb, body.printing #tb, body.printing #mn,
-    body.printing .pr-ov, body.printing #toast{display:none !important}
-    #printArea .pr-page{page-break-after:always;break-after:page}
-    #printArea .pr-page:last-child{page-break-after:auto;break-after:auto}
-    #printArea .tv-sheet{border:none;padding:0;box-shadow:none}
-    #printArea .tv-zoom{display:none}
-    #printArea .tv-board{min-width:0;width:100%}
-    #printArea .tv-sheet{overflow:visible}
-    #printArea .tv-head{margin-bottom:9px}
-    #printArea .tv-title{font-size:16px}
-    #printArea .tv-meta{font-size:10.5px}
-    #printArea .pr-page{overflow:hidden}
-    #printArea .tv-card,#printArea .tv-bg,#printArea .tv-hd,
-    #printArea .tv-c-foot,#printArea .tv-times{
-      -webkit-print-color-adjust:exact;print-color-adjust:exact}
-  }
   @media(max-width:640px){
     .tv-sheet{padding:12px}
     .vw-right{margin-left:0;width:100%}
@@ -617,7 +595,6 @@
 
 </div>
 
-<div id="printArea"></div>
 <div id="toast" style="position:fixed;left:50%;bottom:26px;transform:translateX(-50%);
   background:var(--gd,#1E3932);color:#fff;padding:11px 20px;border-radius:10px;font-size:13.5px;
   font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s;z-index:400"></div>
@@ -626,6 +603,7 @@
 <script src="menu.js"></script>
 <script src="org-core.js"></script>
 <script src="filename.js"></script>
+<script src="print-paper.js?v=297"></script>   <!-- 🖨 v297 종이 쪽 나누기 -->
 <script src="sidebar.js"></script>
 <script type="module" src="union.js?v=64"></script>
 <script type="module">
@@ -2268,22 +2246,21 @@ function buildExportPages(){
   }).filter(Boolean);
 }
 
+/* v297 쪽 나누기 공통 부품으로 — 종이보다 1px 높아 빈 쪽이 끼던 것 · 좁은 칸의 과목 이름이 «…»으로 잘리던 것 · 어둡게 보기의 짙은 카드가 찍히던 것을 고침 */
+const TV_PRINT_CSS = `
+#pz-root .pz-in{left:10mm;right:10mm;top:10mm;bottom:10mm}
+#pz-root .tv-sheet{border:none;padding:0;box-shadow:none;overflow:visible}
+#pz-root .tv-board{min-width:0;width:100%;box-sizing:border-box}
+#pz-root .tv-zoom{display:none}
+#pz-root .tv-head{margin-bottom:9px}
+#pz-root .tv-title{font-size:16px}
+#pz-root .tv-meta{font-size:10.5px}`;
 window.doPrint = function(){
   if(!prPicked.size){ toast('인쇄할 것을 골라 주세요.','err'); return; }
   const pageList = buildExportPages();
   if(!pageList.length){ toast('내보낼 내용이 없습니다.','err'); return; }
-  const pages = pageList.map(p=>`<div class="pr-page">${p.html}</div>`).join('');
-  $I('printArea').innerHTML = pages;
   closePrint();
-  document.body.classList.add('printing');
-  const done = ()=>{
-    document.body.classList.remove('printing');
-    $I('printArea').innerHTML = '';
-    window.removeEventListener('afterprint', done);
-  };
-  window.addEventListener('afterprint', done);
-  const nm = ttName(ttNameParts(pageList));
-  setTimeout(()=>{ if(window.FN) FN.printAs(nm); else window.print(); }, 120);
+  return Paper.print({ items:pageList.map(p=>p.html), each:true, css:TV_PRINT_CSS, name:ttName(ttNameParts(pageList)) });
 };
 
 /* ═══ 🖼 이미지 · 📄 PDF 내보내기 ═══
@@ -2349,6 +2326,7 @@ async function renderPageCanvas(page, full){
   document.body.appendChild(holder);
   try {
     await new Promise(r=>setTimeout(r, 80));   // 글꼴·배치 정리 시간
+    if(!full) Paper.cards(holder);             // v297 좁은 칸의 이름이 잘리지 않게
     const opts = { scale: full ? 2 : EXP_SCALE, backgroundColor:'#ffffff', useCORS:true, logging:false,
       width: W, windowWidth: W };
     if(!full){ opts.height = EXP_H; }
