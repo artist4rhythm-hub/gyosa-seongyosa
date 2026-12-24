@@ -1,5 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════
-   📰 school-letter-app.js (v300) — 가정통신문 신 모델: 만들기 · 미리 보기 · 인쇄 · 배포 저장함 · 과거 보관함 · 학부모 화면
+   📰 school-letter-app.js (v301) — 가정통신문 신 모델: 만들기 · 미리 보기 · 인쇄 · 배포 저장함 · 과거 보관함 · 학부모 화면
+   v301: 새 통신문에 견본의 예시 날짜 대신 «다가오는 학기»의 실제 학사일정과 마감된 경비가 들어온다 (만들어 낸 날짜는 하나도 넣지 않음 → fresh)
    왜: 예전 «가정통신문»(구 모델 · family-notice.html)은 행사 안내용으로 그대로 두고, 학기마다 나가는 통신문을 예쁘게 · 쉽게 만들려고.
    · 저장은 school-letter-store.js, 학사일정 · 경비 가져오기는 school-letter-src.js 가 맡는다
    · 화면은 섀도 상자(ShadowRoot) 안에 그린다 — 다른 화면의 꾸밈과 서로 영향을 주지 않게
@@ -8,7 +9,7 @@
 export function start(env){'use strict';
 const root=env.root,Store=env.store,ORG=env.org,JH=ORG==='jihyebit',LOGO=env.logo||`img/letter-logo-${ORG}.png`;
 const SCENE={spring:'img/letter-spring-1.svg',summer:'img/letter-summer-1.svg',autumn:'img/letter-autumn-1.svg',winter:'img/letter-winter-1.svg'};
-const SCHOOL=JH?'그루터기 선교원':'다니엘아마츠학교', DONE=JH?'선생님':'담임 선생님';
+const SCHOOL=JH?'그루터기 선교원':'다니엘아마츠학교';
 const $=(s,r=root)=>r.querySelector(s), $$=(s,r=root)=>[...r.querySelectorAll(s)], act$=()=>root.activeElement, ms$=()=>env.ms.querySelector('#ms');
 const OFF=[],on=(t,f,w=window)=>{w.addEventListener(t,f);OFF.push(()=>w.removeEventListener(t,f))},RL=(t,f)=>on(t,f,root);      // 기관을 바꿔 다시 열 때 예전 듣기가 남지 않게 모두 떼어 낸다
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -35,17 +36,12 @@ const BASE=location.origin+location.pathname.replace(/[^/]*$/,'');
 const PAY=`${BASE}parent-expense.html?org=${ORG}`, FAM=`${BASE}share-letter.html?org=${ORG}`;
 let SET={notice:NOTICE,view:1,addr:JH?'경기도 용인시 기흥구 서그내로53번길 28, 1층':'경기도 용인시 기흥구 서그내로53번길 28',tel:'031-548-1703',device:390,...(env.view||{}),...(env.cfg||{})};
 const ev=(title,start,o={})=>({id:uid(),type:'event',title,start,end:'',time:'',timeLabel:'시각',until:false,short:'',onCover:true,onCal:true,rows:[],...o});
-function sample(){return{id:uid(),title:'가정통신문',issue:'2026학년도 겨울호',term:'2027년 1학기',lead:'겨울 가정 학습의 달과\n새 학기 안내입니다',sample:true,
-  cover:{kind:'winter',photo:'',x:50,y:50,z:100,mode:'fill'},cal:{on:true,months:['2027-02'],lead:'15일 월요일에\n새 학기가 시작됩니다',notice:SET.notice},flow:'새 학기 일정',
-  back:{on:true,title:'휴대폰에서도 볼 수 있습니다',text:'QR을 찍으면 이 통신문과\n지난 통신문을 언제든 다시 볼 수 있습니다',url:FAM},
-  items:[ev('1학기 개학','2027-02-15',{time:'08:40',timeLabel:'등교',until:true,short:'개학',rows:[{k:'대상',v:'전교생'}]}),
-    ev('신년 캠프','2027-02-16',{end:'2027-02-18',rows:[{k:'대상',v:'전교생'},{k:'안내',v:'장소와 준비물은 1월에 따로 보내 드립니다'}]}),
-    ev('말씀 암송 선포 시험','2027-02-24',{time:'15:20',short:'암송 선포',rows:[{k:'대상',v:'미리 신청한 학생'},{k:'신청',v:DONE+'께'}]}),
-    {id:uid(),type:'off',title:'설 연휴',start:'2027-02-06',end:'2027-02-09'},
-    {id:uid(),type:'fee',title:'2학기 수행성 경비',start:'2026-12-30',desc:'QR을 찍으면 우리 아이 금액과 쓴 내역, 입금 계좌가 나옵니다. 학생 이름으로 입금해 주세요.',url:PAY,onCover:true}],
-  created:Date.now(),updated:Date.now()}}
+/* 새 통신문의 바탕 — 날짜가 든 예시는 넣지 않는다 (v301) */
+function base(){return{id:uid(),title:'가정통신문',issue:'',term:'',lead:'',sample:false,
+  cover:{kind:'winter',photo:'',x:50,y:50,z:100,mode:'fill'},cal:{on:true,months:[iso(new Date()).slice(0,7)],lead:'',notice:SET.notice},flow:'새 학기 일정',
+  back:{on:true,title:'휴대폰에서도 볼 수 있습니다',text:'QR을 찍으면 이 통신문과\n지난 통신문을 언제든 다시 볼 수 있습니다',url:FAM},items:[],created:Date.now(),updated:Date.now()}}
 /* 불러온 자료의 빠진 칸을 채우고, 모르는 값은 버린다 */
-function fix(d){const b=sample(),s=(v,n=600)=>String(v??'').slice(0,n),dt=v=>okD(v)?v:'';d=d&&typeof d==='object'?d:{};const c=d.cover||{},K=d.cal||{},B=d.back||{};
+function fix(d){const b=base(),s=(v,n=600)=>String(v??'').slice(0,n),dt=v=>okD(v)?v:'';d=d&&typeof d==='object'?d:{};const c=d.cover||{},K=d.cal||{},B=d.back||{};
   const num=(v,a,z,e)=>Number.isFinite(+v)?Math.min(z,Math.max(a,+v)):e;
   return{id:s(d.id,40).replace(/[^\w-]/g,'')||uid(),title:s(d.title||b.title,40),issue:s(d.issue,40),term:s(d.term,40),lead:s(d.lead,120),sample:!!d.sample,
     cover:{kind:['spring','summer','autumn','winter','photo'].includes(c.kind)?c.kind:'winter',photo:/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(c.photo||'')?c.photo:'',w:+c.w||0,h:+c.h||0,x:num(c.x,0,100,50),y:num(c.y,0,100,50),z:num(c.z,100,250,100),mode:c.mode==='whole'?'whole':'fill'},
@@ -77,7 +73,7 @@ async function clash(d,who){if(stuck||!doc||doc.id!==d.id)return;stuck=true;stat
   doc=null;saveT=0;gone||v===null?drawHome():openDoc(d.id)}
 function step(from,to){if(!from.length)return;to.push(JSON.stringify(doc));doc=fix(JSON.parse(from.pop()));lastKey='';if(!['cover','cal','back'].includes(sel)&&!cur())sel='cover';touch();drawEdit()}
 const stat=t=>{const e=$('#st');if(e)e.textContent=t};
-let tt=0;function toast(t){$('.toast')?.remove();const e=document.createElement('div');e.className='toast';e.setAttribute('role','status');e.textContent=t;$('#sl').append(e);clearTimeout(tt);tt=setTimeout(()=>e.remove(),3800)}
+let tt=0;function toast(t){$('.toast')?.remove();const e=document.createElement('div');e.className='toast';e.setAttribute('role','status');e.textContent=t;$('#sl').append(e);clearTimeout(tt);tt=setTimeout(()=>e.remove(),Math.max(3800,Math.min(9000,t.length*110)))}
 function modal(title,html,btns){return new Promise(r=>{const o=act$(),b=document.createElement('div');b.className='mo-bg';b.innerHTML=`<div class="mo-bx" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2><div>${html}</div><div class="r bar">${btns.map((x,i)=>`<button class="b ${x[2]||''}" data-i="${i}">${esc(x[0])}</button>`).join('')}</div></div>`;
   const end=v=>{modalPick=$$('[data-k]:checked',b).map(x=>+x.dataset.k);b.remove();window.removeEventListener('keydown',k,true);o?.focus?.();r(v)},k=e=>{if(e.key==='Escape'){e.stopPropagation();end(null)}if(e.key==='Tab'){const f=$$('button,input',b),i=f.indexOf(act$());if(e.shiftKey&&i<=0){e.preventDefault();f.at(-1).focus()}else if(!e.shiftKey&&i===f.length-1){e.preventDefault();f[0].focus()}}};
   b.onclick=e=>{if(e.target===b)return end(null);const v=e.target.closest('[data-v]');if(v)return end(v.dataset.v);const t=e.target.closest('[data-i]');if(t)end(btns[t.dataset.i][1])};window.addEventListener('keydown',k,true);$('#sl').append(b);$('.r button:last-child',b).focus()})}
@@ -328,14 +324,34 @@ async function libExport(){const A=(await Store.all('arch')).filter(a=>!a.trashe
 let srcDiff=null,drawn=0;
 const asItem=(r,o)=>r.type==='off'?{id:uid(),type:'off',title:r.title,start:r.start,end:r.end,src:{id:r.id,sig:r.sig}}:{...ev(r.title,r.start,{end:r.end,time:r.time,rows:[...(r.who?[{k:'대상',v:r.who}]:[]),...(r.note?[{k:'안내',v:r.note}]:[]),...(r.rep?[{k:'요일',v:r.rep}]:[])]}),src:{id:r.id,sig:r.sig},...o};
 const monthEnd=m=>{const[y,n]=m.split('-').map(Number);return iso(new Date(y,n,0))},okM=m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m||'');
+/* 달 경계에 걸친 연휴가 잘리지 않게 앞뒤로 넉넉히 읽은 뒤, 그 기간에 걸친 것만 (v301) */
+const acadIn=async(a,z)=>(await env.src.academic(add(a,-14),add(z,14))).filter(r=>endOf(r)>=a&&r.start<=z);
 async function acadAsk(){let T=[];try{T=await env.src.terms()}catch(e){}const ms=doc.cal.months.filter(okM).sort(),t0=T.filter(t=>t.start>=iso(new Date())).at(-1);let a=ms[0]||(t0?t0.start.slice(0,7):iso(new Date()).slice(0,7)),b=ms.at(-1)||a,L=[];
   const P=modal('학사일정에서 가져오기',`<div class="g2"><label class="f"><span>부터</span><input type="month" id="q-a" value="${a}"></label><label class="f"><span>까지</span><input type="month" id="q-b" value="${b}"></label></div>${T.length?`<div class="tms">${T.slice(0,4).map(t=>`<button class="b s" data-t="${t.start.slice(0,7)}">${esc(t.label)} 시작</button>`).join('')}</div>`:''}<div id="q-l" class="ql"></div><p class="hp" style="margin-top:8px">교사용 일정과 교사 메모는 나오지 않습니다. 학사일정은 바뀌지 않습니다.</p>`,[['그만두기',null],['고른 것 넣기','ok','go']]),A=$('#q-a'),B=$('#q-b'),O=$('#q-l');let n=0;
-  const load=async()=>{if(!okM(A.value)||!okM(B.value))return;if(B.value<A.value)B.value=A.value;const k=++n;O.innerHTML='<p class="em">찾는 중…</p>';try{const r=await env.src.academic(A.value+'-01',monthEnd(B.value));if(k!==n)return;L=r}catch(e){console.error(e);if(k===n)O.innerHTML='<p class="em">학사일정을 불러오지 못했습니다.</p>';return}
+  const load=async()=>{if(!okM(A.value)||!okM(B.value))return;if(B.value<A.value)B.value=A.value;const k=++n;O.innerHTML='<p class="em">찾는 중…</p>';try{const r=await acadIn(A.value+'-01',monthEnd(B.value));if(k!==n)return;L=r}catch(e){console.error(e);if(k===n)O.innerHTML='<p class="em">학사일정을 불러오지 못했습니다.</p>';return}
     const have=new Set(doc.items.map(i=>i.src?.id).filter(Boolean)),same=r=>doc.items.some(i=>i.title===r.title&&i.start===r.start);O.innerHTML=L.length?L.map((r,k)=>{const h=have.has(r.id)||same(r);return`<label class="ck ${h?'dim':''}"><input type="checkbox" data-k="${k}" ${h?'disabled':r.pick?'checked':''}><span><b>${esc(r.title)}</b><small>${esc(subOf(r))}${r.time?' · '+sTime(r.time):''}${r.who?' · '+esc(r.who):''}${r.type==='off'?' · 쉬는 날':''}${r.rep?` · ${esc(r.rep)} 되풀이`:''}${h?' · 이미 있음':''}</small></span></label>`}).join(''):'<p class="em">이 기간에 학부모께 알릴 일정이 없습니다.</p>'};
   A.onchange=B.onchange=load;$$('[data-t]').forEach(x=>x.onclick=()=>{A.value=x.dataset.t;const d=D(x.dataset.t+'-01');d.setMonth(d.getMonth()+1);B.value=x.dataset.t;load()});load();
   const v=await P,pick=$$('[data-k]:checked',O).map(x=>L[+x.dataset.k]);if(v!=='ok'||!doc)return;if(!pick.length)return toast('고른 일정이 없습니다.');
   edit('acad',()=>{let c=doc.items.filter(i=>i.type==='event'&&i.onCover).length;for(const r of pick){const it=asItem(r,{onCover:c<4});if(it.type==='event'&&it.onCover)c++;let k=doc.items.findIndex(i=>i.type==='fee'||okD(i.start)&&i.start>it.start);k<0?doc.items.push(it):doc.items.splice(k,0,it)}
     for(const m of[...new Set(pick.map(r=>r.start.slice(0,7)))].sort())if(doc.cal.months.length<3&&!doc.cal.months.includes(m))doc.cal.months.push(m);doc.cal.months.sort()},1);toast(`학사일정에서 ${pick.length}개를 넣었습니다.`)}
+/* 새 통신문을 실제 자료로 채운다 (v301) — 다가오는 학기가 시작하는 달의 학사일정 + 얼마 전 마감된 경비. 못 읽은 것은 비워 두고 알린다(지어낸 날짜를 넣지 않는다) */
+let making=false;
+async function fresh(){const d=base(),now=iso(new Date()),y=+now.slice(0,4),se={봄:'spring',여름:'summer',가을:'autumn',겨울:'winter'},sn=seasonOf(now),bad=[];let T=[],R=[],S=[],noT=false;
+  try{T=await env.src.terms()}catch(e){console.error(e);noT=true}
+  const next=T.filter(t=>t.start>=now).at(-1),on=T.find(t=>t.start<=now&&t.end>=now);      // T 는 새 학기부터
+  const a=(next?next.start:now).slice(0,7),z=(!next||+next.start.slice(8)>20)?iso(new Date(+a.slice(0,4),+a.slice(5),1)).slice(0,7):a;      // 월말에 시작하면 다음 달까지, 다가오는 학기가 없으면 이번 달과 다음 달
+  try{R=(await acadIn(a+'-01',monthEnd(z))).filter(r=>r.pick&&endOf(r)>=now&&(r.type==='off'||r.start>=a+'-01')).slice(0,40)}catch(e){console.error(e);bad.push('학사일정')}
+  try{S=(await env.src.closedSems()).filter(s=>s.at&&Date.now()-s.at<120*864e5).sort((p,q)=>q.at-p.at)}catch(e){console.error(e);bad.push('마감된 경비')}
+  d.cover.kind=se[sn];d.issue=`${+now.slice(5,7)<3?y-1:y}학년도 ${sn}호`;d.term=next?next.label:on?on.label:'';d.lead=next?'새 학기 안내입니다':'학교 소식과 일정 안내입니다';if(!next)d.flow='일정 안내';
+  let c=0;d.items=R.map(r=>{const it=asItem(r,{onCover:c<(S.length?3:4)});if(it.type==='event'&&it.onCover)c++;return it});
+  if(S[0]){const[p,q]=S[0].key.split('-');d.items.push({id:uid(),type:'fee',title:`${p}년 ${q}학기 수행성 경비`,sem:S[0].key,start:'',desc:FEE,url:PAY,onCover:true})}
+  d.cal.months=[...new Set([a,z])].filter((m,k)=>!k||R.some(r=>r.start.slice(0,7)<=m&&endOf(r).slice(0,7)>=m));
+  const op=next&&R.find(r=>r.type==='event'&&/개학/.test(r.title)&&!/준비|방학/.test(r.title)&&Math.abs(days(next.start,r.start))<=3&&r.start.slice(0,7)===a);if(op)d.cal.lead=`${D(op.start).getDate()}일 ${wdOf(op.start)}요일에\n새 학기가 시작됩니다`;      // 학기 시작과 사흘 안쪽인 개학 일정만
+  const w=`${+a.slice(5)}월${z!==a?` · ${+z.slice(5)}월`:''}`,M=[];
+  if(noT)M.push('학기를 확인하지 못해 이번 달과 다음 달을 기준으로 했습니다.');
+  if(R.length)M.push(`${w} 학사일정 ${R.length}개를 넣었습니다.`);else if(!bad.includes('학사일정'))M.push(`${w} 학사일정에서 넣을 일정을 찾지 못했습니다. «학사일정에서»를 눌러 다른 달도 볼 수 있습니다.`);
+  if(bad.length)M.push(`${bad.join(', ')}: 불러오지 못해 비워 두었습니다. «저절로 가져오기»로 다시 넣어 주세요.`);if(S[0])M.push('경비 입금 마감일을 넣어 주세요.');
+  return[d,M.join(' ')]}
 /* 마감된 학기만 고를 수 있다 — 학생 이름 · 금액은 가져오지 않고, 학부모가 본인 것만 보는 안내 링크를 잇는다 */
 async function expAsk(){let L;try{L=await env.src.closedSems()}catch(e){console.error(e);return toast('수행성 경비 마감을 불러오지 못했습니다.')}
   const v=await modal('마감된 수행성 경비',L.length?`<p class="hp" style="margin-bottom:10px">마감이 끝난 학기만 나옵니다. 학생 이름과 금액은 싣지 않고, QR로 본인 것만 보게 합니다.</p><div style="display:grid;gap:8px">${L.slice(0,6).map(s=>`<button class="b" data-v="${s.key}" style="min-height:52px;justify-content:space-between;padding:8px 16px"><span>${ic('lock',16)} ${esc(s.label)}</span><small class="hp">${s.at?new Date(s.at).toLocaleDateString('ko-KR')+' 마감':'마감됨'}</small></button>`).join('')}</div>`:'<p>아직 마감된 학기가 없습니다. 수행성 경비에서 학기를 마감하면 여기에 나옵니다.</p>',[['닫기',null]]);if(!v||!doc)return;const[y,t]=v.split('-');
@@ -412,7 +428,10 @@ const act={home(){home=env.mgr?'work':'lib';drawHome()},async orgs(){await flush
   async adown(){const[b,n]=await origin();b?down(b,n):toast('원본이 없습니다.')},async aorig(){const[b]=await origin();if(!b)return toast('원본이 없습니다.');const u=URL.createObjectURL(b);if(!window.open(u,'_blank'))toast('새 창이 막혀 있습니다. 주소 칸 오른쪽에서 허용해 주세요.');setTimeout(()=>URL.revokeObjectURL(u),6e5)},
   async ainfo(){const a=AR.a,P=modal('정보 고치기',`<div style="display:grid;gap:13px"><label class="f"><span>제목</span><input id="i-t" value="${esc(a.title)}" maxlength="80"></label><div class="g2"><label class="f"><span>날짜</span><input id="i-d" type="date" value="${a.date}"></label><label class="f"><span>종류</span><input id="i-k" value="${esc(a.type)}" maxlength="30" placeholder="가정통신문"></label></div><div class="g2"><label class="f"><span>표지로 쓸 쪽</span><input id="i-p" type="number" min="1" max="${a.n}" value="${a.cp}"></label><label class="f"><span>표지 자리</span><select id="i-s" class="slc">${[['all','쪽 전체'],['right','오른쪽 절반'],['left','왼쪽 절반']].map(([k,n])=>`<option value="${k}" ${a.cs===k?'selected':''}>${n}</option>`).join('')}</select></label></div><label class="f"><span>메모</span><textarea id="i-m" rows="2" maxlength="300">${esc(a.memo)}</textarea></label><p class="hp">원본 파일은 바뀌지 않습니다. 파일 이름: ${esc(a.name)}</p></div>`,[['버리기','tr','no'],['그만두기',null],['저장','ok','go']]),g=k=>$('#i-'+k),E={t:g('t'),d:g('d'),k:g('k'),p:g('p'),s:g('s'),m:g('m')},v=await P;if(v==='tr'){home='past';return act.atr({dataset:{id:a.id}})}if(v!=='ok')return;
     const o={title:E.t.value.trim()||a.title,date:okD(E.d.value)?E.d.value:a.date,type:E.k.value.trim(),memo:E.m.value.trim(),cp:Math.min(a.n,Math.max(1,+E.p.value||1)),cs:E.s.value,ask:false};if((o.cp!==a.cp||o.cs!==a.cs)&&AR?.src)o.thumb=await thumbOf(AR.src,o.cp,o.cs);await putA(a.id,o);await openA(a.id);toast('고쳤습니다.')},open:t=>openDoc(t.dataset.id),print:printAsk,undo:()=>step(undo,redo),redo:()=>step(redo,undo),
-  async new(){const L=[...(await Store.all('docs')).filter(d=>!d.trashed),...(await Store.all('arch')).filter(a=>a.kind==='new'&&!a.old&&!a.trashed).map(a=>({...a.data,updated:a.at}))].sort((a,b)=>b.updated-a.updated),N=L[0];if(L.length){const v=await modal('새 통신문',`<div style="display:grid;gap:10px"><button class="b" data-v="last" style="padding:13px">가장 최근 통신문을 이어서 만들기</button><button class="b" data-v="blank" style="padding:13px">빈 통신문으로 시작</button><button class="b" data-v="sample" style="padding:13px">예시가 들어 있는 통신문</button></div>`,[['닫기',null]]);if(!v)return;if(v==='last')return dup(N);if(v==='blank'){const d=sample();Object.assign(d,{issue:'',term:'',lead:'',items:[],sample:false});d.cal.months=[iso(new Date()).slice(0,7)];d.cal.lead='';await Store.put('docs',d.id,d);return openDoc(d.id)}}const d=sample();await Store.put('docs',d.id,d);openDoc(d.id)},
+  async new(){if(making)return;making=true;try{const L=[...(await Store.all('docs')).filter(d=>!d.trashed),...(await Store.all('arch')).filter(a=>a.kind==='new'&&!a.old&&!a.trashed).map(a=>({...a.data,updated:a.at}))].sort((a,b)=>b.updated-a.updated),N=L[0];
+    const v=await modal('새 통신문',`<div style="display:grid;gap:10px"><button class="b" data-v="cal" style="padding:13px;white-space:normal">학사일정으로 채워서 시작</button>${N?'<button class="b" data-v="last" style="padding:13px;white-space:normal">가장 최근 통신문을 이어서 만들기</button>':''}<button class="b" data-v="blank" style="padding:13px;white-space:normal">빈 통신문으로 시작</button></div><p class="hp" style="margin-top:10px">«학사일정으로 채워서»는 다가오는 학기의 실제 일정과 마감된 수행성 경비를 넣습니다. 넣은 뒤 얼마든지 고칠 수 있습니다.</p>`,[['닫기',null]]);if(!v)return;
+    if(v==='last')return await dup(N);let d=base(),m='';if(v==='cal'){toast('학사일정을 가져오는 중입니다.');[d,m]=await fresh()}await Store.put('docs',d.id,d);
+    if(doc||view!=='list'){toast('새 통신문을 «작성 중» 목록에 만들어 두었습니다.');return}await openDoc(d.id);if(m)toast(m)}catch(e){console.error(e);toast('새 통신문을 만들지 못했습니다. 목록을 한 번 확인한 뒤 다시 해 주세요.')}finally{making=false}},
   dup:t=>dup(t.dataset.id),async exp(t){const d=await Store.get('docs',t.dataset.id);down(new Blob([JSON.stringify({app:'school-letter',v:1,docs:[d]})],{type:'application/json'}),`가정통신문_${d.issue||d.title}_보관.json`)},
   imp(){pick('.json,application/json',async f=>{try{const j=JSON.parse(await f.text());if(j.app!=='school-letter'||!Array.isArray(j.docs))throw 0;let n=0;for(const x of j.docs){const d=fix(x);d.id=uid();d.base='';d.trashed=0;d.updated=Date.now();await Store.put('docs',d.id,d);n++}await drawHome();toast(`${n}개를 불러왔습니다.`)}catch(e){toast('가정통신문 보관 파일이 아닙니다.')}})},
   async trash(t){const d=await Store.get('docs',t.dataset.id);d.trashed=Date.now();await Store.put('docs',d.id,d);await drawHome();toast('휴지통으로 옮겼습니다. 언제든 되살릴 수 있습니다.')},

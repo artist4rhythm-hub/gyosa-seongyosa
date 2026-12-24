@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ko">
-<!-- 📰 school-letter.html (v300 · 2026-12-23) — 가정통신문 (신 모델)
+<!-- 📰 school-letter.html (v301 · 2026-12-24 — 새 통신문을 실제 학사일정으로 채움) — 가정통신문 (신 모델)
      무엇: 학기마다 나가는 가정통신문을 기관별로 만들고 · A5로 인쇄하고 · 배포하면 잠가 저장함에 꽂고 · 학부모 링크로 연다. 과거 통신문 보관함도 여기.
      왜: 예전 화면(family-notice.html · 구 모델)은 행사 안내 · 배정 · 예산용으로 그대로 두고, 학기 통신문은 쉽고 예쁘게 만들려고. 두 화면은 자료를 나누어 쓰지 않는다.
      부품: school-letter-app.js(화면) · -store.js(저장) · -src.js(학사일정 · 마감된 경비 가져오기, 읽기만) · -boot.js · school-letter.css -->
@@ -45,8 +45,8 @@ import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/
 import { getFirestore, initializeFirestore, doc, getDoc, setDoc, addDoc, deleteDoc, getDocs, collection, query, where, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { makeStore, managers } from './school-letter-store.js?v=300';
 import * as SRC from './school-letter-src.js?v=300';
-import { box } from './school-letter-boot.js?v=300';
-import { start } from './school-letter-app.js?v=300';
+import { box } from './school-letter-boot.js?v=301';
+import { start } from './school-letter-app.js?v=301';
 
 const firebaseConfig = { apiKey: "AIzaSyCtgr79jKqkec6HwqkxYNxSubWAhfEkM7g", authDomain: "daniel-amatz.firebaseapp.com", projectId: "daniel-amatz",
   storageBucket: "daniel-amatz.firebasestorage.app", messagingSenderId: "455744290312", appId: "1:455744290312:web:3ce7e7d3e58f6f1d185bbd", measurementId: "G-E91V0S88T8" };
@@ -68,7 +68,7 @@ onAuthStateChanged(auth, async user => {
     CU = Object.assign({ uid: user.uid }, s.data());
     if(['leave', 'quit'].includes(CU.acStatus || 'active')) return stop('휴직 · 퇴직 처리된 계정입니다.');
     if(window.renderShell) renderShell('letter', CU);
-    if(window.guardPage && !guardPage(CU, 'letter')){ window.hideLoading && hideLoading(); $('gate').style.display = 'none'; return; }
+    if(window.guardPage && !guardPage(CU, 'letter')){ CU = null; window.hideLoading && hideLoading(); const g = $('gate'); if(g) g.style.display = 'none'; return; }      // 안내 화면으로 바뀌어 gate 가 없을 수 있음 (v301)
     try{ MG = await managers(db); }catch(e){ MG = {}; }
     // 타임머신은 다른 화면과 같은 보관함을 쓰되, 되돌리기 창은 이 화면의 것을 쓴다(저장 번호가 어긋나지 않게)
     window.TM._cfg = { page: 'letter', pageLabel: '가정통신문', F: { doc, getDoc, setDoc, addDoc, deleteDoc, getDocs, collection, query, where, Timestamp }, db, me: () => ({ uid: CU.uid, name: CU.name || '' }) };
@@ -77,11 +77,12 @@ onAuthStateChanged(auth, async user => {
   }catch(e){ console.error(e); stop('불러오지 못했습니다. ' + esc(e.message)); }
 });
 /* 위 막대가 붙어 있는 만큼 우리 머리를 내려 붙인다 */
-function top(){ const t = $('tb'); $('sl-host').style.setProperty('--sltop', (t && getComputedStyle(t).position === 'sticky' ? t.offsetHeight : 0) + 'px'); }
+function top(){ const t = $('tb'); if(!$('sl-host')) return;      // 권한이 없어 화면이 가려진 때 (v301)
+  $('sl-host').style.setProperty('--sltop', (t && getComputedStyle(t).position === 'sticky' ? t.offsetHeight : 0) + 'px'); }
 addEventListener('resize', top);
 addEventListener('hashchange', route);
 async function route(){
-  if(!CU) return; const L = myOrgs(), want = location.hash.slice(1), org = L.includes(want) ? want : L.length === 1 ? L[0] : '', n = ++going;
+  if(!CU || !$('sl-host')) return; const L = myOrgs(), want = location.hash.slice(1), org = L.includes(want) ? want : L.length === 1 ? L[0] : '', n = ++going;
   if(APP){ await APP.flush(); APP.stop(); APP = null; } if(n !== going) return;
   if(window.setCrumb) setCrumb(org ? [ORG[org][0]] : []);
   if(!L.length) return stop('가정통신문을 볼 수 있는 기관이 없습니다.');
