@@ -1,4 +1,9 @@
 <!DOCTYPE html>
+<!-- v2026.12.28-303 관리자 화면 남은 구멍 메우기
+     · 퇴사 정리가 공문함 · 회의록 «다른 기관 열람» · 생활기록부 담당 명단에서도 빼 줌 (수퍼관리자가 처리할 때)
+     · 기능별 담당자 표에 «생활기록부 · 성적 증명» 줄 (그 화면 «담당자»와 같은 명단 · 한 명씩만)
+     · «시간표 · 학년별 편성» 줄은 뺌 (그 탭이 없어져 켜도 달라지는 것이 없었음)
+     · 🔁 접근 기관을 바꾸면 활동 기록에 남김 · 협력교사로 바꾸면 남은 담당을 알려 줌 -->
 <!-- v302 (2026-12-28) 관리자 › 접근 권한
      · 🧺 한 번에: 사람별 표 · 담당자 표의 묶음 줄 «▾» → 그 묶음 모두 열기 · 닫기 / 지정 · 해제 (접근 권한은 «↩ 되돌리기»)
      · 칸을 누를 때마다 교직원 전체를 다시 읽고 표가 맨 위로 돌아가던 것 → 다시 읽지 않고 보던 자리 그대로
@@ -724,6 +729,7 @@ window.editOrgsMini = async function(uid){
       await setDoc(doc(db,'staff', uid), { orgs:on }, { merge:true });
       s.orgs = on; bg.remove();
       toast(on.length>1 ? `🔁 ${s.name||''} — 두 기관 열람이 열렸어요` : '접근 기관을 소속만으로 되돌렸어요');
+      try{ logActivity('권한', '접근 기관', `${s.name||''} — ${on.map(o=>ORGS[o]||o).join(' · ')}`, on.length>1 ? '두 기관 열람' : '소속 기관만'); }catch(e){}   // v303 기록이 남지 않던 것
       loadStaff().catch(()=>{});
     }catch(e){ toast('저장 실패: '+(e.message||''),'err'); }
   };
@@ -762,6 +768,7 @@ onAuthStateChanged(auth, async (user) => {
         return;
       }
       CU = { uid: user.uid, ...data };
+      if(CU.role !== 'super') for(let i = DUTY_DEFS.length - 1; i >= 0; i--) if(DUTY_DEFS[i].superOnly) DUTY_DEFS.splice(i, 1);   // v303 수퍼관리자만 읽는 명단은 표에서 뺌
       try {
         localStorage.setItem('gyosa_role', CU.role||'teacher');
         localStorage.setItem('gyosa_pagedeny', JSON.stringify(CU.pageDeny||[]));
@@ -998,6 +1005,7 @@ async function saveEditStaff(uid) {
   Object.entries(newVals).forEach(([k,v])=>{
     if((beforeS[k]||'') !== (v||'')) diffs.push(`${FMAP[k]}: "${beforeS[k]||'(없음)'}" → "${v||'(삭제)'}"`);
   });
+  if(uid === CU.uid && acStatus !== 'active') return toast('본인 계정은 휴직 · 퇴직으로 바꿀 수 없습니다 — 바꾸는 순간 관리자 화면에서 잠겨 되돌릴 수 없게 돼요.', 'err');   // v303
   if(CU.role !== 'super' && (role === 'super' || beforeS.role === 'super')) return toast('수퍼관리자 계정은 수퍼관리자만 고칠 수 있습니다.', 'err');   // v302 규칙이 거절해 아무 일도 안 일어나던 것
   try {
     await updateDoc(doc(db, 'staff', uid), {
@@ -1006,6 +1014,7 @@ async function saveEditStaff(uid) {
     });
   } catch(e){ return toast('저장하지 못했습니다: ' + (e.code === 'permission-denied' ? '이 계정을 고칠 권한이 없습니다.' : (e.message || '')), 'err'); }
   if(diffs.length && window.logActivity) logActivity('수정','교직원 정보', name, diffs.join(' / '));
+  if(role === 'partner' && beforeS.role && beforeS.role !== 'partner') setTimeout(() => toast('협력교사로 바꿨어요 — 맡고 있던 기능별 담당은 그대로 남아요. 접근 권한 › 기능별 담당자 표 위 알림에서 뺄 수 있어요.', 'ok'), 2200);   // v303
   logActivity('수정', '계정', `${name} 정보 수정 (상태: ${acStatus==='active'?'재직':acStatus==='leave'?'휴직':'퇴직'})`);
   toast(`${name} 선생님 정보가 수정되었습니다.`, 'ok');
   document.getElementById('edit-staff-mod')?.remove();
@@ -4786,6 +4795,14 @@ const DUTY_DEFS = [
     doc:['config','certIssuers'], field:'uids',
     always:s=>s.role==='super' || s.role==='org_admin' },
 
+  /* 📔 v303 생활기록부 · 성적 증명 담당 — 그 화면 «👥 담당자»와 같은 명단(recConfig/main.uids · 수퍼관리자만 읽고 고침 · 30명까지)
+       학생 성적 · 기록을 보는 권한이라 한 명씩만 정한다(묶음 «▾» 없음) · 보관본(교직원 모두가 읽음)도 남기지 않는다 */
+  { key:'rec', sec:'학사', icon:'📔', label:'생활기록부 · 성적 증명', short:'생활기록부', noGap:true, noBulk:true, noSnap:true, superOnly:true, max:30,
+    desc:'학교생활세부사항기록부 · 영문 성적 증명서 — 가져오기 · 작성 · 발급 (최종 담당 · 검토 · 담임은 그 화면 학년도 설정에서 · 주민등록번호 관리자는 그 화면에서만)',
+    doc:['recConfig','main'], field:'uids', orgOnly:'daniel',
+    wr:list => ({ uids:list, updatedAt:serverTimestamp(), updatedBy:CU.uid }),
+    always:s=>s.role==='super' },
+
   /* ── 근무 · 행정 ── */
   { key:'work', sec:'근무 · 행정', icon:'⏱', label:'근무시간',
     desc:'근무시간 설정 · 예외 입력 · 모두의 근무시간 보기',
@@ -4799,11 +4816,7 @@ const DUTY_DEFS = [
     desc:'시간표 틀 · 수업 정의 · 배치',
     doc:['timetableConfig','editors'], field:'uids',
     always:s=>s.role==='super' },
-  /* 🔑 v177 시간표 «학년별 편성» 탭 — 시간표 화면 «편성 담당자 지정»과 같은 칸 (timetables/planAccess) · 비어 있어도 공백 아님 (수퍼관리자만 쓰는 게 기본) */
-  { key:'tt_plan', sec:'근무 · 행정', icon:'🗓', label:'시간표 · 학년별 편성', short:'학년별 편성', noGap:true,
-    desc:'시간표의 «학년별 편성» 탭 — 보기 · 입력',
-    doc:['timetables','planAccess'], field:'uids',
-    always:s=>s.role==='super' },
+  /* v303 «시간표 · 학년별 편성» 줄은 뺌 — 그 탭이 시간표 화면에서 없어져 켜도 달라지는 것이 없었음 (명단 문서 timetables/planAccess 는 그대로 둠) */
 
   /* ── 경비 ── */
   { key:'payreq', sec:'경비', icon:'💳', label:'경비 지급 요청서', short:'경비 요청',
@@ -4887,14 +4900,15 @@ window.dutyDropStale = async function(key, part){
   const def = DUTY_DEFS.find(d => d.key === key); if(!def || def.lead) return;
   const ids = dutyStale(def, !!part); if(!ids.length) return;
   const nm = u => `${(STAFF_ALL[u] || STAFF_CACHE[u] || {}).name || '이름 없음'}(${dutyWhy(u)})`;
-  if(!confirm(`«${def.label}» 담당 명단에서 표에 없는 ${ids.length}명을 뺄까요?\n\n${ids.map(nm).join(', ')}\n\n바꾸기 전 명단은 타임머신에 남습니다.`)) return;
+  if(!confirm(`«${def.label}» 담당 명단에서 표에 없는 ${ids.length}명을 뺄까요?\n\n${ids.map(nm).join(', ')}${def.noSnap ? '' : '\n\n바꾸기 전 명단은 타임머신에 남습니다.'}`)) return;
   try {
-    await window.TM.snapDoc(def.doc[0], def.doc[1], `담당 명단 정리: ${def.label} — 표에 없는 ${ids.length}명`);
+    if(!def.noSnap) await window.TM.snapDoc(def.doc[0], def.doc[1], `담당 명단 정리: ${def.label} — 표에 없는 ${ids.length}명`);
     const g = await getDoc(doc(db, def.doc[0], def.doc[1])); const data = g.exists() ? g.data() : {};
     const upd = {}; const cut = f => { if(Array.isArray(data[f]) && data[f].some(u => ids.includes(u))) upd[f] = data[f].filter(u => !ids.includes(u)); };
     cut(def.field); if(def.legacy) cut(def.legacy); if(def.doc[0] === 'academicConfig') cut('uids');
     if(def.names && upd[def.field]) upd.names = upd[def.field].map(u => (STAFF_CACHE[u] || STAFF_ALL[u] || {}).name || '');
-    if(Object.keys(upd).length) await setDoc(doc(db, def.doc[0], def.doc[1]), { ...upd, updatedAt: Timestamp.now(), updatedByUid: CU.uid, updatedByName: CU.name||'' }, { merge:true });
+    if(def.wr){ if(upd[def.field]) await setDoc(doc(db, def.doc[0], def.doc[1]), def.wr(upd[def.field])); }
+    else if(Object.keys(upd).length) await setDoc(doc(db, def.doc[0], def.doc[1]), { ...upd, updatedAt: Timestamp.now(), updatedByUid: CU.uid, updatedByName: CU.name||'' }, { merge:true });
     try{ logActivity('권한', '담당자', `${def.label} — 표에 없는 ${ids.length}명 빼기 (${ids.map(nm).join(', ').slice(0,300)})`); }catch(e){}
     await loadDuties(); toast(`${ids.length}명을 뺐어요.`, 'ok'); renderAccessCtl(1);
   } catch(e){ alert('저장 실패: ' + (e.message||'')); }
@@ -4928,7 +4942,18 @@ window.toggleDuty = async function(key, uid){
   DUTY[key] = cur.includes(uid) ? cur.filter(u=>u!==uid) : [...cur, uid];
   const turnedOn = DUTY[key].includes(uid);
 
+  if(def.wr && DUTY_BUSY){ DUTY[key] = cur; return; }      // 두 번 눌러 켜자마자 꺼지는 일 막기
   try {
+    if(def.wr) DUTY_BUSY = true;
+    if(def.wr){      // 📔 v303 정해진 모양으로만 저장되는 명단 (생활기록부) — 저장 직전 명단을 다시 읽어 그 위에
+      const g0 = await getDoc(doc(db, def.doc[0], def.doc[1])); let L = g0.exists() && Array.isArray(g0.data()[def.field]) ? g0.data()[def.field].slice() : [];
+      L = turnedOn ? [...new Set([...L, uid])] : L.filter(u => u !== uid);
+      if(turnedOn && def.max && L.length > def.max){ Object.keys(DUTY).forEach(k=>{ DUTY[k] = before[k]; }); renderDutyPanel(); alert(`${def.label} 담당은 ${def.max}명까지예요.\n퇴직했거나 지워진 계정이 명단에 남아 있으면 표 위 «빼기»로 먼저 정리해 주세요.`); return; }
+      if(turnedOn && !confirm(`${s?.name||''} 선생님을 «${def.label}» 담당으로 지정할까요?\n\n학생의 성적 · 기록을 보고 고칠 수 있게 됩니다.`)){ Object.keys(DUTY).forEach(k=>{ DUTY[k] = before[k]; }); renderDutyPanel(); return; }
+      await setDoc(doc(db, def.doc[0], def.doc[1]), def.wr(L)); DUTY[key] = L; renderDutyPanel();
+      try{ logActivity('권한', '담당자', `${s?.name||''} — ${def.label} ${turnedOn?'지정':'해제'}`); }catch(e){}
+      return;
+    }
     await window.TM.snapDoc(def.doc[0], def.doc[1], `담당자 변경: ${def.label}`);
     const upd = { [def.field]: DUTY[key] };
     if(def.legacy){
@@ -4968,7 +4993,7 @@ window.toggleDuty = async function(key, uid){
     Object.keys(DUTY).forEach(k=>{ DUTY[k] = before[k]; });   // 되돌린다
     alert('저장 실패: '+(e.message||''));
     renderDutyPanel();
-  }
+  } finally { if(def.wr) DUTY_BUSY = false; }
 };
 
 /* 🧺 v302 담당자 «한 번에» — 묶음(기관 · 부서) × 기능
@@ -4982,7 +5007,7 @@ function dutyCan(def, s, on){
   return !OO || OO.some(o => ((Array.isArray(s.orgs) && s.orgs.length) ? s.orgs : [s.org]).includes(o));
 }
 function dutyGbBtn(d, g){
-  if(d.lead || !g.list.some(s => dutyCan(d, s, true) || dutyCan(d, s, false))) return '';
+  if(d.lead || d.noBulk || !g.list.some(s => dutyCan(d, s, true) || dutyCan(d, s, false))) return '';
   return `<button type="button" class="duty-gb" data-dutygb="${esc(d.key)}" data-dutyg="${esc(g.key)}" title="${esc(g.key)} — ${esc(d.label)} 담당을 한 번에 지정 · 해제" aria-label="${esc(g.key)} ${esc(d.label)} 한 번에 지정 해제" aria-haspopup="menu">▾</button>`;
 }
 function dutyGroupPick(anchor, key, gk){
@@ -5013,7 +5038,7 @@ async function dutyBulk(key, gk, on){
   if(DUTY_BUSY) return; DUTY_BUSY = true;
   const def = DUTY_DEFS.find(d => d.key === key), g = dutyGrouped(dutyStaffList()).find(x => x.key === gk);
   try {
-    if(!def || !g) return;
+    if(!def || !g || def.noBulk) return;
     const ppl = g.list.filter(s => dutyCan(def, s, on)), ids = [...new Set(ppl.map(s => s.uid))];
     if(!ids.length){ toast(on ? '더 지정할 분이 없어요.' : '따로 지정한 분이 없어요.', 'ok'); return; }
     await window.TM.snapDoc(def.doc[0], def.doc[1], `담당자 한 번에 ${on ? '지정' : '해제'}: ${def.label} — ${gk} ${ids.length}명`);
@@ -6513,7 +6538,7 @@ window.delDept = delDept;
 const RETIRE_DUTY_DOCS = (()=>{
   const m = {};
   const add = (col, id, f) => { const k = col+'/'+id; (m[k] = m[k] || {col, id, fields:[]}); if(f && !m[k].fields.includes(f)) m[k].fields.push(f); };
-  DUTY_DEFS.forEach(d=>{ if(d.lead) return; add(d.doc[0], d.doc[1], d.field); if(d.legacy) add(d.doc[0], d.doc[1], d.legacy); });   // 🔒 v177 주임 회의록 명단은 따로 (아래 ②-2 · 보관본을 남기지 않음 — 보관본은 교직원 모두가 읽음)
+  DUTY_DEFS.forEach(d=>{ if(d.lead || d.wr) return; add(d.doc[0], d.doc[1], d.field); if(d.legacy) add(d.doc[0], d.doc[1], d.legacy); });   // 🔒 v177 주임 회의록 명단은 따로 (아래 ②-2 · 보관본을 남기지 않음 — 보관본은 교직원 모두가 읽음)
   add('academicConfig','editors','uids');   // 학사일정 예전 칸
   return Object.values(m);
 })();
@@ -6533,7 +6558,8 @@ function openRetire(uid){
           ① 계정을 <b>퇴직</b> 상태로 바꿔 로그인을 막습니다<br>
           ② 기능별 담당(시간표·학사일정·경비·출석부·반편성 등)에서 <b>모두 해제</b>합니다<br>
           ③ 학년별 출석 담당에서 해제합니다<br>
-          ④ 맡고 있던 반의 <b>담임·대리를 해제</b>합니다
+          ④ 맡고 있던 반의 <b>담임·대리를 해제</b>합니다<br>
+          ⑤ 공문함 · 회의록 «다른 기관 열람» · 생활기록부 담당 명단에서도 뺍니다 <span style="color:var(--tm)">(수퍼관리자가 처리할 때)</span>
         </div>
         <div class="fgrp"><label>퇴직일</label><input type="date" id="rt-date" value="${ds}"></div>
         <div class="mact">
@@ -6589,6 +6615,22 @@ async function retireStaff(uid){
         }
       } catch(e){ dfail++; }
     }
+    // ②-3 🧹 v303 화면 안에서 정하던 명단도 — 공문함 보는 분 · 올리는 분 / 회의록 «다른 기관 열람» / 생활기록부 담당 · 주민등록번호 관리자 (수퍼관리자만 고치는 명단)
+    //   보관본은 남기지 않는다(보관본은 교직원 모두가 읽음) — 누구를 어디서 뺐는지는 활동 기록에
+    const extra = []; let recRole = '', xfail = 0;
+    if(CU.role === 'super'){
+      const cutOne = async (name, col, id, fn) => { try{ const g = await getDoc(doc(db, col, id)); if(!g.exists()) return; const w = fn(g.data() || {}); if(!w) return; await setDoc(doc(db, col, id), w.data, w.opt || {}); dn++; extra.push(name); }catch(e){ xfail++; } };
+      const has = (x, f) => Array.isArray(x[f]) && x[f].includes(uid), cut = (x, f) => (Array.isArray(x[f]) ? x[f] : []).filter(u => u !== uid);
+      await cutOne('공문함', 'gongmunConfig', 'main', x => (has(x,'uids') || has(x,'adds')) ? { data:{ uids:cut(x,'uids'), adds:cut(x,'adds'), updatedAt:Timestamp.now(), updatedBy:CU.uid }, opt:{ merge:true } } : null);
+      await cutOne('회의록 다른 기관 열람', 'minutesConfig', 'main', x => (x.viewers && x.viewers[uid]) ? { data:{ viewers:{ [uid]:deleteField() }, updatedAt:Timestamp.now(), updatedBy:CU.name||'' }, opt:{ merge:true } } : null);
+      await cutOne('생활기록부 담당', 'recConfig', 'main', x => has(x,'uids') ? { data:{ uids:cut(x,'uids'), updatedAt:serverTimestamp(), updatedBy:CU.uid } } : null);
+      await cutOne('생활기록부 주민등록번호 관리자', 'recSecretKey', 'admins', x => has(x,'uids') ? { data:{ uids:cut(x,'uids'), at:serverTimestamp(), by:CU.uid } } : null);
+      // 생활기록부 학년도 설정의 최종 담당 · 검토 · 담임은 그 화면에서 (학년도 진행과 얽혀 있어 여기서 고치지 않음) — 남아 있으면 알려만 준다
+      try{ const y = new Date().getFullYear(); for(const yy of [y, y-1]){ const g = await getDoc(doc(db,'recBookConfig',String(yy))); const r = g.exists() ? (g.data().roles || {}) : {};
+        const w = [r.final === uid ? '최종 담당' : '', (r.reviewers||[]).includes(uid) ? '검토' : '', Object.values(r.homeroom||{}).includes(uid) ? '담임' : ''].filter(Boolean);
+        if(w.length){ recRole = `${yy}학년도 ${w.join(' · ')}`; break; } } }catch(e){}
+      try{ DUTY_DEFS.filter(d => d.wr).forEach(d => { if(DUTY[d.key]) DUTY[d.key] = DUTY[d.key].filter(u => u !== uid); }); }catch(e){}
+    }
     // ③ 학년별 출석 담당 해제
     { let k = 0;
     try {
@@ -6614,10 +6656,12 @@ async function retireStaff(uid){
         if(hit){ await updateDoc(doc(db,'classes',d.id), upd); hn++; }
       }
     } catch(e){}
-    logActivity('권한','퇴사',`${s.name} 퇴사 처리`, `담당 ${dn}건 · 담임/대리 ${hn}반 해제${dt?' · 퇴직일 '+dt:''}`);
+    logActivity('권한','퇴사',`${s.name} 퇴사 처리`, `담당 ${dn}건 · 담임/대리 ${hn}반 해제${extra.length?' · 명단에서 뺌: '+extra.join(', '):''}${recRole?' · 생활기록부 '+recRole+' 남음':''}${dt?' · 퇴직일 '+dt:''}`);
     document.getElementById('retire-mod')?.remove();
     if(dfail) toast(`${s.name} 선생님 퇴사 처리 — 담임/대리 ${hn}반 해제 · ⚠️ 기능별 담당 ${dfail}건은 수퍼관리자만 해제할 수 있어요 (접근 권한 › 기능별 담당자에서)`,'err');
     else toast(`${s.name} 선생님 퇴사 처리 완료 — 담당 ${dn}건 · 담임/대리 ${hn}반 해제`,'ok');
+    if(xfail) setTimeout(() => toast(`⚠️ 공문함 · 회의록 열람 · 생활기록부 명단 가운데 ${xfail}곳은 빼지 못했어요 — 그 화면의 설정에서 확인해 주세요`, 'err'), 1300);
+    if(recRole) setTimeout(() => toast(`📔 ${s.name} 선생님이 생활기록부 ${recRole}(으)로 남아 있어요 — 생활기록부 › 학년도 설정에서 다른 분으로 바꿔 주세요`, 'err'), 2600);
     loadStaff();
   } catch(e){ toast('퇴사 처리 실패: '+(e.message||''),'err'); }
 }
