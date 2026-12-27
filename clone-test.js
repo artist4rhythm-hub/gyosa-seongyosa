@@ -29,7 +29,9 @@ const PERM_DOCS = [                       // 담당자 명단(권한용) — 여
   ['bldConfig','editors','공사 경비 총괄'],   ['classConfig','editors','반편성 편집'],
   ['expenseConfig','managers','수행성 경비 관리자'], ['famConfig','editors','가정통신문 편집'], ['letterConfig','managers','가정통신문 신 모델 담당'],
   ['payConfig','managers','경비 지급 요청서 담당'], ['timetableConfig','editors','시간표 편집'],
-  ['systemConfig','union','연합 열쇠'],       ['clubConfig','managers','동아리 관리자'],
+  ['systemConfig','union','연합 열쇠'],       ['config','clubManagers','동아리 관리자'],      // v302 문서 이름이 틀려(clubConfig/managers) 복제가 안 되던 것
+  ['minutesConfig','managers','회의록 담당'], ['boardConfig','managers','게시판 관리'], ['config','gcalManagers','구글 캘린더 담당'],
+  ['config','nhpManagers','나학평 담당'],     ['config','consultManagers','학부모 상담 담당'], ['config','certIssuers','증명서 발급'],
 ];
 /* 결재선·결재 규칙·근무 설정은 절대 건드리지 않는다 — 넣는 순간 실제 결재가 테스트 계정으로 흘러간다 */
 const COPY_FIELDS = ['role','org','orgs','primaryOrg','dept','position','duty','pageDeny','pageAllow','acStatus'];

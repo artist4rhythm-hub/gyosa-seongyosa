@@ -1,4 +1,10 @@
 <!DOCTYPE html>
+<!-- v302 (2026-12-28) 관리자 › 접근 권한
+     · 🧺 한 번에: 사람별 표 · 담당자 표의 묶음 줄 «▾» → 그 묶음 모두 열기 · 닫기 / 지정 · 해제 (접근 권한은 «↩ 되돌리기»)
+     · 칸을 누를 때마다 교직원 전체를 다시 읽고 표가 맨 위로 돌아가던 것 → 다시 읽지 않고 보던 자리 그대로
+     · 담당자 표에 연합과 상관없이 두 기관 선생님 모두 · 표에 없는 분(퇴직 · 협력교사)이 담당으로 남은 곳 알림 + 빼기
+     · 고친 오류: 두 기관 선생님 정보 수정 때 둘째 기관이 닫힘 · 동아리 열람 허용의 거짓 알림 · 백업 목록에 공문함 · 출석 기록 빠짐
+     왜: 가정통신문 신 모델을 열어 주며 한 명씩 눌러야 했고(현우님 12/27), 전체 점검에서 나온 것 -->
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
@@ -478,7 +484,7 @@ html[data-theme="dark"] .adm-toc a .tcb.w{ color:#E3C878; background:#2A2416; } 
 <script src="admin-viz.js?v=194"></script>
 <script src="sidebar.js"></script>
 <script type="module" src="union.js?v=64"></script>
-<script type="module" src="clone-test.js?v=4"></script>
+<script type="module" src="clone-test.js?v=5"></script>
 <script type="module" src="badges.js"></script>
 </head>
 <body>
@@ -680,6 +686,7 @@ let curMon = new Date();
 let selP = null, selS = null;
 let STAFF_CACHE = {};  // 전체 교직원 캐시 (uid -> data)
 let STAFF_LIST = [];   // 🩹 v171 교직원 목록에 지금 그려진 사람들 (🔁 접근 기관 창이 찾는 곳 — 예전엔 없는 STAFF 를 찾아 «STAFF is not defined»)
+let STAFF_TEST = new Set();   // v302 «권한 테스트» 계정 (목록에서는 숨기지만, 담당 명단에 있어도 «표에 없는 분»으로 치지 않으려고)
 let STAFF_ALL = {};    // 🔐 v143 접근 권한 표만 — 🤝 연합과 상관없이 두 기관 교직원 모두 (수퍼관리자 화면 · 같은 물건을 함께 가리킴)
 let TEACHER_INPUT = true;  // 교사 본인 출근부 직접 입력 허용 여부 (관리자가 끌 수 있음)
 let IDX = 0;         // 사용 안함 (Firebase auto ID)
@@ -964,7 +971,11 @@ async function saveEditStaff(uid) {
   } else {
     org = $I('es-org').value;
     dept = $I('es-dept').value;
-    orgs = [org];
+    /* v302 «🔁 접근 기관»으로 두 기관을 열어 둔 선생님은 그대로 둔다 — 예전에는 전화번호만 고쳐도 둘째 기관이 조용히 닫혔다
+       (기관관리자였다가 내려오는 분 · 소속 기관을 바꾼 분은 그 기관 하나로) */
+    let pv = STAFF_CACHE[uid] || STAFF_ALL[uid] || {};
+    try{ const f = await getDoc(doc(db,'staff',uid)); if(f.exists()) pv = f.data(); }catch(e){}   // 목록이 오래됐을 수 있어 저장 직전의 실제 값으로
+    orgs = (pv.role !== 'org_admin' && Array.isArray(pv.orgs) && pv.orgs.length > 1 && pv.orgs.includes(org)) ? pv.orgs.slice() : [org];
   }
 
   const birth = $I('es-birth')?.value || '';
@@ -987,10 +998,13 @@ async function saveEditStaff(uid) {
   Object.entries(newVals).forEach(([k,v])=>{
     if((beforeS[k]||'') !== (v||'')) diffs.push(`${FMAP[k]}: "${beforeS[k]||'(없음)'}" → "${v||'(삭제)'}"`);
   });
-  await updateDoc(doc(db, 'staff', uid), {
-    name, org, orgs, dept, role, acStatus, birth, gender,
-    phone, address, hireDate, leaveDate, position, staffType, workType, duty, note
-  });
+  if(CU.role !== 'super' && (role === 'super' || beforeS.role === 'super')) return toast('수퍼관리자 계정은 수퍼관리자만 고칠 수 있습니다.', 'err');   // v302 규칙이 거절해 아무 일도 안 일어나던 것
+  try {
+    await updateDoc(doc(db, 'staff', uid), {
+      name, org, orgs, dept, role, acStatus, birth, gender,
+      phone, address, hireDate, leaveDate, position, staffType, workType, duty, note
+    });
+  } catch(e){ return toast('저장하지 못했습니다: ' + (e.code === 'permission-denied' ? '이 계정을 고칠 권한이 없습니다.' : (e.message || '')), 'err'); }
   if(diffs.length && window.logActivity) logActivity('수정','교직원 정보', name, diffs.join(' / '));
   logActivity('수정', '계정', `${name} 정보 수정 (상태: ${acStatus==='active'?'재직':acStatus==='leave'?'휴직':'퇴직'})`);
   toast(`${name} 선생님 정보가 수정되었습니다.`, 'ok');
@@ -1838,7 +1852,9 @@ function renderNotifBadges(approvalCnt, msgCnt, boardCnt, newPostCnt){
 // 교직원 캐시 새로고침 (권한 필터 적용)
 async function reloadStaffCache(){
   try {
-    const snap = await getDocs(collection(db,'staff')).then(s=>(window.hideTest?hideTest(s):s));
+    const raw = await getDocs(collection(db,'staff'));
+    try{ STAFF_TEST = new Set(raw.docs.filter(d => (d.data()||{}).isTest).map(d => d.id)); }catch(e){}
+    const snap = window.hideTest ? hideTest(raw) : raw;
     STAFF_CACHE = {}; STAFF_ALL = {};
     const allowed = myOrgs();
     snap.forEach(d => {
@@ -2308,6 +2324,10 @@ async function renderActivityLog(){
           <option value="입력">입력</option>
           <option value="수정">수정</option>
           <option value="삭제">삭제</option>
+          <option value="권한">권한</option>
+          <option value="백업">백업</option>
+          <option value="보안">보안</option>
+          <option value="발급">발급</option>
         </select>
         <input type="text" id="al-search" placeholder="이름·내용 검색" oninput="filterActLog()" style="height:36px;border:1.5px solid var(--ivd);border-radius:8px;padding:0 10px;font-size:13px;flex:1;min-width:120px">
       </div>
@@ -2425,8 +2445,8 @@ window.downloadBackup = downloadBackup;
 // ══════════ 📦 v195 백업 (수퍼관리자) — PDF 보관본 · 전체 데이터 ZIP · 지난 백업 ══════════
 //   PDF 보관본 = archive.html (기간 · 항목 · NAS 폴더별 묶음) · 전체 데이터 = 보안 규칙에 있는 모음 전부를 모음별 JSON 으로 묶은 ZIP
 //   기록 = backupRuns (규칙 v53 · 수퍼관리자만 읽음) + 활동 로그 «백업»
-const BK_COLS = ['academicConfig','academicEvents','academicYears','actConfig','actExpenses','actIncomes','actLedgers','actMembers','actRevisions','activityLogs','adminConfig','appErrors','approvalConfig','approvals','attendConfig','attendLocks','attendTypes','attendance','backupRuns','bldConfig','bldExpenses','bldLedgers','bldPrepays','blockClips','boardComments','boardConfig','boardImages','boardNotifs','boardPosts','calendars','certVerify','certificates','classConfig','classes','clubAppPrivate','clubApplications','clubAttendance','clubEnrollments','clubInstructors','clubSemesters','clubStatusShare','config','consultArchive','consultKids','consultNotifs','consultReplies','consultReqs','consultRounds','expenseConfig','expenseDeposits','expenseLocks','expenseReceipts','expenseRevisions','expenseSchoolReturns','expenses','famConfig','famDocs','famRevisions','groupSets','holidays','infoAns','infoForms','joinCodes','leadAgendas','letterConfig','schoolLetters','schoolLetterArchive','schoolLetterFiles','schoolLettersPublic','leadComments','leadConfig','leadFiles','leadMeetings','leadShares','leadTasks','leadTopicCmts','leadVersions','loginLogs','meetingComments','meetingFiles','meetingTasks','meetingVersions','meetings','messages','minutesConfig','msgImages','mtgAgendas','mtgDrafts','mtgLog','mtgNotifs','nhpBatches','nhpConfig','nhpEditions','nhpKeep','nhpEntries','nhpGlossary','nhpLists','nhpMarks','nhpNotifs','nhpReports','nhpSubjects','nhpTerms','notices','parentAccess','parentAccounts','parentClaims','parentComments','parentConfig','parentGate','parentHidden','parentLinks','parentPosts','parentRequests','parents','payConfig','payLogs','payReceipts','payRequests','securityConfig','sessions','shareViewLogs','sharedAcademic','sharedFamily','sharedSheets','sharedTimetables','snapshots','staff','staffArchive','staffSign','studentAttendance','studentPayments','students','systemConfig','teacherAvailability','terms','timetableConfig','timetableFloorImages','timetableLessons','timetablePlacements','timetablePublished','timetablePublishedData','timetableRooms','timetableSetIndex','timetableSetVersions','timetableSets','timetables','unionLogs','usage','userMemos','workConfig','workExceptions','workPeriods','workSettings','payAdvances','expensePublic','recBookConfig','recBookPeople','recConfig','recIssues','recTranscripts'];
-const BK_BIG = ['payReceipts','expenseReceipts','meetingFiles','leadFiles','boardImages','msgImages','timetableFloorImages','famDocs','schoolLetterFiles','schoolLetterArchive','schoolLettersPublic','snapshots'];
+const BK_COLS = ['academicConfig','academicEvents','academicYears','actConfig','actExpenses','actIncomes','actLedgers','actMembers','actRevisions','activityLogs','adminConfig','appErrors','approvalConfig','approvals','attendConfig','attendLocks','attendLog','attendTypes','attendance','backupRuns','bldConfig','bldExpenses','bldLedgers','bldPrepays','blockClips','boardComments','boardConfig','boardImages','boardNotifs','boardPosts','calendars','certVerify','certificates','classConfig','classes','clubAppPrivate','clubApplications','clubAttendance','clubEnrollments','clubInstructors','clubSemesters','clubStatusShare','config','consultArchive','consultKids','consultNotifs','consultReplies','consultReqs','consultRounds','expenseConfig','expenseDeposits','expenseLocks','expensePublic','expenseReceipts','expenseRevisions','expenseSchoolReturns','expenses','famConfig','famDocs','famRevisions','gongmun','gongmunConfig','gongmunFiles','groupSets','holidays','infoAns','infoForms','joinCodes','leadAgendas','leadComments','leadConfig','leadFiles','leadMeetings','leadShares','leadTasks','leadTopicCmts','leadVersions','letterConfig','loginLogs','meetingComments','meetingFiles','meetingTasks','meetingVersions','meetings','messages','minutesConfig','msgImages','mtgAgendas','mtgDrafts','mtgLog','mtgNotifs','nhpBatches','nhpConfig','nhpEditions','nhpEntries','nhpGlossary','nhpKeep','nhpLists','nhpMarks','nhpNotifs','nhpReports','nhpSubjects','nhpTerms','notices','parentAccess','parentAccounts','parentClaims','parentComments','parentConfig','parentGate','parentHidden','parentLinks','parentPosts','parentRequests','parents','payAdvances','payConfig','payLogs','payReceipts','payRequests','recBookConfig','recBookPeople','recConfig','recIssues','recTranscripts','schoolLetterArchive','schoolLetterFiles','schoolLetters','schoolLettersPublic','securityConfig','sessions','shareViewLogs','sharedAcademic','sharedFamily','sharedSheets','sharedTimetables','snapshots','staff','staffArchive','staffSign','studentAttendance','studentPayments','students','systemConfig','teacherAvailability','terms','timetableConfig','timetableFloorImages','timetableLessons','timetablePlacements','timetablePublished','timetablePublishedData','timetableRooms','timetableSetIndex','timetableSetVersions','timetableSets','timetables','unionLogs','usage','userMemos','workConfig','workExceptions','workPeriods','workSettings'];
+const BK_BIG = ['gongmunFiles','payReceipts','expenseReceipts','meetingFiles','leadFiles','boardImages','msgImages','timetableFloorImages','famDocs','schoolLetterFiles','schoolLetterArchive','schoolLettersPublic','snapshots'];
 const BK_CORE = ['staff','students','classes','attendance','workPeriods','holidays','notices','activityLogs','loginLogs'];   // 열람.html (예전 백업 파일과 같은 화면)
 const BK_ORGQ = ['meetings','meetingComments','meetingFiles','mtgAgendas'];   // 보안 규칙상 기관으로만 물을 수 있는 모음 → 기관마다 따로
 const BK_ORGS = ['daniel','jihyebit','da'];
@@ -2690,7 +2710,7 @@ async function downloadAllData(){
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     say(`✓ 받았어요 — ${name} · 모음 ${nOk}개 · ${docs.toLocaleString()}건 · ${bkBytes(blob.size)}${failed.length ? ` · 읽지 못한 모음 ${failed.length}개 (권한 · 목차.json에 적음)` : ''}`);
-    logActivity('전체 데이터', '백업', 'ZIP', `모음 ${nOk}개 · ${docs}건 · ${bkBytes(blob.size)}${big ? ' · 큰 자료 포함' : ''}`);
+    logActivity('백업', '데이터', '전체 데이터 ZIP', `모음 ${nOk}개 · ${docs}건 · ${bkBytes(blob.size)}${big ? ' · 큰 자료 포함' : ''}`);
     try{ await addDoc(collection(db,'backupRuns'), { kind:'data', mode:'manual', uid: CU.uid, name: CU.name || '', at: serverTimestamp(),
       cols: nOk, docs, bytes: blob.size, photos: big, failed: failed.slice(0, 60) }); }catch(e){}
     loadBackupRuns();
@@ -3427,7 +3447,7 @@ function admStats(){
   const st = s => s.acStatus || 'active';
   const dormant = (Object.keys(STAFF_ALL || {}).length ? Object.values(STAFF_ALL) : staff).filter(s => !s.noAuth && st(s) === 'active' && (() => { const t = avLastSeen(s); return !t || now - t > 14 * DAY; })());   // 📊 v194 로그인 · 화면 열기 가운데 늦은 때 (로그인 기록과 같은 기준)
   const dutyOk = Object.keys(DUTY || {}).length > 0;
-  const dutyEmpty = dutyOk ? DUTY_DEFS.filter(d => !d.noGap && !((DUTY[d.key] || []).length)) : null;
+  const dutyEmpty = dutyOk ? DUTY_DEFS.filter(d => !d.noGap && !dutyLive(d).length) : null;
   let ny = ADM_LS.ny;
   if(Object.keys(NY_STATE || {}).length){ const y = NY_YEAR || nyDefaultYear(); const o = NY_STATE['y' + y] || {}; ny = { y, done:NY_STEPS.filter(x => o[x.k]).length, all:NY_STEPS.length }; }
   const names = xs => xs.slice(0, 3).map(x => x.name || x.label || '').join(' · ') + (xs.length > 3 ? ' 외' : '');
@@ -3964,7 +3984,7 @@ async function gmSetRole1(uid, r){
     GMACC = { uids:U, adds:A };
     logActivity('권한', '공문함', `${s.name||''} — 공문함 ${before ? GM_RL[before] + ' → ' : ''}${GM_RL[r]}`);
     toast(`${s.name}님 — 공문함 ${r ? GM_RL[r] : '안 보임'}`, 'ok');
-    renderAccessCtl();
+    renderAccessCtl(1);
   }catch(e){ toast('저장 실패: ' + (e.code === 'permission-denied' ? '보안 규칙 v66을 게시했는지 확인해 주세요' : (e.message||'')), 'err'); }
 }
 window.gmSetRole = gmSetRole;
@@ -4020,7 +4040,7 @@ async function leadSetRole1(uid, r){
       fromUid:CU.uid, fromName:CU.name||'', at:Timestamp.now(), read:false }).catch(()=>{});
     mtgLogAdd('멤버 · 역할', `${s.name||''} ${before ? LEAD_RL[before] + '→' : '＋'}${LEAD_RL[r]} (관리자 › 접근 권한)`);
     toast(`${s.name}님 — 주임 회의록 ${r ? LEAD_RL[r] : '멤버에서 뺐어요'}`, 'ok');
-    renderAccessCtl();
+    renderAccessCtl(1);
   }catch(e){ toast('저장 실패: ' + (e.code === 'permission-denied' ? '보안 규칙 v47을 게시했는지 확인해 주세요' : (e.message||'')), 'err'); }
 }
 window.leadSetRole = leadSetRole;
@@ -4033,7 +4053,7 @@ function minViewSet(uid, o, on){ return accQueue(async () => {
     await setDoc(doc(db,'minutesConfig','main'), { viewers: { [uid]: g.size ? [...g] : deleteField() }, updatedAt:Timestamp.now(), updatedBy:CU.name||'' }, { merge:true });
     if(g.size) MINVIEW[uid] = [...g]; else delete MINVIEW[uid];
     logActivity('권한', '회의록 열람', `${s.name||''} — ${ORGS[o]||o} 회의록 열람 ${on?'허락':'거둠'}`);
-    renderAccessCtl();
+    renderAccessCtl(1);
   }catch(e){ toast('저장 실패: '+(e.message||''),'err'); }
 }); }
 window.minViewSet = minViewSet;
@@ -4049,12 +4069,24 @@ function accExtraChips(s, sheet){
   const gr = gradeOf(s.uid); if(gr.length) out.push(`<span class="acx du" title="출석부 › 설정 › 학년별 담당 선생님 — 그 학년이 있는 반 출결을 기록해요">출석부 · ${esc(gr.join(' · '))} 담당</span>`);
   return out;
 }
-async function renderAccessCtl(){
+/* 🧺 v302 soft: 1 = 저장한 뒤 (서버에서 다시 읽지 않고 · 표의 스크롤 자리를 지킨다) · 2 = 보기 · 거르기만 바꿈 (다시 읽지 않음)
+   예전에는 칸 하나를 누를 때마다 교직원 전체를 다시 읽고 표가 맨 위 · 맨 왼쪽으로 돌아갔다 */
+let ACC_READY = false;
+async function renderAccessCtl(soft){
   const box = $I('ca-acc');
   if(CU.role !== 'super'){ box.innerHTML='<div class="asc"><p class="empty">권한이 없습니다.</p></div>'; return; }
+  if(!ACC_READY) soft = 0;
+  const keep = soft === 1 ? accScrollGet(box) : null;
+  if(!soft){
+  box.style.pointerEvents = 'none';      // 다시 읽는 동안 옛 표를 눌러 저장하면, 읽어 온 옛 모습으로 덮여 보이므로
+  try{
   await reloadStaffCache();
   await loadDuties();          // 공사 경비 총괄 담당(«늘») 표시에 필요 — 아래 기능별 담당자 표도 이것을 씀
   await loadAccExtra();        // 🔑 v177 주임 회의록 · 회의록 열람 · 출석부 학년 담당 · 공유받은 주제
+  ACC_READY = true; ACC_UNDO = null;
+  } finally { box.style.pointerEvents = ''; }
+  }
+  document.querySelectorAll('.ld-pop').forEach(x => x.remove());
   const pages = accPages();
   const list = accList();
   const all = Object.values(Object.keys(STAFF_ALL).length ? STAFF_ALL : STAFF_CACHE).filter(s => !s.noAuth && (s.acStatus||'active')!=='quit');
@@ -4067,19 +4099,19 @@ async function renderAccessCtl(){
         <button class="${ACC_VIEW==='page'?'on':''}" onclick="setAccView('page')">🗂 화면별</button>
         <button class="${ACC_VIEW==='card'?'on':''}" onclick="setAccView('card')">🪪 사람 카드</button>
       </div>
-      ${ACC_VIEW==='card' ? `<button type="button" class="acd-exonly${window._accEx?' on':''}" onclick="window._accEx=!window._accEx;renderAccessCtl()" aria-pressed="${window._accEx?'true':'false'}">기본과 다른 분만</button>` : ''}
-      <select onchange="window._accOrg=this.value;renderAccessCtl()" style="border:1.5px solid var(--ivd);border-radius:9px;padding:7px 10px;font-size:12px;font-family:inherit">
+      ${ACC_VIEW==='card' ? `<button type="button" class="acd-exonly${window._accEx?' on':''}" onclick="window._accEx=!window._accEx;renderAccessCtl(2)" aria-pressed="${window._accEx?'true':'false'}">기본과 다른 분만</button>` : ''}
+      <select onchange="window._accOrg=this.value;renderAccessCtl(2)" style="border:1.5px solid var(--ivd);border-radius:9px;padding:7px 10px;font-size:12px;font-family:inherit">
         <option value="">전체 기관</option>
         <option value="daniel"${sel('daniel', window._accOrg)}>다니엘아마츠학교</option>
         <option value="jihyebit"${sel('jihyebit', window._accOrg)}>그루터기</option>
       </select>
-      <select onchange="window._accDept=this.value;renderAccessCtl()" style="border:1.5px solid var(--ivd);border-radius:9px;padding:7px 10px;font-size:12px;font-family:inherit">
+      <select onchange="window._accDept=this.value;renderAccessCtl(2)" style="border:1.5px solid var(--ivd);border-radius:9px;padding:7px 10px;font-size:12px;font-family:inherit">
         <option value="">전체 부서</option>
         ${[...new Set(all.map(x=>x.dept).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko')).map(d=>`<option value="${esc(d)}"${sel(d, window._accDept)}>${esc(d)}</option>`).join('')}
       </select>
-      <input placeholder="이름 검색" value="${esc(window._accQ||'')}" oninput="window._accQ=this.value;clearTimeout(window._accQT);window._accQT=setTimeout(renderAccessCtl,350)"
+      <input placeholder="이름 검색" value="${esc(window._accQ||'')}" oninput="window._accQ=this.value;clearTimeout(window._accQT);window._accQT=setTimeout(()=>renderAccessCtl(2),350)"
         style="border:1.5px solid var(--ivd);border-radius:9px;padding:7px 10px;font-size:12px;font-family:inherit;width:120px">
-      <select onchange="window._accSort=this.value; renderAccessCtl();" style="border:1.5px solid var(--ivd);border-radius:9px;padding:7px 10px;font-size:12px;font-family:inherit">
+      <select onchange="window._accSort=this.value; renderAccessCtl(2);" style="border:1.5px solid var(--ivd);border-radius:9px;padding:7px 10px;font-size:12px;font-family:inherit">
         <option value="org"${(window._accSort||'org')==='org'?' selected':''}>기관 · 풀타임/협력 묶음</option>
         <option value="name"${window._accSort==='name'?' selected':''}>이름 ㄱㄴㄷ순</option>
       </select>
@@ -4102,9 +4134,11 @@ async function renderAccessCtl(){
       <h3 class="actitle">🔐 페이지 접근 권한</h3>
       <p class="adesc">선생님마다 화면을 열고 닫습니다 — 칸을 누르면 바로 저장돼요. 닫으면 메뉴 · 홈 · 검색에서 숨겨지고 주소로 들어가도 막혀요.
       <b>👤 사람별 표</b>는 한 사람의 모든 화면을, <b>🗂 화면별</b>은 한 화면을 쓰는 사람을 기관 · 풀타임/협력교사로 묶어 한꺼번에 켜고 끄기 좋아요.
+      <br>🧺 <b>한 번에 열기</b>: 사람별 표의 묶음 줄(예: 🌿 그루터기 · 풀타임)에 있는 <b>▾</b>를 누르면 그 묶음 모두에게 그 화면을 열거나 닫아요 — 기관 · 부서 · 이름으로 거르면 걸러진 분만.
       ${nOther ? `<br><span style="color:var(--tl)">· 이 표는 🤝 연합과 상관없이 두 기관 선생님이 모두 나와요 (다른 기관 ${nOther}명 포함).</span>` : ''}</p>
       ${ACC_VIEW === 'card' ? ACC_CARD_LEGEND : legend}
       ${ACC_STYLE_HTML}
+      ${ACC_UNDO ? `<div class="acc-undo" role="status"><span>✓ <b>${esc(ACC_UNDO.label)}</b></span><span class="sp"></span><button type="button" data-accundo>↩ 되돌리기</button><button type="button" class="x" data-accundox>닫기</button></div>` : ''}
       ${body}
       <p style="font-size:11.5px;color:var(--tl);margin-top:10px;line-height:1.7">
         · 변경은 즉시 저장되며, 해당 선생님이 <b>다음에 페이지를 열 때</b>부터 적용됩니다. (이미 열어둔 화면은 새로고침 후)<br>
@@ -4115,17 +4149,26 @@ async function renderAccessCtl(){
       </p>
     </div>` + dutyBoxHTML();
   box.querySelectorAll('[data-accu]').forEach(b => b.addEventListener('click', () => accToggle(b.dataset.accu, b.dataset.acck)));
-  box.querySelectorAll('[data-accpg]').forEach(b => b.addEventListener('click', () => { ACC_PAGE = b.dataset.accpg; try{ localStorage.setItem('acc_page', ACC_PAGE); }catch(e){} renderAccessCtl(); }));
+  box.querySelectorAll('[data-accpg]').forEach(b => b.addEventListener('click', () => { ACC_PAGE = b.dataset.accpg; try{ localStorage.setItem('acc_page', ACC_PAGE); }catch(e){} renderAccessCtl(2); }));
   box.querySelectorAll('[data-accbulk]').forEach(b => b.addEventListener('click', () => accBulk(b.dataset.accbulk, b.dataset.accg, b.dataset.on === '1')));
+  box.querySelectorAll('[data-accgb]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); accGroupPick(b, b.dataset.accgb, b.dataset.accg); }));
+  box.querySelector('[data-accundo]')?.addEventListener('click', accUndo);
+  box.querySelector('[data-accundox]')?.addEventListener('click', () => { ACC_UNDO = null; renderAccessCtl(1); });
   box.querySelectorAll('[data-accclr]').forEach(b => b.addEventListener('click', () => clearPageDeny(b.dataset.accclr)));
   box.querySelectorAll('[data-acccard]').forEach(b => b.addEventListener('click', () => accSheetOpen(b.dataset.acccard)));
   box.querySelectorAll('[data-leadu]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); leadPick(b, b.dataset.leadu); }));
   box.querySelectorAll('[data-gmu]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); gmPick(b, b.dataset.gmu); }));
   renderDutyPanel();
-  renderAccCards();
+  renderAccCards(soft || 0);
   if(ACC_SHEET) accSheetRender();   // 🏛 v159 옆 시트가 열려 있으면 바뀐 것으로 다시
+  /* 🧺 v302 서랍으로 감싸는 일을 다음 화면 그리기까지 미루지 않고 바로 — 저장할 때마다 화면이 한 번 깜빡이며 표가 맨 위로 돌아가던 것 */
+  if(soft) try{ window.Drawer && Drawer.scan && Drawer.scan(); }catch(e){}
+  if(keep){ accScrollSet(box, keep); requestAnimationFrame(() => accScrollSet(box, keep)); }
 }
-window.setAccView = v => { ACC_VIEW = v; try{ localStorage.setItem('acc_view', v); }catch(e){} renderAccessCtl(); };
+/* 표 안의 스크롤 자리 (접근 권한 표 · 담당자 표) */
+function accScrollGet(box){ const g = q => { const e = box.querySelector(q); return e ? [e.scrollTop, e.scrollLeft] : null; }; return { a: g('.acc-tw'), d: g('.duty-tw'), y: window.scrollY }; }
+function accScrollSet(box, k){ const p = (q, v) => { const e = box.querySelector(q); if(e && v){ e.scrollTop = v[0]; e.scrollLeft = v[1]; } }; p('.acc-tw', k.a); p('.duty-tw', k.d); if(Math.abs(window.scrollY - k.y) > 2) window.scrollTo(0, k.y); }
+window.setAccView = v => { ACC_VIEW = v; try{ localStorage.setItem('acc_view', v); }catch(e){} renderAccessCtl(2); };
 
 /* 👤 사람별 표 — 머리 2단: 구역(사이드바 순서) · 화면 */
 function accPersonViewHTML(pages0, list){
@@ -4139,7 +4182,10 @@ function accPersonViewHTML(pages0, list){
   const th1 = pages.map((p,k) => `<th class="${secEnd(k)?'acc-se':''}${p.lead || p.gm?' acc-ldh':''}" title="${esc(p.label)} — ${esc(p.desc||'')}"><span class="acc-th">${esc(p.lead || p.gm ? p.short : accLab(p)).replace(/\n/g,'<br>')}</span></th>`).join('');
   const colN = pages.length + 2;
   const rows = accGrouped(list).map(g => {
-    const head = `<tr class="acc-gr"><td colspan="${colN}"><span>${esc(g.label)} <i>${g.list.length}명</i></span></td></tr>`;
+    /* 🧺 v302 묶음 줄 — 화면마다 «▾»: 이 묶음(기관 × 풀타임/협력, 거르기 적용)에게 한 번에 열기 · 닫기 */
+    const gcells = pages.map((p,k) => { const can = !p.lead && !p.gm && g.list.some(s => accFlip(s, p, true) || accFlip(s, p, false));
+      return `<td class="acc-grc${secEnd(k)?' acc-se':''}">${can ? `<button type="button" class="acc-gb" data-accgb="${esc(p.key)}" data-accg="${esc(g.key)}" title="${esc(g.label)} — «${esc(p.label)}» 한 번에 열기 · 닫기" aria-label="${esc(g.label)} ${esc(p.label)} 한 번에 열기 닫기" aria-haspopup="menu">▾</button>` : ''}</td>`; }).join('');
+    const head = `<tr class="acc-gr"><td class="acc-grn"><span>${esc(g.label)} <i>${g.list.length}명</i></span><small>▾ 한 번에</small></td>${gcells}<td class="acc-grc"></td></tr>`;
     return head + g.list.map(s => {
       const isSelf = s.uid === CU.uid;
       const cells = pages.map((p,k) => `<td class="${secEnd(k)?'acc-se':''}${p.lead || p.gm?' acc-ldc':''}">${p.lead ? leadCellHTML(s) : p.gm ? gmCellHTML(s) : accBtn(s, p)}</td>`).join('');
@@ -4402,18 +4448,20 @@ async function accToggle1(uid, key){
     accApply(s, key, ch);
     try{ dropLists('staff'); }catch(e){}
     logActivity('수정','접근권한',`${s.name} · ${it.label} ${ch.on?'열기':'닫기'}`);
-    renderAccessCtl();
+    if(ACC_UNDO && ACC_UNDO.key === key && ACC_UNDO.items.some(x => x.uid === uid)) ACC_UNDO = null;
+    renderAccessCtl(1);
   } catch(e){ toast('저장 실패: '+(e.message||''),'err'); }
 }
 window.accToggle = accToggle;
 /* 화면별 «모두 열기 · 모두 닫기» — 그 묶음(기관 × 풀타임/협력)에서 바꿀 수 있는 분만 */
-function accBulk(key, gk, on){ return accQueue(() => accBulk1(key, gk, on)); }
-async function accBulk1(key, gk, on){
+let ACC_UNDO = null;   // 🧺 v302 방금 한 «한 번에 열기 · 닫기» — { label, key, items:[{uid, ch}] }
+function accBulk(key, gk, on, sure){ return accQueue(() => accBulk1(key, gk, on, sure)); }
+async function accBulk1(key, gk, on, sure){
   const it = accPages().find(p => p.key===key); if(!it) return;
   const g = accGrouped(accList()).find(x => x.key === gk); if(!g) return;
   const todo = g.list.map(s => ({ s, ch: accFlip(s, it, on) })).filter(x => x.ch);
   if(!todo.length){ toast(on ? '이미 모두 열려 있어요.' : '이미 모두 닫혀 있어요.','ok'); return; }
-  if(!confirm(`${g.label} ${todo.length}명에게 «${it.label}»을(를) ${on?'열까요':'닫을까요'}?\n\n${todo.map(x=>x.s.name).join(', ')}`)) return;
+  if(!sure && !confirm(`${g.label} ${todo.length}명에게 «${it.label}»을(를) ${on?'열까요':'닫을까요'}?\n\n${todo.map(x=>x.s.name).join(', ')}`)) return;
   try {
     for(let i=0;i<todo.length;i+=400){
       const bt = writeBatch(db);
@@ -4422,12 +4470,58 @@ async function accBulk1(key, gk, on){
     }
     todo.forEach(x => accApply(x.s, key, x.ch));
     try{ dropLists('staff'); }catch(e){}
-    logActivity('수정','접근권한',`${it.label} ${on?'열기':'닫기'} — ${g.label} ${todo.length}명`);
+    logActivity('수정','접근권한',`${it.label} ${on?'열기':'닫기'} — ${g.label} ${todo.length}명 (${todo.map(x=>x.s.name).join(', ').slice(0,300)})`);
     toast(`${todo.length}명 ${on?'열었어요':'닫았어요'}.`,'ok');
-    renderAccessCtl();
-  } catch(e){ toast('저장 실패: '+(e.message||''),'err'); }
+    ACC_UNDO = { label:`${g.label.replace(/^\S+\s/, '')} ${todo.length}명에게 «${it.label}»을(를) ${on?'열었어요':'닫았어요'}`, key, what:`${it.label} ${on?'열기':'닫기'}`, items: todo.map(x => ({ uid:x.s.uid, ch:x.ch })) };
+    renderAccessCtl(1);
+  } catch(e){ toast('저장 실패: '+(e.message||'') + ' — 일부만 저장됐을 수 있어 표를 다시 읽어요.','err'); ACC_READY = false; renderAccessCtl(); }
 }
 window.accBulk = accBulk;
+/* 🧺 v302 묶음 줄의 «▾» — 누가 바뀌는지 이름을 보여 주고 고르게 한다 (고르면 바로 저장 · 되돌리기 띠가 뜬다) */
+function accGroupPick(anchor, key, gk){
+  document.querySelectorAll('.ld-pop').forEach(x => x.remove());
+  const it = accPages().find(p => p.key === key), g = accGrouped(accList()).find(x => x.key === gk); if(!it || !g) return;
+  const ppl = g.list.filter(s => !['super','role','duty'].includes(accOf(it, s).kind));
+  const open = ppl.filter(s => accOf(it, s).ok).length;
+  const T = on => g.list.filter(s => accFlip(s, it, on));
+  const nm = L => { const n = L.map(s => s.name || ''); return n.slice(0, 12).join(', ') + (n.length > 12 ? ` 외 ${n.length - 12}명` : ''); };
+  const lock = g.list.length - ppl.length;
+  const pop = document.createElement('div'); pop.className = 'ld-pop gb'; pop.setAttribute('role', 'menu');
+  const row = (on, L) => `<button type="button" role="menuitem" data-gbon="${on ? 1 : 0}"${L.length ? '' : ' disabled'}><b>${on ? '✓ 모두 열기' : '✕ 모두 닫기'}${L.length ? ` (${L.length}명)` : ''}</b><span>${L.length ? esc(nm(L)) : (on ? '이미 모두 열려 있어요' : '이미 모두 닫혀 있어요')}</span></button>`;
+  pop.innerHTML = `<div class="ld-pop-h">${esc(g.label)} — «${esc(it.label)}»</div><div class="ld-pop-s">지금 열림 ${open} / ${ppl.length}명${lock ? ` · 바꿀 수 없는 분 ${lock}명 (수퍼관리자 · 🔒)` : ''}</div>` + row(true, T(true)) + row(false, T(false))
+    + `<div class="ld-pop-f">누르면 바로 저장돼요 · 표 위 «↩ 되돌리기»로 되돌릴 수 있어요</div>`;
+  document.body.appendChild(pop);
+  const rc = anchor.getBoundingClientRect(), W = 290, Hh = pop.offsetHeight || 200;
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - W - 8, rc.left + rc.width / 2 - W / 2)) + 'px';
+  const top = rc.bottom + 6; pop.style.top = (top + Hh > window.innerHeight - 8 ? Math.max(8, rc.top - Hh - 6) : top) + 'px';
+  pop.addEventListener('click', e => { const b = e.target.closest('[data-gbon]'); if(!b || b.disabled) return; pop.remove(); const on = b.dataset.gbon === '1';
+    accBulk(key, gk, on, !(gk === 'all' || T(on).length > 12)); });      // 12명이 넘거나 «모든 선생님»이면 이름을 다 보여 주고 한 번 더 묻는다
+  pop.addEventListener('keydown', e => { if(e.key === 'Escape'){ pop.remove(); try{ anchor.focus(); }catch(_){} } });
+  setTimeout(() => { const off = e => { if(!pop.contains(e.target)){ pop.remove(); document.removeEventListener('mousedown', off); } }; document.addEventListener('mousedown', off); }, 0);
+  pop.tabIndex = -1; pop.focus();
+}
+window.accGroupPick = accGroupPick;
+/* ↩ 방금 한 «한 번에»를 그대로 되돌린다 — 그때 바뀐 분만, 바뀐 만큼만 (그 뒤에 따로 고친 칸은 건드리지 않게 지금 상태를 다시 본다) */
+function accUndo(){ return accQueue(accUndo1); }
+async function accUndo1(){
+  const u = ACC_UNDO; if(!u) return;
+  const todo = u.items.map(x => { const s = STAFF_ALL[x.uid] || STAFF_CACHE[x.uid]; if(!s) return null;
+    const D = (s.pageDeny||[]).includes(u.key), A = (s.pageAllow||[]).includes(u.key);
+    // 그때 넣은 것은 아직 있을 때만 빼고, 그때 뺀 것은 아직 없을 때만 다시 넣는다
+    const ch = { d: x.ch.d > 0 ? (D ? -1 : 0) : x.ch.d < 0 ? (D ? 0 : 1) : 0, a: x.ch.a > 0 ? (A ? -1 : 0) : x.ch.a < 0 ? (A ? 0 : 1) : 0 };
+    return (ch.d || ch.a) ? { s, ch } : null; }).filter(Boolean);
+  ACC_UNDO = null;
+  if(!todo.length){ toast('되돌릴 것이 없어요 (이미 바뀌었어요).','ok'); renderAccessCtl(1); return; }
+  try {
+    for(let i=0;i<todo.length;i+=400){ const bt = writeBatch(db); todo.slice(i,i+400).forEach(x => bt.update(doc(db,'staff',x.s.uid), accPatch(u.key, x.ch))); await bt.commit(); }
+    todo.forEach(x => accApply(x.s, u.key, x.ch));
+    try{ dropLists('staff'); }catch(e){}
+    logActivity('수정','접근권한',`되돌리기 — ${u.what} ${todo.length}명`);
+    toast(`${todo.length}명을 되돌렸어요.`,'ok');
+    renderAccessCtl(1);
+  } catch(e){ toast('되돌리기 실패: '+(e.message||''),'err'); ACC_READY = false; renderAccessCtl(); }
+}
+window.accUndo = accUndo;
 
 const ACC_STYLE_HTML = `
       <style>
@@ -4496,7 +4590,7 @@ const ACC_STYLE_HTML = `
         .duty-t tr.duty-sec td{position:static;background:var(--iv);text-align:left;
           padding:7px 12px;font-size:11.5px;font-weight:800;color:var(--gd);
           border-top:1px solid var(--ivd)}
-        .duty-sec span{position:sticky;left:12px;display:inline-block}
+        .duty-sec span{display:inline-block}
         .duty-sec i{font-style:normal;font-weight:700;color:var(--tl);font-size:10.5px;margin-left:4px}
 
         /* 기능별 — 기관·부서 소그룹 */
@@ -4565,8 +4659,25 @@ const ACC_STYLE_HTML = `
         .acc-nm b{color:var(--gd)}
         .acc-nm div{font-size:10.5px;color:var(--tl);margin-top:1px}
         .acc-me{font-size:10px;background:var(--goldp);color:var(--goldd);padding:1px 6px;border-radius:100px;font-weight:700}
-        .acc-t2 tr.acc-gr td{position:static;background:var(--iv);text-align:left;padding:7px 12px;font-size:11.5px;font-weight:800;color:var(--gd);border-top:1px solid var(--ivd)}
-        .acc-gr span{position:sticky;left:12px;display:inline-block}
+        .acc-t2 tr.acc-gr td{background:var(--iv);padding:4px 3px;font-size:11.5px;font-weight:800;color:var(--gd);border-top:1px solid var(--ivd)}
+        .acc-t2 tr.acc-gr td.acc-grn{position:sticky;left:0;z-index:2;text-align:left;padding:7px 12px;white-space:nowrap;box-shadow:1px 0 0 var(--ivd)}
+        .acc-grn small{display:block;font-size:10px;font-weight:700;color:var(--tl);margin-top:1px}
+        .acc-gb{width:30px;height:28px;border-radius:8px;border:1.5px dashed var(--ivd);background:transparent;color:var(--ts);font-size:11px;font-weight:900;font-family:inherit;cursor:pointer;padding:0;line-height:1;transition:all .12s}
+        .acc-gb:hover,.acc-gb:focus-visible{border-style:solid;border-color:var(--gm);color:var(--gm);background:var(--wh)}
+        .acc-gb:active{transform:scale(.94)}
+        .ld-pop.gb{width:290px;outline:none}.ld-pop.gb button:disabled{opacity:.45;cursor:default;background:transparent}
+        .ld-pop.gb button span{white-space:normal;line-height:1.5}
+        .ld-pop-s{font-size:11.5px;color:var(--ts);padding:0 8px 6px;line-height:1.5}
+        .acc-undo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--ok-bg);border:1px solid var(--ivd);border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;color:var(--gd);line-height:1.5}
+        .acc-undo b{font-weight:800}.acc-undo .sp{flex:1}
+        .acc-undo button{font-family:inherit;font-size:12px;font-weight:800;min-height:32px;padding:0 12px;border-radius:8px;border:1.5px solid var(--gm);background:var(--wh);color:var(--gm);cursor:pointer}
+        .acc-undo button.x{border-color:var(--ivd);color:var(--ts);font-weight:700}
+        .duty-gb{width:30px;height:26px;border-radius:7px;border:1.5px dashed var(--ivd);background:transparent;color:var(--ts);font-size:11px;font-weight:900;font-family:inherit;cursor:pointer;padding:0;line-height:1}
+        .duty-gb:hover,.duty-gb:focus-visible{border-style:solid;border-color:var(--gm);color:var(--gm);background:var(--wh)}
+        .duty-t tr.duty-sec td.duty-secn{position:sticky;left:0;z-index:2;box-shadow:1px 0 0 var(--ivd);white-space:nowrap}
+        .duty-t tr.duty-sec td.duty-secc{text-align:center;padding:3px 4px}
+        .duty-cg-l .duty-gb{margin-left:6px;vertical-align:middle}
+        .acc-gr span{display:inline-block}
         .acc-gr i{font-style:normal;font-weight:700;color:var(--tl);font-size:10.5px;margin-left:4px}
         .acc-end,.acc-endh{white-space:nowrap;min-width:84px}
         .acc-pgs{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
@@ -4764,8 +4875,34 @@ async function loadDuties(){
   }
 }
 
+/* 🧹 v302 표에 나오지 않는 분(퇴직 · 협력교사로 바뀜 · 지워진 계정)이 담당 명단에 남아 있는 것 — 표에서는 끌 수 없어 따로 보여 주고 뺀다
+   보안 규칙은 명단에 이름이 있으면 역할을 따지지 않으므로, 협력교사로 바뀐 분은 그 권한이 그대로 남는다 */
+function dutyWhy(u){ const s = STAFF_ALL[u] || STAFF_CACHE[u]; return !s ? '지워진 계정' : (s.acStatus||'active') === 'quit' ? '퇴직' : s.role === 'partner' ? '협력교사' : s.noAuth ? '계정 없음' : ''; }
+const dutyKnown = () => Object.keys(STAFF_ALL||{}).length > 0;      // 두 기관 명단을 모두 읽었을 때만 판단 (수퍼관리자)
+function dutyStale(d, part){ return (!dutyKnown() || d.lead) ? [] : (DUTY[d.key]||[]).filter(u => { if(STAFF_TEST.has(u)) return false; const w = dutyWhy(u); return part ? w === '협력교사' : (w && w !== '협력교사'); }); }
+/* 협력교사는 그 화면에서 일부러 맡긴 것일 수 있어(예: 시간표 학년별 편성) «담당자 있음»으로 치고, 따로 알려만 준다 */
+function dutyLive(d){ const st = dutyStale(d); return (DUTY[d.key]||[]).filter(u => !st.includes(u)); }
+window.dutyDropStale = async function(key, part){
+  if(CU.role !== 'super') return;
+  const def = DUTY_DEFS.find(d => d.key === key); if(!def || def.lead) return;
+  const ids = dutyStale(def, !!part); if(!ids.length) return;
+  const nm = u => `${(STAFF_ALL[u] || STAFF_CACHE[u] || {}).name || '이름 없음'}(${dutyWhy(u)})`;
+  if(!confirm(`«${def.label}» 담당 명단에서 표에 없는 ${ids.length}명을 뺄까요?\n\n${ids.map(nm).join(', ')}\n\n바꾸기 전 명단은 타임머신에 남습니다.`)) return;
+  try {
+    await window.TM.snapDoc(def.doc[0], def.doc[1], `담당 명단 정리: ${def.label} — 표에 없는 ${ids.length}명`);
+    const g = await getDoc(doc(db, def.doc[0], def.doc[1])); const data = g.exists() ? g.data() : {};
+    const upd = {}; const cut = f => { if(Array.isArray(data[f]) && data[f].some(u => ids.includes(u))) upd[f] = data[f].filter(u => !ids.includes(u)); };
+    cut(def.field); if(def.legacy) cut(def.legacy); if(def.doc[0] === 'academicConfig') cut('uids');
+    if(def.names && upd[def.field]) upd.names = upd[def.field].map(u => (STAFF_CACHE[u] || STAFF_ALL[u] || {}).name || '');
+    if(Object.keys(upd).length) await setDoc(doc(db, def.doc[0], def.doc[1]), { ...upd, updatedAt: Timestamp.now(), updatedByUid: CU.uid, updatedByName: CU.name||'' }, { merge:true });
+    try{ logActivity('권한', '담당자', `${def.label} — 표에 없는 ${ids.length}명 빼기 (${ids.map(nm).join(', ').slice(0,300)})`); }catch(e){}
+    await loadDuties(); toast(`${ids.length}명을 뺐어요.`, 'ok'); renderAccessCtl(1);
+  } catch(e){ alert('저장 실패: ' + (e.message||'')); }
+};
 function dutyStaffList(){
-  return Object.values(STAFF_CACHE||{})
+  /* 🧺 v302 수퍼관리자에게는 🤝 연합을 켜지 않아도 두 기관 선생님이 모두 (위 접근 권한 표와 같은 기준) — 예전에는 다른 기관 선생님께 담당을 맡기려면 연합부터 켜야 했다 */
+  const src = (CU && CU.role === 'super' && Object.keys(STAFF_ALL||{}).length) ? STAFF_ALL : STAFF_CACHE;
+  return Object.values(src||{})
     .filter(s => !s.noAuth && (s.acStatus||'active')!=='quit' && s.role!=='partner')
     .sort((a,b)=>(a.name||'').localeCompare(b.name||'','ko'));
 }
@@ -4775,7 +4912,7 @@ window.setDutyView = function(v){ DUTY_VIEW = v; renderDutyPanel(); };
 window.toggleDuty = async function(key, uid){
   if(CU.role !== 'super'){ alert('수퍼관리자만 담당자를 정할 수 있습니다.'); return; }
   const def = DUTY_DEFS.find(d=>d.key===key); if(!def) return;
-  const s = STAFF_CACHE[uid];
+  const s = STAFF_CACHE[uid] || STAFF_ALL[uid];
   if(s && def.always(s)) return;    // 늘 권한이 있는 사람은 건드리지 않는다
   // 🔐 v143 그 기관 선생님만 맡는 기능 (나학평 담당 = 다니엘아마츠학교 · 보안 규칙 nhpMgr 와 같은 기준) — 켜기만 막고 빼기는 늘 된다
   const so = s || STAFF_ALL[uid];
@@ -4809,7 +4946,7 @@ window.toggleDuty = async function(key, uid){
         });
       }
     }
-    if(def.names) upd.names = DUTY[key].map(u=>STAFF_CACHE[u]?.name||'');   // 가정통신문 화면이 함께 적어 두는 이름 목록
+    if(def.names) upd.names = DUTY[key].map(u=>(STAFF_CACHE[u] || STAFF_ALL[u])?.name||'');   // 가정통신문 화면이 함께 적어 두는 이름 목록
     await setDoc(doc(db, def.doc[0], def.doc[1]), {
       ...upd,
       updatedAt: Timestamp.now(), updatedByUid: CU.uid, updatedByName: CU.name||'',
@@ -4822,7 +4959,7 @@ window.toggleDuty = async function(key, uid){
         accApply(s, def.pageAllow, { d:-1, a:1 }); dropLists('staff');
       } catch(e){}
     }
-    renderDutyPanel();
+    if(def.pageAllow && turnedOn) renderAccessCtl(1); else renderDutyPanel();   // 🧺 v302 «화면 허용»이 바뀌면 위 접근 권한 표도 함께
     try {
       logActivity('권한', '담당자',
         `${s?.name||''} — ${def.label} ${DUTY[key].includes(uid)?'지정':'해제'}`);
@@ -4833,6 +4970,99 @@ window.toggleDuty = async function(key, uid){
     renderDutyPanel();
   }
 };
+
+/* 🧺 v302 담당자 «한 번에» — 묶음(기관 · 부서) × 기능
+   늘 권한이 있는 분(관리자)은 건너뛰고, 그 기관 선생님만 맡는 기능(orgOnly)은 맡을 수 있는 분만. 주임 회의록 관리자는 멤버 명단과 얽혀 있어 한 명씩만 */
+function dutyCan(def, s, on){
+  if(def.lead || def.always(s)) return false;
+  const has = (DUTY[def.key]||[]).includes(s.uid);
+  if(!on) return has;
+  if(has) return false;
+  const OO = def.orgOnly ? [].concat(def.orgOnly) : null;
+  return !OO || OO.some(o => ((Array.isArray(s.orgs) && s.orgs.length) ? s.orgs : [s.org]).includes(o));
+}
+function dutyGbBtn(d, g){
+  if(d.lead || !g.list.some(s => dutyCan(d, s, true) || dutyCan(d, s, false))) return '';
+  return `<button type="button" class="duty-gb" data-dutygb="${esc(d.key)}" data-dutyg="${esc(g.key)}" title="${esc(g.key)} — ${esc(d.label)} 담당을 한 번에 지정 · 해제" aria-label="${esc(g.key)} ${esc(d.label)} 한 번에 지정 해제" aria-haspopup="menu">▾</button>`;
+}
+function dutyGroupPick(anchor, key, gk){
+  document.querySelectorAll('.ld-pop').forEach(x => x.remove());
+  const def = DUTY_DEFS.find(d => d.key === key), g = dutyGrouped(dutyStaffList()).find(x => x.key === gk); if(!def || !g) return;
+  const T = on => g.list.filter(s => dutyCan(def, s, on));
+  const nm = L => { const n = L.map(s => s.name || ''); return n.slice(0, 12).join(', ') + (n.length > 12 ? ` 외 ${n.length - 12}명` : ''); };
+  const auto = g.list.filter(s => def.always(s)).length, on0 = g.list.filter(s => def.always(s) || (DUTY[key]||[]).includes(s.uid)).length;
+  const pop = document.createElement('div'); pop.className = 'ld-pop gb'; pop.setAttribute('role', 'menu');
+  const row = (on, L) => `<button type="button" role="menuitem" data-gbon="${on ? 1 : 0}"${L.length ? '' : ' disabled'}><b>${on ? '✓ 모두 지정' : '✕ 모두 해제'}${L.length ? ` (${L.length}명)` : ''}</b><span>${L.length ? esc(nm(L)) : (on ? '더 지정할 분이 없어요' : '따로 지정한 분이 없어요')}</span></button>`;
+  pop.innerHTML = `<div class="ld-pop-h">${def.icon} ${esc(def.label)} — ${esc(g.key)}</div><div class="ld-pop-s">지금 담당 ${on0} / ${g.list.length}명${auto ? ` (관리자라 늘 ${auto}명)` : ''}${def.pageAllow ? ' · 지정하면 메뉴도 함께 열려요' : ''}</div>` + row(true, T(true)) + row(false, T(false))
+    + `<div class="ld-pop-f">누르면 바로 저장돼요 · 바꾸기 전 모습은 타임머신에 남아요</div>`;
+  document.body.appendChild(pop);
+  const rc = anchor.getBoundingClientRect(), W = 290, Hh = pop.offsetHeight || 200;
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - W - 8, rc.left + rc.width / 2 - W / 2)) + 'px';
+  const top = rc.bottom + 6; pop.style.top = (top + Hh > window.innerHeight - 8 ? Math.max(8, rc.top - Hh - 6) : top) + 'px';
+  pop.addEventListener('click', e => { const b = e.target.closest('[data-gbon]'); if(!b || b.disabled) return; pop.remove(); const on = b.dataset.gbon === '1', L = T(on);
+    if(L.length > 12 && !confirm(`${gk} ${L.length}명을 «${def.label}» 담당으로 ${on ? '지정할까요' : '해제할까요'}?\n\n${L.map(s => s.name).join(', ')}`)) return;
+    dutyBulk(key, gk, on); });
+  pop.addEventListener('keydown', e => { if(e.key === 'Escape'){ pop.remove(); try{ anchor.focus(); }catch(_){} } });
+  setTimeout(() => { const off = e => { if(!pop.contains(e.target)){ pop.remove(); document.removeEventListener('mousedown', off); } }; document.addEventListener('mousedown', off); }, 0);
+  pop.tabIndex = -1; pop.focus();
+}
+window.dutyGroupPick = dutyGroupPick;
+let DUTY_BUSY = false;
+async function dutyBulk(key, gk, on){
+  if(CU.role !== 'super'){ alert('수퍼관리자만 담당자를 정할 수 있습니다.'); return; }
+  if(DUTY_BUSY) return; DUTY_BUSY = true;
+  const def = DUTY_DEFS.find(d => d.key === key), g = dutyGrouped(dutyStaffList()).find(x => x.key === gk);
+  try {
+    if(!def || !g) return;
+    const ppl = g.list.filter(s => dutyCan(def, s, on)), ids = [...new Set(ppl.map(s => s.uid))];
+    if(!ids.length){ toast(on ? '더 지정할 분이 없어요.' : '따로 지정한 분이 없어요.', 'ok'); return; }
+    await window.TM.snapDoc(def.doc[0], def.doc[1], `담당자 한 번에 ${on ? '지정' : '해제'}: ${def.label} — ${gk} ${ids.length}명`);
+    // 저장 직전의 명단을 다시 읽어 그 위에 더하고 뺀다 (그 화면에서 따로 바꾼 것을 덮지 않게)
+    const snap = await getDoc(doc(db, def.doc[0], def.doc[1])); const data = snap.exists() ? snap.data() : {};
+    let cur = Array.isArray(data[def.field]) ? data[def.field].slice() : [];
+    if(!cur.length && def.doc[0] === 'academicConfig' && Array.isArray(data.uids)) cur = data.uids.slice();   // 학사일정의 예전 저장 방식
+    const upd = {}, sibNew = {};
+    if(on) ids.forEach(u => { if(!cur.includes(u)) cur.push(u); });
+    else {
+      cur = cur.filter(u => !ids.includes(u));
+      if(def.legacy){      // 예전 공통 칸(list)에 있던 분은 다른 기관 칸으로 옮겨 담고 공통 칸에서 뺀다 (toggleDuty 와 같은 방식)
+        const leg = Array.isArray(data[def.legacy]) ? data[def.legacy] : [], moved = ids.filter(u => leg.includes(u));
+        if(moved.length){
+          upd[def.legacy] = leg.filter(u => !moved.includes(u));
+          (def.legacySibs||[]).filter(f => f !== def.field).forEach(f => { const arr = Array.isArray(data[f]) ? data[f].slice() : []; moved.forEach(u => { if(!arr.includes(u)) arr.push(u); }); upd[f] = arr; sibNew[f] = moved; });
+        }
+      }
+    }
+    upd[def.field] = cur;
+    if(def.doc[0] === 'academicConfig' && Array.isArray(data.uids) && data.uids.length){
+      ['all','daniel','jihyebit'].filter(f => f !== def.field).forEach(f => { if(!(Array.isArray(data[f]) && data[f].length)) upd[f] = data.uids.slice(); });
+      upd.uids = deleteField();
+    }
+    if(def.names) upd.names = cur.map(u => (STAFF_CACHE[u] || STAFF_ALL[u] || {}).name || '');
+    await setDoc(doc(db, def.doc[0], def.doc[1]), { ...upd, updatedAt: Timestamp.now(), updatedByUid: CU.uid, updatedByName: CU.name||'' }, { merge:true });
+    // 화면이 보는 명단도 맞춘다 — 저장된 것을 다시 읽는다 (못 읽으면 셈으로)
+    try{ await loadDuties(); }catch(e){
+      DUTY[key] = on ? [...new Set([...(DUTY[key]||[]), ...ids])] : (DUTY[key]||[]).filter(u => !ids.includes(u));
+      Object.keys(sibNew).forEach(f => { const sib = DUTY_DEFS.find(x => x.doc.join('/') === def.doc.join('/') && x.field === f); if(sib) DUTY[sib.key] = [...new Set([...(DUTY[sib.key]||[]), ...sibNew[f]])]; }); }
+    let menuFail = 0;
+    if(def.pageAllow && on){      // 관리자용 · 먼저 써 보는 화면은 «화면 허용»도 함께 (닫아 둔 것은 푼다)
+      const need = ppl.filter((s, i) => ppl.findIndex(x => x.uid === s.uid) === i).map(s => STAFF_CACHE[s.uid] || s).filter(s => !(s.pageAllow||[]).includes(def.pageAllow) || (s.pageDeny||[]).includes(def.pageAllow));
+      try {
+        for(let i=0;i<need.length;i+=400){ const bt = writeBatch(db); need.slice(i,i+400).forEach(s => bt.set(doc(db,'staff',s.uid), { pageAllow: arrayUnion(def.pageAllow), pageDeny: arrayRemove(def.pageAllow) }, { merge:true })); await bt.commit(); }
+        need.forEach(s => { accApply(s, def.pageAllow, { d:-1, a:1 }); if(STAFF_ALL[s.uid] && STAFF_ALL[s.uid] !== s) accApply(STAFF_ALL[s.uid], def.pageAllow, { d:-1, a:1 }); });
+        try{ dropLists('staff'); }catch(e){}
+      } catch(e){ menuFail = need.length; }
+    }
+    try{ logActivity('권한', '담당자', `${def.label} ${on ? '지정' : '해제'} — ${gk} ${ids.length}명 (${ppl.map(s => s.name).filter((n,i,a) => a.indexOf(n) === i).join(', ').slice(0,300)})`); }catch(e){}
+    toast(menuFail ? `담당은 ${ids.length}명 지정했지만 메뉴를 열어 주지 못했어요 — 위 접근 권한 표에서 열어 주세요.` : `${ids.length}명 ${on ? '지정했어요' : '해제했어요'}.`, menuFail ? 'err' : 'ok');
+    renderAccessCtl(1);
+  } catch(e){
+    alert('저장 실패: ' + (e.message||''));
+    try{ await loadDuties(); }catch(_){}
+    renderAccessCtl(1);
+  } finally { DUTY_BUSY = false; }
+}
+window.dutyBulk = dutyBulk;
 
 /* ── 기관·부서로 묶기 ──
    다니엘아마츠학교(초등부→중고등부→행정실) → 그루터기 선교원 순.
@@ -4873,11 +5103,16 @@ let CLUB_VIEW_ON = null;
 async function loadClubView(){ try{ const d = await getDoc(doc(db,'config','clubAccess')); CLUB_VIEW_ON = !!(d.exists() && d.data().viewerFulltime); }catch(e){ CLUB_VIEW_ON = false; } }
 window.toggleClubView = async (on)=>{
   try{ await setDoc(doc(db,'config','clubAccess'), { viewerFulltime: on, updatedAt: Timestamp.now() }, { merge:true });
-    CLUB_VIEW_ON = on; showToast&&showToast(on?'풀타임 교사 열람을 켰습니다':'열람을 껐습니다');
+    CLUB_VIEW_ON = on; toast(on?'풀타임 교사 열람을 켰습니다':'열람을 껐습니다','ok');   // v302 없는 함수(showToast)를 불러 저장이 됐는데도 아래 «수퍼관리자만…»이 뜨던 것
   }catch(e){ alert('수퍼관리자만 바꿀 수 있어요.'); renderDutyPanel(); }
 };
 function renderDutyPanel(){
   const box = $I('duty-box'); if(!box) return;
+  const tw0 = box.querySelector('.duty-tw'), keepD = tw0 ? [tw0.scrollTop, tw0.scrollLeft] : null;   // 🧺 v302 표의 스크롤 자리를 지킨다
+  try{ return renderDutyPanel1(box); } finally { const tw = box.querySelector('.duty-tw'); if(tw && keepD){ tw.scrollTop = keepD[0]; tw.scrollLeft = keepD[1]; }
+    box.querySelectorAll('[data-dutygb]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); dutyGroupPick(b, b.dataset.dutygb, b.dataset.dutyg); })); }
+}
+function renderDutyPanel1(box){
   const staff = dutyStaffList();
   const groups = dutyGrouped(staff);
 
@@ -4886,7 +5121,7 @@ function renderDutyPanel(){
       <button class="${DUTY_VIEW==='person'?'on':''}" onclick="setDutyView('person')">👤 사람별</button>
       <button class="${DUTY_VIEW==='duty'?'on':''}" onclick="setDutyView('duty')">🗂 기능별</button>
     </div>
-    <span class="duty-note">칸을 눌러 담당을 켜고 끕니다 · <b>늘</b>은 관리자라 자동으로 열려 있는 자리예요</span>
+    <span class="duty-note">칸을 눌러 담당을 켜고 끕니다 · <b>늘</b>은 관리자라 자동으로 열려 있는 자리예요 · 🧺 묶음 줄의 <b>▾</b>를 누르면 그 묶음 모두를 한 번에 지정 · 해제해요</span>
   </div>
   <div style="display:flex;align-items:center;gap:8px;background:var(--gp);border:1px solid var(--ivd);border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:12.5px">
     🎨 <b>동아리 열람 허용</b>
@@ -4900,13 +5135,23 @@ function renderDutyPanel(){
   /* 따로 지정한 담당자가 없는 기능을 알려준다.
      수퍼관리자는 어차피 다 열려 있으니 «있음»으로 치지 않는다 —
      그러면 경고가 영영 안 떠서 빠뜨린 걸 못 찾기 때문이다. */
-  const empty = DUTY_DEFS.filter(d=> !d.noGap && !((DUTY[d.key]||[]).length));   // v177 학년별 편성은 비어 있어도 됨 (시간표 담당이 함께 맡음)
+  const empty = DUTY_DEFS.filter(d=> !d.noGap && !dutyLive(d).length);   // v177 학년별 편성은 비어 있어도 됨 (시간표 담당이 함께 맡음) · v302 표에 없는 분만 남은 곳도 «없음»
   const dutyShort = d => d.grp ? `${d.grp.replace(/^\S+\s/, '')}(${d.sub})` : (d.short||d.label);
   const warn = empty.length
     ? `<div class="duty-warn">⚠️ 따로 지정한 담당자가 없는 기능 <b>${empty.length}곳</b> —
         ${empty.map(d=>esc(dutyShort(d))).join(' · ')}
         <span>— 지금은 «늘» 칸(관리자)만 고칠 수 있어요. 맡을 분이 있으면 아래에서 골라 주세요.</span></div>`
     : '';
+  const dutyShort2 = d => d.grp ? `${d.grp.replace(/^\S+\s/, '')}(${d.sub})` : (d.short||d.label);
+  const stale = DUTY_DEFS.map(d => ({ d, ids: dutyStale(d) })).filter(x => x.ids.length);
+  const part = DUTY_DEFS.map(d => ({ d, ids: dutyStale(d, true) })).filter(x => x.ids.length);
+  const sbtn = (x, p) => `<button type="button" class="bm" style="min-height:32px;padding:0 11px;font-size:12px" onclick="dutyDropStale('${x.d.key}'${p ? ', 1' : ''})">${esc(dutyShort2(x.d))} · ${x.ids.map(u => esc(((STAFF_ALL[u] || STAFF_CACHE[u] || {}).name || '이름 없음') + (p ? '' : '(' + dutyWhy(u) + ')'))).join(', ')} — 빼기</button>`;
+  const warn2 = (stale.length ? `<div class="duty-warn" id="duty-stale">🧹 표에 없는 분이 담당으로 남아 있는 기능 <b>${stale.length}곳</b>
+      <span>— 퇴직했거나 지워진 계정은 이 표에 나오지 않아 끌 수 없어요. 명단에서 빼 주세요.</span>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px">${stale.map(x => sbtn(x)).join('')}</div></div>` : '')
+    + (part.length ? `<div class="duty-warn" id="duty-part" style="background:var(--iv);color:var(--ts)">ℹ️ 협력교사가 담당으로 지정된 기능 <b>${part.length}곳</b>
+      <span>— 협력교사는 이 표에 나오지 않아요. 그 화면에서 일부러 맡긴 것이면 그대로 두시고, 풀타임이었다가 협력교사로 바뀐 분이면 빼 주세요 (명단에 있으면 권한도 남아요).</span>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px">${part.map(x => sbtn(x, 1)).join('')}</div></div>` : '');
 
   if(DUTY_VIEW === 'duty'){
     // 기능별 — 무엇을 누가 맡고 있나 (선생님은 기관·부서로 묶어 보여준다)
@@ -4914,7 +5159,7 @@ function renderDutyPanel(){
       const secHead = (ix===0 || DUTY_DEFS[ix-1].sec!==d.sec) ? `<div class="duty-sec-t">${esc(d.sec||'')}</div>` : '';
       const list = DUTY[d.key]||[];
       const autos = staff.filter(s=>d.always(s));
-      const names = list.map(u=>STAFF_CACHE[u]?.name).filter(Boolean);
+      const names = list.map(u=>(STAFF_CACHE[u] || STAFF_ALL[u])?.name).filter(Boolean);
       const grpHtml = groups.map(g=>{
         const chips = g.list.map(s=>{
           const auto = d.always(s);
@@ -4923,7 +5168,7 @@ function renderDutyPanel(){
             ${auto?'disabled title="관리자라 늘 열려 있습니다"':''}
             onclick="toggleDuty('${d.key}','${s.uid}')">${esc(s.name||'')}${auto?' <i>늘</i>':''}</button>`;
         }).join('');
-        return `<div class="duty-cg"><span class="duty-cg-l">${esc(g.key)}</span>
+        return `<div class="duty-cg"><span class="duty-cg-l">${esc(g.key)}${dutyGbBtn(d, g)}</span>
           <div class="duty-chips">${chips}</div></div>`;
       }).join('');
       return secHead + `<div class="duty-row">
@@ -4935,7 +5180,7 @@ function renderDutyPanel(){
         ${grpHtml}
       </div>`;
     }).join('');
-    box.innerHTML = head + warn + `<div class="duty-list">${rows}</div>`;
+    box.innerHTML = head + warn + warn2 + `<div class="duty-list">${rows}</div>`;
     return;
   }
 
@@ -4967,7 +5212,7 @@ function renderDutyPanel(){
 
   const colN = 2 + DUTY_DEFS.length;   // 이름 + 기능들 + 합계
   const rows = groups.map(g=>{
-    const sec = `<tr class="duty-sec"><td colspan="${colN}"><span>🏫 ${esc(g.key)} <i>${g.list.length}명</i></span></td></tr>`;
+    const sec = `<tr class="duty-sec"><td class="duty-secn"><span>🏫 ${esc(g.key)} <i>${g.list.length}명</i></span></td>${DUTY_DEFS.map((d,k) => `<td class="duty-secc${(k===DUTY_DEFS.length-1 || DUTY_DEFS[k+1].sec!==d.sec) ? ' duty-se' : ''}">${dutyGbBtn(d, g)}</td>`).join('')}<td class="duty-secc"></td></tr>`;
     const trs = g.list.map(s=>{
       const cells = DUTY_DEFS.map((d,k)=>{
         const auto = d.always(s);
@@ -4989,7 +5234,7 @@ function renderDutyPanel(){
     return sec + trs;
   }).join('');
 
-  box.innerHTML = head + warn + `<div class="duty-tw">
+  box.innerHTML = head + warn + warn2 + `<div class="duty-tw">
     <table class="duty-t">
       <thead>
         <tr><th class="duty-nmh" rowspan="3">선생님</th>${th0.join('')}<th rowspan="3">합계</th></tr>
@@ -5001,10 +5246,11 @@ function renderDutyPanel(){
 }
 
 /* ── 컨트롤 타워 상태 카드 ── */
-async function renderAccCards(){
+let ACC_RECENT = null;
+async function renderAccCards(soft){
   const el = $I('acc-cards'); if(!el) return;
   const staff = Object.values(STAFF_CACHE||{});
-  const emptyDuty = DUTY_DEFS.filter(d=>!d.noGap && !((DUTY[d.key]||[]).length));
+  const emptyDuty = DUTY_DEFS.filter(d=>!d.noGap && !dutyLive(d).length);
   const active = staff.filter(s=>!s.noAuth && (s.acStatus||'active')==='active').length;
   const leave  = staff.filter(s=>(s.acStatus||'')==='leave').length;
   const noAuth = staff.filter(s=>s.noAuth).length;
@@ -5012,12 +5258,13 @@ async function renderAccCards(){
   const denyCnt = accAll.filter(s=>Array.isArray(s.pageDeny)&&s.pageDeny.length).length;
   const allowCnt = accAll.filter(s=>Array.isArray(s.pageAllow)&&s.pageAllow.length).length;
   let recent = '—';
-  try {
+  if(soft && ACC_RECENT !== null) recent = ACC_RECENT + '건';
+  else try {
     const d7 = new Date(Date.now() - 7*24*3600*1000);
     const qs = await getDocs(query(collection(db,'activityLogs'), where('at','>=',Timestamp.fromDate(d7))));
     let n = 0;
     qs.forEach(x=>{ const c = x.data().category; if(['담당자','접근권한','학년담당','퇴사'].includes(c)) n++; });
-    recent = n + '건';
+    ACC_RECENT = n; recent = n + '건';
   } catch(e){}
   el.innerHTML = `
     <div class="acc-card click" onclick="document.getElementById('duty-box')?.scrollIntoView({behavior:'smooth',block:'start'})" title="담당자 표로 이동">
@@ -5071,7 +5318,7 @@ async function clearPageDeny1(uid){
     s.pageDeny = [];
     try{ dropLists('staff'); }catch(e){}
     logActivity('수정','접근권한',`${s.name} · 닫은 것 풀기`);
-    renderAccessCtl();
+    renderAccessCtl(1);
   } catch(e){ toast('저장 실패: '+(e.message||''),'err'); }
 }
 window.clearPageDeny = clearPageDeny;
@@ -6619,7 +6866,7 @@ function openEditStaff(uid, name, org, dept, role){
               <option value="partner"${role==='partner'?' selected':''}>협력교사</option>
               <option value="tab_admin"${role==='tab_admin'?' selected':''}>부서장</option>
               <option value="org_admin"${role==='org_admin'?' selected':''}>기관관리자</option>
-              <option value="super"${role==='super'?' selected':''}>슈퍼관리자</option>
+              ${CU.role==='super' || role==='super' ? `<option value="super"${role==='super'?' selected':''}>슈퍼관리자</option>` : ''}
             </select></div>
           <div class="fgrp"><label>기관</label>
             <div id="es-org-single" style="${role==='org_admin'?'display:none':''}">

@@ -1,3 +1,4 @@
+/* v2026.12.28-302 휴직 · 퇴직 계정은 어느 화면으로 바로 들어와도 막음 (guardPage) — 예전에는 로그인 화면만 막았음 */
 /* v2026.12.03-234 관제탑 접속 통계를 왼쪽 메뉴 맨 아래(글자 크기·내 정보 위)로 옮김(관제탑 주인에게만). 이 파일을 쓰는 화면은 window.HC_MENU=true 로 떠 있는 단추를 숨김(연결 코드 v5) */
 window.HC_MENU = true;
 (function(){ try { var st = document.createElement("style"); st.id = "hc-menu-css";
@@ -1024,6 +1025,20 @@ html[data-theme="dark"] .fs-pick button.on{color:#06130E;}
    🔐 v143 — 사이드바와 같은 판단(menu.js menuAccess): 협력교사 닫힘 · 관리자용 · 개인 차단 · 다른 기관 화면 · 개인 «열어 주기» */
 function guardPage(user, key){
   if(!user) return true;
+  /* 🔒 v302 휴직 · 퇴직 계정 — 로그인 화면(홈)만 막고 있어, 주소로 바로 들어오면 열리는 화면이 있었다 */
+  const ac = user.acStatus || 'active';
+  if(ac === 'leave' || ac === 'quit'){
+    document.body.innerHTML = `
+      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F2F0EB;font-family:var(--font-ui,sans-serif);padding:20px">
+        <div style="background:#fff;border:1px solid #E3E1DA;border-radius:18px;padding:36px 40px;text-align:center;max-width:380px">
+          <div style="font-size:40px;margin-bottom:12px">🔒</div>
+          <div style="font-size:17px;font-weight:800;color:#1E3932;margin-bottom:8px">${ac === 'quit' ? '퇴직 처리된 계정입니다' : '휴직 중인 계정입니다'}</div>
+          <div style="font-size:13px;color:#5A6560;line-height:1.7;margin-bottom:20px">이 계정으로는 화면을 열 수 없습니다.<br>필요하시면 관리자에게 문의해 주세요.</div>
+          <button onclick="location.href='index.html'" style="background:#00704A;color:#fff;border:none;border-radius:10px;padding:12px 24px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">처음으로 가기</button>
+        </div>
+      </div>`;
+    return false;
+  }
   const it = (window.menuAllItems ? menuAllItems() : []).find(i => i.key === key);
   if(!it) return true;
   let blocked, why = '';
