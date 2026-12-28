@@ -1,4 +1,7 @@
 <!DOCTYPE html>
+<!-- v304 (2026-12-29) 관리자가 «입금·환급 관리»에서 체크하고 저장하면 여기에도 «입금 확인 완료 · 날짜»(환급은 «환급 완료»)
+     · 일부만 확인되면 «일부 입금 확인 · 남은 금액» · 아직이면 «입금 확인 전» · 서버가 이 값을 안 주면 예전 화면 그대로
+     · 왜: 학부모가 입금한 뒤 확인됐는지 알 길이 없었음. 본인 확인을 거친 그 학생 것만 서버(parentLookup)가 돌려줌 · 보안 규칙은 그대로 -->
 <!-- v299 (2026-12-23) 낼 분과 돌려받을 분의 화면 순서를 저절로 나눔
      · 낼 금액이 있으면: 내역 → 입금 계좌 → (맨 아래 접힌) 환급 계좌
      · 돌려받을 금액이 있으면: 환급 계좌 입력 → 내역 (입금 계좌 안내는 숨김)
@@ -82,6 +85,15 @@
   .sumbox .top .k{font-size:12px;font-weight:700;color:var(--gold);margin-bottom:5px}
   .sumbox .top .v{font-size:26px;font-weight:800;color:var(--gd);font-variant-numeric:tabular-nums}
   .sumbox .top .v.refund{color:var(--gm)}
+  /* ✅ v304 입금 · 환급 확인 표시 (관리자가 «입금·환급 관리»에서 체크하고 저장한 것) */
+  .sumbox.done{border-color:#8CC6A2}
+  .sumbox.done .top{background:var(--ok-bg)}
+  .sumbox.done .top .k{color:var(--ok)}
+  .pst{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;padding:10px 14px;font-size:13.5px;font-weight:800;line-height:1.45;text-align:center;border-top:1px solid var(--iv)}
+  .pst small{font-size:12px;font-weight:700}
+  .pst.ok{background:var(--ok);color:#fff}
+  .pst.part{background:var(--warn-bg);color:var(--gold)}
+  .pst.wait{background:var(--wh);color:var(--ts);font-weight:700;font-size:12.5px}
   .sumbox .note{padding:10px 16px;font-size:11.5px;color:var(--ts);background:var(--wh);line-height:1.6;text-align:center}
 
   /* ── 항목 목록 ── */
@@ -360,6 +372,7 @@ window.doAuth = async function(){
     ALL_SEMS = d.semesters || (MY_SEM ? [MY_SEM] : []);
     ITEMS_BY_SEM = d.itemsBySem || (MY_SEM ? {[MY_SEM]: MY_ITEMS} : {});
     SUMMARY_BY_SEM = d.summaryBySem || (MY_SEM ? {[MY_SEM]: GRADE_SUMMARY} : {});
+    PAY_BY_SEM = (d.payBySem && typeof d.payBySem === 'object') ? d.payBySem : null;      // ✅ v304 입금 · 환급 확인 (서버가 줄 때만)
     curSem = MY_SEM || (ALL_SEMS[0] || '');
     $('w-name').textContent = ME.name;
     $('w-meta').textContent = `${ME.gradeLabel||ME.grade+'학년'}${ME.className?` · ${ME.className}`:''}`;
@@ -387,7 +400,7 @@ window.doAuth = async function(){
 };
 
 window.logoutParent = function(){
-  ME=null; TOKEN=''; MY_ITEMS=[]; MY_SEM=''; HAS_ACC=false; ACC_TOUCH=false; ACC_KIND='';
+  ME=null; TOKEN=''; MY_ITEMS=[]; MY_SEM=''; HAS_ACC=false; ACC_TOUCH=false; ACC_KIND=''; PAY_BY_SEM=null;
   ['b-bank','b-holder','b-acct','b-acct2'].forEach(id=>{ $(id).value=''; }); $('acc-saved').classList.remove('on'); $('b-err').classList.remove('on'); checkAcct();
   $('auth-card').style.display='';
   $('main').style.display='none';
@@ -462,11 +475,34 @@ window.copyAcct = function(){
          'pay'    낼 금액 있음     → 내역 · 입금 계좌가 먼저, 환급 계좌는 맨 아래 접어 둠
          'none'   0원 · 내역 없음  → 내역 먼저, 환급 계좌는 맨 아래 접어 둠 */
 let HAS_ACC = false, ACC_TOUCH = false, ACC_KIND = '';
+/* ✅ v304 입금 · 환급 확인 — 서버가 학기마다 { deposit:{checked,amount,date}, refund:{…} } 를 줌 (관리자가 체크 · 저장한 그대로)
+   PAY_BY_SEM 이 null 이면 서버가 아직 이 정보를 주지 않는 것 → 예전 화면 그대로 (확인 표시 없음)
+   amount 가 비어 있으면 «전액» (관리자 화면과 같은 뜻) */
+let PAY_BY_SEM = null;
+function payOf(sem){
+  if(!PAY_BY_SEM || typeof PAY_BY_SEM !== 'object') return null;
+  const p = PAY_BY_SEM[sem] || {};
+  const f = x => { if(!x || x.checked !== true) return { ok:false };
+    const a = (x.amount == null || x.amount === '') ? null : Number(x.amount);
+    if(a != null && !(isFinite(a) && a >= 0)) return { ok:true, bad:true };   // 금액이 이상하면 «확인 완료»라고 말하지 않음 (표시 없이 예전 화면)
+    return { ok:true, amt: a, date: /^\d{4}-\d{2}-\d{2}$/.test(String(x.date||'')) ? String(x.date) : '' }; };
+  return { dep: f(p.deposit), ref: f(p.refund) };
+}
+const kDay = d => d ? `${Number(d.slice(5,7))}월 ${Number(d.slice(8,10))}일` : '';
+/* 이 학기의 상태 — net: 청구 − 반환 */
+function payState(sem, net){
+  const P = payOf(sem); if(!P || !net) return null;
+  const r = net > 0 ? P.dep : P.ref, due = Math.abs(net);
+  if(r.bad) return null;
+  if(!r.ok || r.amt === 0) return { k: net > 0 ? 'wait' : 'rwait' };   // 체크만 하고 금액 0 → 아직
+  if(r.amt != null && r.amt < due) return { k: net > 0 ? 'part' : 'rpart', amt:r.amt, left: due - r.amt, date:r.date };
+  return { k: net > 0 ? 'paid' : 'refunded', amt:r.amt, over: (r.amt != null && r.amt > due) ? r.amt - due : 0, date:r.date };
+}
 function accOpen(on){ const c=$('acc-card'); c.classList.toggle('open', !!on); $('acc-hd').setAttribute('aria-expanded', on?'true':'false'); }
 // 다른 학기에라도 돌려받을 금액이 있는지 — 계좌는 학생마다 하나라서, 보고 있는 학기가 아니어도 알려야 한다
 function semNet(k){ const isRef = m => m.mode==='refund' || (Number(m.amt)||0) < 0; let n=0;
   (ITEMS_BY_SEM[k]||[]).filter(m=>!m.deleted && !m.hidden).forEach(m=>{ const v=Math.abs(Number(m.amt)||0); n += isRef(m) ? -v : v; }); return n; }
-function anyRefund(){ return Object.keys(ITEMS_BY_SEM||{}).some(k=> semNet(k) < 0); }
+function anyRefund(){ return Object.keys(ITEMS_BY_SEM||{}).some(k=> { const n = semNet(k); if(n >= 0) return false; const st = payState(k, n); return !(st && st.k === 'refunded'); }); }   // 이미 환급해 드린 학기는 뺌
 function accState(){
   const st=$('acc-st'), ref = ACC_KIND==='refund' || anyRefund();
   st.textContent = HAS_ACC ? '입력됨' : (ref ? '입력 필요' : '아직 없음');
@@ -488,11 +524,14 @@ function arrange(kind){
   $('acc-title').textContent = kind==='refund' ? '💳 환급 계좌 입력' : '💳 앞으로 환급이 생길 때를 위한 계좌';
   $('acc-desc').innerHTML = kind==='refund'
     ? '남은 금액을 돌려드릴 계좌입니다. <b>학생 보호자 명의</b> 계좌를 입력해 주세요.'
+    : kind==='refunded' && !anyRefund() ? '이 학기 환급은 끝났습니다. 계좌가 바뀌었으면 고쳐서 저장해 두실 수 있습니다.'
     : (anyRefund() ? '<b>다른 학기에 돌려받으실 금액이 있습니다.</b> 환급받으실 <b>학생 보호자 명의</b> 계좌를 입력해 주세요.'
        : '이 학기에는 돌려받으실 금액이 없습니다. 나중에 환급이 생길 때를 위해 <b>학생 보호자 명의</b> 계좌를 미리 넣어 두실 수 있습니다.');
   $('hd-sub').innerHTML = kind==='refund'
     ? (HAS_ACC ? '돌려받으실 금액을 확인해 주세요.<br>입력하신 계좌로 환급해 드립니다.' : '돌려받으실 금액이 있습니다.<br>환급받으실 계좌를 입력해 주세요.')
     : kind==='pay' ? '납부하실 금액을 확인하시고<br>안내된 계좌로 입금해 주세요.'
+    : kind==='paid' ? '입금이 확인되었습니다.<br>감사합니다.'
+    : kind==='refunded' ? '환급해 드렸습니다.<br>계좌를 확인해 주세요.'
     : '경비 내역을 확인해 주세요.';
   // 열고 닫기 — 직접 열고 닫았거나 쓰는 중이면 그대로 둔다
   const busy = acc.contains(document.activeElement) || ['b-holder','b-acct','b-acct2'].some(id=> $(id).value && !HAS_ACC);
@@ -529,23 +568,37 @@ function renderMyExpenses(){
   const refund = list.filter(m=> isRef(m)).reduce((t,m)=>t+Math.abs(Number(m.amt)||0),0);
   const net = charge - refund;
   const isRefund = net<0;
-  arrange(isRefund ? 'refund' : net>0 ? 'pay' : 'none');
+  const PS = payState(curSem, net);      // ✅ v304
+  arrange(PS && PS.k==='paid' ? 'paid' : PS && PS.k==='refunded' ? 'refunded' : isRefund ? 'refund' : net>0 ? 'pay' : 'none');
+  const done = !!PS && (PS.k==='paid' || PS.k==='refunded'), dOn = x => x.date ? ` <small>· ${kDay(x.date)}</small>` : '';
+  const strip = !PS ? ''
+    : PS.k==='paid' ? `<div class="pst ok" id="pay-st" role="status" data-k="paid">✅ 입금 확인 완료${dOn(PS)}</div>`
+    : PS.k==='refunded' ? `<div class="pst ok" id="pay-st" role="status" data-k="refunded">✅ 환급 완료${dOn(PS)}</div>`
+    : PS.k==='part' ? `<div class="pst part" id="pay-st" role="status" data-k="part">일부 입금 확인 ₩${won(PS.amt)}${dOn(PS)} <span>· 남은 금액 <b>₩${won(PS.left)}</b></span></div>`
+    : PS.k==='rpart' ? `<div class="pst part" id="pay-st" role="status" data-k="rpart">일부 환급 ₩${won(PS.amt)}${dOn(PS)} <span>· 남은 금액 <b>₩${won(PS.left)}</b></span></div>`
+    : PS.k==='wait' ? `<div class="pst wait" id="pay-st" role="status" data-k="wait">⏳ 아직 입금 확인 전입니다</div>`
+    : `<div class="pst wait" id="pay-st" role="status" data-k="rwait">⏳ 환급 준비 중입니다</div>`;
   const semLabel = curSem ? curSem.replace(/^(\d{4})-(\d)$/,'$1년 $2학기') : '';
   $('ex-desc').textContent = `${semLabel}${semLabel?' · ':''}총 ${list.length}건`;
 
   const curSummary = SUMMARY_BY_SEM[curSem] || [];
 
   box.innerHTML = semTabsHtml + `
-    <div class="sumbox">
+    <div class="sumbox${done?' done':''}">
       <div class="top">
-        <div class="k">${isRefund?'돌려받으실 금액':'납부하실 금액'}</div>
+        <div class="k">${PS && PS.k==='paid' ? '납부하신 금액' : PS && PS.k==='refunded' ? '돌려받으신 금액' : isRefund?'돌려받으실 금액':'납부하실 금액'}</div>
         <div class="v ${isRefund?'refund':''}">₩${won(Math.abs(net))}</div>
       </div>
+      ${strip}
       ${refund>0?`<div style="display:flex;justify-content:space-between;padding:9px 16px;background:var(--wh);border-top:1px solid var(--iv);font-size:12.5px">
         <span style="color:var(--ts)">청구 합계</span><span style="font-weight:700;font-variant-numeric:tabular-nums">₩${won(charge)}</span></div>
       <div style="display:flex;justify-content:space-between;padding:9px 16px;background:var(--wh);border-top:1px solid var(--iv);font-size:12.5px">
         <span style="color:var(--gm)">반환 합계</span><span style="font-weight:700;color:var(--gm);font-variant-numeric:tabular-nums">− ₩${won(refund)}</span></div>`:''}
-      <div class="note">${isRefund
+      <div class="note">${PS && PS.k==='paid' ? `입금이 확인되었습니다. 감사합니다.${PS.over ? `<br>확인된 입금액은 <b>₩${won(PS.amt)}</b>입니다 (₩${won(PS.over)} 더 입금됨) — 담당 선생님이 따로 안내해 드립니다.` : ''}`
+        : PS && PS.k==='refunded' ? `${HAS_ACC ? '입력해 주신 계좌로 ' : ''}환급해 드렸습니다. 확인해 주세요.`
+        : PS && PS.k==='part' ? '남은 금액을 아래 <b>입금 계좌 안내</b>의 계좌로 입금해 주세요.'
+        : PS && PS.k==='wait' ? '아래 <b>입금 계좌 안내</b>의 계좌로 입금해 주세요.<br>입금하신 뒤 «입금 확인 완료»로 바뀌기까지 며칠 걸릴 수 있습니다.'
+        : isRefund
         ? (HAS_ACC ? '입력해 주신 계좌로 환급해 드립니다.' : '위 <b>환급 계좌 입력</b>에 계좌를 넣어 주시면 그 계좌로 환급해 드립니다.')
         : net>0 ? '아래 <b>입금 계좌 안내</b>의 계좌로 입금해 주세요.'
         : '이 학기에는 내실 금액도, 돌려받으실 금액도 없습니다.'}</div>
