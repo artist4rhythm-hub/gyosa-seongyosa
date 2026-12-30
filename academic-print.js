@@ -493,7 +493,7 @@ function listBody(o, D, rows, first, last){
     const memo = [nc, e.memo && (o.audience === 'teacher' || o.show.memo) ? e.memo : '',
       o.show.memo && o.audience === 'teacher' ? Object.entries(e.dayMemos || {}).filter(([k]) => k >= r.d && k <= r.d2).map(([, v]) => v).join(' · ') : ''].filter(Boolean).join(' · ');
     const red = w === 0 || (D.H[r.d] && D.H[r.d].who !== 'staff');
-    html += `<tr class="${isTeacherOnly(e) ? 'tonly' : ''}"><td class="dt${red ? ' red' : w === 6 ? ' blue' : ''}">${dd}</td>
+    html += `<tr class="${isTeacherOnly(e) ? 'tonly' : ''}" data-ev="${esc(e.id || '')}"><td class="dt${red ? ' red' : w === 6 ? ' blue' : ''}">${dd}</td>
       <td class="ttl"><i class="dot" style="background:${o.show.mono ? '#fff' : tint(c)};border-color:${edge(c)}"></i>${orgTag(e, D)}<b>${esc(e.title)}</b>${isTeacherOnly(e) ? ' <i class="tt">교사</i>' : ''}</td>
       <td>${esc(targetLabel(e, org))}${tp ? `<div class="sm">${esc(tp)}</div>` : ''}</td><td class="sm" style="white-space:pre-line">${esc(memo)}</td></tr>`;   // 📝 v176 여러 줄 메모는 줄 그대로
   });
@@ -544,8 +544,8 @@ function pageYear(o, D, months, part){
     runs.forEach(r => list.push({ d:r.a, d2:r.b, hol: r.a === r.b ? r.full : r.base }));
     list.sort((a, b) => a.d.localeCompare(b.d));
     const lines = list.map(r => { const c = r.hol ? '#E7A39B' : evColorOf(r.e);
-      return `<div class="yl${r.hol ? ' h' : ''}${r.e && isTeacherOnly(r.e) ? ' tonly' : ''}"><i style="background:${o.show.mono ? '#fff' : tint(c)};border-color:${edge(c)}"></i><u>${dnum(r.d)}${r.d2 !== r.d ? '~' + (mnum(r.d2) !== m ? mnum(r.d2) + '/' : '') + dnum(r.d2) : ''}</u>${r.e ? orgTag(r.e, D) : ''}<span>${esc(r.hol || r.e.title)}</span></div>`; }).join('');
-    return `<div class="ym" data-fit><div class="ymh"><b>${m}</b>월${months[0][0] !== y || m < months[0][1] ? `<small>${y}</small>` : ''}</div>${miniCal(o, D, y, m)}<div class="yls${cardW >= 78 && list.length > 5 ? ' two' : ''}">${lines || '<div class="yl none">—</div>'}</div></div>`;
+      return `<div class="yl${r.hol ? ' h' : ''}${r.e && isTeacherOnly(r.e) ? ' tonly' : ''}"${r.e ? ` data-ev="${esc(r.e.id || '')}"` : ''}><i style="background:${o.show.mono ? '#fff' : tint(c)};border-color:${edge(c)}"></i><u>${dnum(r.d)}${r.d2 !== r.d ? '~' + (mnum(r.d2) !== m ? mnum(r.d2) + '/' : '') + dnum(r.d2) : ''}</u>${r.e ? orgTag(r.e, D) : ''}<span>${esc(r.hol || r.e.title)}</span></div>`; }).join('');
+    return `<div class="ym" data-fit data-ym="${ymKey(y, m)}"><div class="ymh"><b>${m}</b>월${months[0][0] !== y || m < months[0][1] ? `<small>${y}</small>` : ''}</div>${miniCal(o, D, y, m)}<div class="yls${cardW >= 78 && list.length > 5 ? ' two' : ''}">${lines || '<div class="yl none">—</div>'}</div></div>`;
   }).join('');
   const s0 = dstr(months[0][0], months[0][1], 1), lm = months[n - 1], s1 = dstr(lm[0], lm[1], lastDay(lm[0], lm[1]));
   const tot = (toD(s1) - toD(s0)) / 864e5 + 1;
@@ -897,6 +897,8 @@ async function openAcPrint(){
   if(c.share) return;
   injectCSS();
   O = freshOpts(); window.__acpOpts = O; MODEL = null; CACHE = {}; PV_IDX = 0;
+  /* v315 화면의 «목록 · 연간» 보기에서 «이대로 인쇄»로 왔으면 그 모양 · 그 대상으로 연다 (한 번만) */
+  try{ const ps = window.__acpPreset; window.__acpPreset = null; if(ps && (ps.layout === 'list' || ps.layout === 'year' || ps.layout === 'cal')){ O.layout = ps.layout; if(ps.audience === 'teacher' || ps.audience === 'parent') O.audience = ps.audience; O.period = ps.layout === 'year' ? 'acyear' : 'this'; if(O.audience !== 'teacher') O.show.memo = false; } }catch(_){}
   let ov = $('acp-ov'); if(ov) ov.remove();
   ov = document.createElement('div'); ov.id = 'acp-ov'; ov.className = 'acp-ov';
   ov.innerHTML = `<div class="acp" role="dialog" aria-label="학사일정 인쇄">
@@ -918,6 +920,48 @@ async function openAcPrint(){
 function escClose(e){ if(e.key === 'Escape' && $('acp-ov') && !document.documentElement.classList.contains('hp-open')) closeAcPrint(); }
 function closeAcPrint(){ const ov = $('acp-ov'); if(ov) ov.remove(); document.removeEventListener('keydown', escClose); cleanupPrint(); if(MEAS){ MEAS.host.remove(); MEAS = null; } }
 window.openAcPrint = openAcPrint; window.closeAcPrint = closeAcPrint;
+
+/* ═══ v315 화면 보기 — 인쇄의 «목록형 · 한눈에»와 같은 쪽을 화면에 그대로 ═══
+   · 인쇄 창의 설정(O) · 미리보기는 건드리지 않는다 — 따로 만든 설정으로 같은 그리기 함수를 부른다
+   · 종이 틀 없이 화면 폭에 맞춰 키우거나 줄인다 (좁은 화면은 너무 작아지지 않게 하고 옆으로 민다)
+   · 일정 줄(data-ev)을 누르면 자세히 · 달 카드(data-ym)를 누르면 그 달로 — 누른 뒤의 일은 academic.html 이 맡는다 */
+let VIEW_SEQ = 0;
+function viewScale(mount){
+  const W = mount.clientWidth || 0; if(!W) return;
+  mount.querySelectorAll('.acv-sheet').forEach(sh => {
+    const host = sh.firstElementChild, pg = host && host.shadowRoot && host.shadowRoot.querySelector('.acp-pg'); if(!pg) return;
+    const w = pg.offsetWidth, h = pg.offsetHeight; if(!w) return;
+    const k = Math.max(.72, Math.min(1.7, W / w));
+    sh.style.width = (w * k) + 'px'; sh.style.height = (h * k) + 'px'; host.style.transform = `scale(${k})`; host.style.transformOrigin = '0 0';
+  });
+}
+window.acViewRender = async function(mount, v){
+  const c = C(); if(!c || !mount) return 0;
+  const my = ++VIEW_SEQ; injectCSS();
+  const o = freshOpts();
+  o.layout = v.layout === 'year' ? 'year' : 'list'; o.audience = v.audience === 'teacher' ? 'teacher' : 'parent';
+  o.together = false; o.paperBy = {}; o.period = o.layout === 'year' ? 'acyear' : 'this';
+  if(typeof v.withAll === 'boolean') o.withAll = v.withAll;
+  o.show = Object.assign({}, SHOW_DEF, { issued:false, mono:false, memo: o.audience === 'teacher', weekNo:false });
+  const can = c.printableOrgs(); o.orgs = o.orgs.filter(x => can.includes(x)); if(!o.orgs.length) o.orgs = can.slice(0, 1);
+  const months = monthsOf(o); resolvePaper(o, months);
+  try { await (document.fonts && document.fonts.load ? Promise.race([Promise.all([document.fonts.load('900 20px "Noto Sans KR"'), document.fonts.load('700 12px "Noto Sans KR"')]), new Promise(r => setTimeout(r, 1500))]) : 0); } catch(_){}
+  const groups = await gather(o, months); if(my !== VIEW_SEQ || !mount.isConnected) return 0;
+  const specs = [];
+  groups.forEach(D => { if(o.layout === 'year') specs.push({ kind:'year', D, months }); else months.forEach(([y, m]) => specs.push({ kind:'list', D, y, m })); });
+  const pages = []; for(const sp of specs){ await new Promise(r => setTimeout(r, 0)); if(my !== VIEW_SEQ) return 0; buildSpec(o, sp).forEach(h => pages.push(h)); }
+  if(MEAS && !$('acp-ov')){ MEAS.host.remove(); MEAS = null; }
+  if(my !== VIEW_SEQ || !mount.isConnected) return 0;
+  mount.innerHTML = '';
+  pages.forEach(h => { const sh = document.createElement('div'); sh.className = 'acv-sheet'; const b = shadowBox('acv-shost'); b.root.innerHTML = h; sh.appendChild(b.host); mount.appendChild(sh);
+    b.host.shadowRoot.addEventListener('click', e => { const ev = e.target.closest('[data-ev]'), ym = e.target.closest('[data-ym]');
+      if(ev && ev.dataset.ev && v.onEv){ v.onEv(ev.dataset.ev); return; } if(ym && ym.dataset.ym && v.onYm) v.onYm(ym.dataset.ym); });
+    const st = document.createElement('style'); st.textContent = '[data-ev]{cursor:pointer}[data-ev]:hover{background:rgba(0,112,74,.07)}[data-ym]{cursor:pointer}[data-ym]:hover{box-shadow:0 0 0 2px rgba(0,112,74,.35)}'; b.host.shadowRoot.appendChild(st); });
+  if(!pages.length) mount.innerHTML = '<div class="acv-none">보여 줄 일정이 없어요</div>';
+  viewScale(mount); mount.__acvScale = () => viewScale(mount);
+  return pages.length;
+};
+window.addEventListener('resize', () => { clearTimeout(window.__acvR); window.__acvR = setTimeout(() => { document.querySelectorAll('.acv-mount').forEach(m => { try{ m.__acvScale && m.__acvScale(); }catch(_){} }); }, 120); });
 window.addEventListener('resize', () => { clearTimeout(window.__acpR); window.__acpR = setTimeout(scalePreview, 120); });
 /* 시험·점검용 */
 window.acPrintDebug = { pages: () => pvPages(), get opts(){ return O; }, set(p){ const sh = p.show; const q = Object.assign({}, p); delete q.show; Object.assign(O, q); if(sh) O.show = Object.assign({}, O.show, sh); return rebuild(); }, preparePrint, cleanupPrint, get specs(){ return SPECS; }, specPages, monthsOf:() => monthsOf(O) };

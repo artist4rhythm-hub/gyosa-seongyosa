@@ -14,6 +14,7 @@
 <!-- v305 (2026-12-29) 달 보기 새 모양 1단계 — 화면만 바꿈(저장 자료 그대로): 칸 선 또렷하게 · 전 학년 정상 수업인 날 초록 바탕 ·
      칸 아래 «학년 칸»(채움 = 수업 있음 · 빈 칸 = 없음 · 반 칸 = 일부) · 교사만 보는 일정 표시 · 범례.
      v310 기관 글자표(전체 · 아마츠 · 그루터기)를 띠 오른쪽 끝에 늘 보임 · «모두 보기» 학년 칸은 아마츠 일정만 셈 · 시작일을 옮기면 기간 길이 유지.
+     v315 «목록 · 연간» 보기 — 인쇄의 목록형 · 한눈에와 같은 그림을 화면에서 골라 봄(월 · 주 · 목록 · 연간) · «이대로 인쇄».
      v314 날짜 서랍 — 달 보기에서 날짜를 누르면 오른쪽 서랍(일정 · 학년별 수업 · 통합 수업 · 일정 넣기). 일정 넣기는 서랍 안 단추로.
           날짜 칸 구분선을 얇고 짙게 · 기관 글자표를 테두리 꼬리표로(통합 수업 블록과 구분).
      v313 통합 수업 이름 블록을 주간 보기 · 교사용 인쇄(달력형)에도.
@@ -1159,6 +1160,19 @@
   .gcells i{ -webkit-print-color-adjust:exact; print-color-adjust:exact; flex:1 1 0; min-width:2px; height:10px; border-radius:0; display:block; box-sizing:border-box; background:var(--gon,#2E7D57); }
   .gcells i.gl{ border-radius:4px 0 0 4px; } .gcells i.gr{ border-radius:0 4px 4px 0; } .gcells i.gl.gr{ border-radius:4px; }
   .gcells i.edge{ margin-left:4px; }
+  /* ═══ v315 목록 · 연간 보기 (인쇄와 같은 쪽을 화면에) ═══ */
+  body.sheet-mode #legend{ display:none !important; }      /* 목록 · 연간에서는 달 보기의 범례를 감춤 (쪽 안에 자기 범례가 있음) */
+  .acv-wrap{ display:flex; flex-direction:column; gap:10px; }
+  .acv-bar{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .acv-t{ flex:1; min-width:0; font-size:13px; color:var(--ts,#44524C); background:var(--iv,#F6F4EF); border-radius:10px; padding:8px 12px; }
+  .acv-btn{ flex:none; width:148px; height:38px; border:0; border-radius:10px; background:var(--gm,#00704A); color:#fff; font-family:inherit; font-size:13.5px; font-weight:700; cursor:pointer; }
+  .acv-btn:active{ transform:translateY(1px); }
+  .acv-mount{ display:flex; flex-direction:column; align-items:center; gap:14px; overflow-x:auto; padding-bottom:4px; }
+  .acv-sheet{ flex:none; position:relative; background:#fff; border-radius:8px; box-shadow:0 2px 10px rgba(30,57,50,.12), 0 0 0 1px rgba(30,57,50,.10); overflow:hidden; }
+  .acv-none{ font-size:13px; color:var(--ts,#44524C); background:var(--iv,#F6F4EF); border-radius:10px; padding:14px 16px; align-self:stretch; text-align:center; }
+  .acv-mount[aria-busy="true"]{ opacity:.6; }
+  @media (max-width:640px){ .acv-mount{ align-items:flex-start; } .acv-btn{ height:40px; } }
+  html[data-theme="dark"] .acv-btn{ background:#D4E9E2; color:#10231C; }
   /* ═══ v314 날짜 서랍 — 날짜를 누르면 오른쪽에서: 그날의 일정 · 학년별 수업 · 통합 수업 · 일정 넣기 ═══ */
   #dd-wrap{ position:fixed; inset:0; z-index:380; display:none; }
   #dd-wrap.open{ display:block; }
@@ -1783,7 +1797,7 @@ async function loadCloudVP(){
     try { localStorage.setItem('ac_vp_'+DEV_CLASS, JSON.stringify(p)); } catch(e){}
   } catch(e){}
 }
-const AC_BUILD = 'b34';   // 🔖 공유 화면 하단에 표시 — 배포 확인용
+const AC_BUILD = 'b35';   // 🔖 공유 화면 하단에 표시 — 배포 확인용
 let ORG = 'daniel';       // 지금 보고 있는 기관 (기관마다 학사일정이 다르다)
 let curOrg = 'daniel';    // 학년 대상을 고를 때 쓰는 기관
 
@@ -3159,8 +3173,9 @@ window.saveIntegDay = async function(){
   }catch(e){ if(btn) btn.disabled = false; const m = $I('igd-msg'); if(m) m.innerHTML = '<b style="color:#8A1C12">저장하지 못했어요 — ' + esc(saveFailWhy(e)) + '</b>'; }
 };
 
-function render(){ render0(); try{ if(DD_DS) ddRender(); }catch(_){} }      // v314 날짜 서랍이 열려 있으면 함께 새로
+function render(){ try{ document.body.classList.toggle('sheet-mode', !!SHEET_MODE && !inShare()); }catch(_){} render0(); try{ if(DD_DS) ddRender(); }catch(_){} }      // v314 날짜 서랍이 열려 있으면 함께 새로
 function render0(){
+  if(SHEET_MODE && !inShare()){ renderSheet(); return; }      // v315 목록 · 연간 보기
   if(WEEK_MODE){ renderWeekGrid(); return; }        // 🆕 주간 보기는 따로 그립니다
   ogMeasure();                                      // 🆕 v310 칸 너비에 따라 기관 글자표를 이름 / 한 글자로
   integEnsure();                                    // 🆕 v309 통합 수업 설정을 (학기가 바뀌었으면) 읽어 옴 — 다 읽으면 한 번 더 그림
@@ -3461,8 +3476,40 @@ function wkDays(){
   }
   return out;
 }
+/* ═══ v315 «목록 · 연간» 보기 — 인쇄의 목록형 · 한눈에와 같은 그림을 화면에서 (academic-print.js 의 acViewRender) ═══
+   · 보는 창 — 자료를 저장하지 않는다. 일정 줄을 누르면 자세히 창, 달 카드를 누르면 그 달의 달 보기로. */
+let SHEET_MODE = '', SHEET_SIG = '';
+window.setSheetMode = function(k){
+  SHEET_MODE = (k === 'list' || k === 'year') ? k : ''; SHEET_SIG = '';
+  try{ window.closeDayDrawer && window.closeDayDrawer(); }catch(_){}
+  renderViewBar(); render();
+};
+function renderSheet(){
+  const mount = $I('cal-mount'); if(!mount) return;
+  const y = curYear, m = curMonth, aud = curView === 'teacher' ? 'teacher' : 'parent';
+  $I('ym-main').textContent = SHEET_MODE === 'year' ? `${m >= 3 ? y : y - 1}학년도` : `${y}년 ${m}월`;
+  $I('ym-sub').textContent = `${ORG===ORG_ALL?'두 기관':(ORGS[ORG]||'')} · ${curView==='teacher'?'교사용':'학부모용'} · ${SHEET_MODE === 'year' ? '연간' : '목록'}`;
+  const sig = [SHEET_MODE, aud, ORG, SHOW_ALL_CAL ? 1 : 0, SHEET_MODE === 'year' ? (m >= 3 ? y : y - 1) : y + '-' + m, ALL_EVENTS.length, ALL_EVENTS.map(e=> e.id + ':' + ((e.updatedAt && e.updatedAt.seconds) || '') + (e._saving ? 's' : '')).join(',')].join('|');
+  mount.classList.remove('orgall');
+  if(sig === SHEET_SIG && mount.querySelector('.acv-mount .acv-sheet')) return;      // 바뀐 것이 없으면 다시 그리지 않음 (글자 맞추기가 조금 걸려서)
+  SHEET_SIG = sig;
+  const had = mount.querySelector('.acv-mount');
+  if(!had) mount.innerHTML = `<div class="acv-wrap"><div class="acv-bar"><span class="acv-t">${SHEET_MODE === 'year' ? '학년도 한눈에 — 달을 누르면 그 달로 가요' : '이번 달 날짜순 — 일정을 누르면 자세히 보여요'}</span>
+      <button type="button" class="acv-btn" onclick="sheetPrint()">🖨 이대로 인쇄</button></div><div class="acv-mount" aria-busy="true"><div class="acv-none">불러오는 중…</div></div></div>`;
+  const box = mount.querySelector('.acv-mount'); box.setAttribute('aria-busy','true');
+  const tt = mount.querySelector('.acv-t'); if(tt) tt.textContent = SHEET_MODE === 'year' ? '학년도 한눈에 — 달을 누르면 그 달로 가요' : '이번 달 날짜순 — 일정을 누르면 자세히 보여요';
+  const mode = SHEET_MODE;
+  if(typeof window.acViewRender !== 'function'){ box.innerHTML = '<div class="acv-none">보기를 불러오지 못했어요 — 화면을 새로 고쳐 주세요.</div>'; return; }
+  window.acViewRender(box, { layout: mode, audience: aud, withAll: ORG === ORG_ALL ? true : !!SHOW_ALL_CAL,
+    onEv: id => { if(ALL_EVENTS.some(e=> e.id === id)){ try{ window.openEvInfo(id); }catch(_){} } },
+    onYm: ym => { const p = String(ym).split('-'); SHEET_MODE = ''; SHEET_SIG = ''; renderViewBar(); try{ goMonthOf(`${p[0]}-${String(p[1]).padStart(2,'0')}-01`); }catch(_){ render(); } }
+  }).then(()=>{ if(box.isConnected) box.removeAttribute('aria-busy'); }).catch(e=>{ SHEET_SIG = ''; if(box.isConnected) box.innerHTML = `<div class="acv-none">보기를 그리지 못했어요 — ${esc(saveFailWhy(e))}</div>`; });
+  try{ renderLegend(); }catch(_){}
+}
+window.sheetPrint = function(){ window.__acpPreset = { layout: SHEET_MODE || 'cal', audience: curView === 'teacher' ? 'teacher' : 'parent' }; try{ window.openAcPrint && window.openAcPrint(); }catch(_){} };
+
 window.setWeekMode = function(on){
-  WEEK_MODE = !!on;
+  WEEK_MODE = !!on; SHEET_MODE = ''; SHEET_SIG = '';
   if(WEEK_MODE && !WK_ANCHOR) WK_ANCHOR = wkMonday(todayStr());
   renderViewBar(); render();
 };
@@ -4199,7 +4246,7 @@ window.addOn = function(ds, slot, ev){
   if(ev && ev.target.closest('.ev-chip, .wk-ad-b')) return;   // 행사를 누른 것이면 그쪽으로
   if(CLIP && evEditOn()){ pasteAt(ds); return; }              // 📋 붙여넣기 중이면 그 날짜에 붙입니다
   /* v314 달 보기에서 날짜를 누르면 «그날 서랍» (일정 넣기는 서랍 안 단추로) — 주간 보기의 시간 칸은 예전처럼 바로 입력 */
-  if(!WEEK_MODE && CU && !inShare()){ openDayDrawer(ds); return; }
+  if(!WEEK_MODE && !SHEET_MODE && CU && !inShare()){ openDayDrawer(ds); return; }
   if(!evEditOn()) return;               // ⚡ 보기 화면에서도 날짜를 누르면 바로 입력
   openEventDlg(null, ds, slot);
 };
@@ -6115,8 +6162,10 @@ function renderViewBar(){
   bar.style.display='';
   const mainHtml = `
     <div class="ac-viewtoggle wk-mode">
-      <button class="${!WEEK_MODE?'on':''}" onclick="setWeekMode(false)" title="한 달을 한눈에">월</button>
-      <button class="${WEEK_MODE?'on':''}" onclick="setWeekMode(true)" title="시간대별로 끌어서 넣기">주</button>
+      <button class="${(!WEEK_MODE && !SHEET_MODE)?'on':''}" onclick="setWeekMode(false)" title="한 달을 한눈에">월</button>
+      <button class="${(WEEK_MODE && !SHEET_MODE)?'on':''}" onclick="setWeekMode(true)" title="시간대별로 끌어서 넣기">주</button>
+      ${inShare() ? '' : `<button class="${SHEET_MODE==='list'?'on':''}" onclick="setSheetMode('list')" title="이번 달 일정을 날짜순 표로 (인쇄의 목록형과 같은 모양)">목록</button>
+      <button class="${SHEET_MODE==='year'?'on':''}" onclick="setSheetMode('year')" title="학년도 전체를 한눈에 (인쇄의 한눈에와 같은 모양)">연간</button>`}
     </div>
     <div class="ac-viewtoggle">
       <button class="${curView==='teacher'?'on':''}" onclick="setView('teacher')">교사용</button>
@@ -6380,7 +6429,7 @@ if(window.Drawer){
       const cal = [...el.querySelectorAll('.cb-chip.on')].map(x=>T(x.textContent)).filter(Boolean);
       const w = el.querySelector('.cb-with.on');
       if(cal.length) ch.push(`<span class="dw-chip g">${esc(cal.join(' · '))}${w ? ' + ' + esc(T(w.textContent).replace(/\s*함께$/,'')) : ''}</span>`);
-      el.querySelectorAll('.ac-viewtoggle button.on').forEach(b=>{ const t = T(b.textContent); ch.push(`<span class="dw-chip">${esc(t)}${/^(월|주)$/.test(t)?' 보기':''}</span>`); });
+      el.querySelectorAll('.ac-viewtoggle button.on').forEach(b=>{ const t = T(b.textContent); ch.push(`<span class="dw-chip">${esc(t)}${/^(월|주|목록|연간)$/.test(t)?' 보기':''}</span>`); });
       if(el.querySelector('.vw-drag.on')) ch.push('<span class="dw-chip">옮기기 켬</span>');
       const g = el.querySelector('.gf-c.on'); if(g){ const t = T(g.textContent); ch.push(`<span class="dw-chip">${t==='전체'?'모든 학년':esc(t)+'학년'}</span>`); }
       return ch.join('');
@@ -7906,7 +7955,7 @@ window.acPrintCtx = {
 <script src="menu.js"></script>
 <script src="timemachine.js?v=312"></script>
 <script src="holidays-kr.js"></script>
-<script src="academic-print.js?v=313"></script>
+<script src="academic-print.js?v=315"></script>
 <script src="filename.js"></script>
 <script src="drawer.js"></script>
 <script src="sidebar.js"></script>
