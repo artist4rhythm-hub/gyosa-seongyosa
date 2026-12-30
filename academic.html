@@ -14,6 +14,7 @@
 <!-- v305 (2026-12-29) 달 보기 새 모양 1단계 — 화면만 바꿈(저장 자료 그대로): 칸 선 또렷하게 · 전 학년 정상 수업인 날 초록 바탕 ·
      칸 아래 «학년 칸»(채움 = 수업 있음 · 빈 칸 = 없음 · 반 칸 = 일부) · 교사만 보는 일정 표시 · 범례.
      v310 기관 글자표(전체 · 아마츠 · 그루터기)를 띠 오른쪽 끝에 늘 보임 · «모두 보기» 학년 칸은 아마츠 일정만 셈 · 시작일을 옮기면 기간 길이 유지.
+     v316 통합 수업 날짜별 메모(수업마다 한 줄) — «이날의 통합 수업» 창에서 넣고, 달력 블록 아래 옅은 한 줄 · 날짜 서랍에 보임. 평소와 다른 날은 «초등부만»처럼 함께 표시.
      v315 «목록 · 연간» 보기 — 인쇄의 목록형 · 한눈에와 같은 그림을 화면에서 골라 봄(월 · 주 · 목록 · 연간) · «이대로 인쇄».
      v314 날짜 서랍 — 달 보기에서 날짜를 누르면 오른쪽 서랍(일정 · 학년별 수업 · 통합 수업 · 일정 넣기). 일정 넣기는 서랍 안 단추로.
           날짜 칸 구분선을 얇고 짙게 · 기관 글자표를 테두리 꼬리표로(통합 수업 블록과 구분).
@@ -125,7 +126,7 @@
 
   /* 날짜 줄 */
   .cw-nums{ position:relative; z-index:1; display:grid; grid-template-columns:repeat(7,1fr); }
-  .cw-n{ padding:5px 8px; display:flex; align-items:baseline; gap:5px;
+  .cw-n{ padding:5px 8px; display:flex; align-items:baseline; align-content:flex-start; gap:5px;
     min-height:26px; flex-wrap:wrap; min-width:0; }
   .cw-n b{ font-size:15px; font-weight:800; color:var(--gd); }
   .cw-n.sun b, .cw-n.hol b{ color:var(--danger); }
@@ -1235,6 +1236,14 @@
   html[data-theme="dark"] #rp-body .acl-tabs button[aria-selected="true"]{ background:#D4E9E2; color:#10231C; }
   html[data-theme="dark"] .acl-f button[aria-pressed="true"]{ background:#D4E9E2; color:#10231C; }
   /* v311 통합 수업 — 날짜 줄 오른쪽 이름 블록 (학년 구분 없이 그날 있음 · 쉼) */
+  /* v316 통합 수업 그날 메모 · «초등부만» — 블록 아래 옅은 한 줄 (칸이 좁으면 …) */
+  .ig-note{ flex:0 0 100%; width:100%; min-width:0; box-sizing:border-box; font-size:calc(10.5px * max(var(--acf,1),1)); font-weight:500; line-height:1.3; color:#5B6B64; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:right; }
+  .wk-dh{ flex-wrap:wrap; }
+  html[data-theme="dark"] .ig-note{ color:#B4BEB8; }
+  .dd-igl{ display:flex; flex-direction:column; gap:6px; } .dd-igl.ed{ cursor:pointer; }
+  .dd-igr{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; } .dd-igr .igb{ height:26px; padding:0 10px; border-radius:7px; font-size:12.5px; flex:none; }
+  .dd-ign{ font-size:13px; color:var(--ink,#1F2A37); overflow-wrap:anywhere; }
+  @media (max-width:640px){ .ig-note{ display:none; } .igb.m{ box-shadow:0 0 0 1.5px #fff, 0 0 0 3px var(--lc,#8A9490); } }
   .cw-n .igbs, .wk-dh .igbs{ margin-left:auto; display:inline-flex; gap:3px; align-self:flex-start; min-width:0; max-width:100%; flex-wrap:wrap; justify-content:flex-end; }
   .igb{ -webkit-print-color-adjust:exact; print-color-adjust:exact; display:inline-flex; align-items:center; justify-content:center; height:18px; padding:0 6px; border-radius:5px; box-sizing:border-box;
     font-size:calc(10.5px * max(var(--acf,1),1)); font-weight:700; line-height:1; white-space:nowrap; background:var(--lc,#8A9490); color:#fff; }
@@ -1797,7 +1806,7 @@ async function loadCloudVP(){
     try { localStorage.setItem('ac_vp_'+DEV_CLASS, JSON.stringify(p)); } catch(e){}
   } catch(e){}
 }
-const AC_BUILD = 'b35';   // 🔖 공유 화면 하단에 표시 — 배포 확인용
+const AC_BUILD = 'b36';   // 🔖 공유 화면 하단에 표시 — 배포 확인용
 let ORG = 'daniel';       // 지금 보고 있는 기관 (기관마다 학사일정이 다르다)
 let curOrg = 'daniel';    // 학년 대상을 고를 때 쓰는 기관
 
@@ -2794,7 +2803,7 @@ function integClean(d){
   const items = (Array.isArray(d && d.items) ? d.items : []).filter(it=> it && /^[A-Za-z0-9_-]{1,40}$/.test(String(it.id||'')) && it.name).slice(0,8).map(it=>({
     id:String(it.id), name:String(it.name).slice(0,20), color:integHex(it.color), row: Math.min(3, Math.max(1, Number(it.row)||1)),
     days:(Array.isArray(it.days)?it.days:[]).map(Number).filter(n=> n>=0 && n<=4), grades:(Array.isArray(it.grades)?it.grades:[]).map(String) }));
-  return { items, ex: (d && d.ex && typeof d.ex === 'object') ? d.ex : {}, at: (d && d.updatedAt && d.updatedAt.toMillis) ? d.updatedAt.toMillis() : 0 };
+  return { items, ex: (d && d.ex && typeof d.ex === 'object') ? d.ex : {}, memo: (d && d.memo && typeof d.memo === 'object') ? d.memo : {}, at: (d && d.updatedAt && d.updatedAt.toMillis) ? d.updatedAt.toMillis() : 0 };
 }
 function integEnsure(){
   if(SHARE_MODE || !CU) return;
@@ -2963,16 +2972,36 @@ function integHits(ds, dayInfo, org, anyView){
     const say = it.name + ' — ' + (ons.length ? (ons.length === r.slots.length ? '전 학년 있음' : gradeRangeText(ons) + ' 있음' + (offs.length ? ' · ' + gradeRangeText(offs) + ' 쉼' : '')) : '이날 쉼');
     const mine = GRADE_FILTER ? sts[r.slots.indexOf(GRADE_FILTER)] : null;
     if(GRADE_FILTER && (mine === 'x' || mine == null)) return;      // 학년을 골라 볼 때 — 그 학년에 원래 없는 수업은 블록을 안 그림
-    hit.push({ it, on: GRADE_FILTER ? mine === 'on' : ons.length > 0, say, nome:false });
+    /* v316 그날 메모 + «이날은 초등부만»처럼 평소와 다른 날의 한마디 */
+    const memo = integMemoOf(f.cfg, ds, it.id);
+    const reg = r.slots.filter(g=> integAuto(it, ds, g, 'on') === 'on');
+    const exd = ((f.cfg.ex || {})[igExKey(ds)] || {})[it.id];      // 이 수업을 «이날만» 바꿔 둔 날에만 한마디 (행사로 수업이 빠진 날은 학년 띠가 이미 보여 줌)
+    const only = (exd && Object.keys(exd).length && ons.length && ons.join('|') !== reg.join('|')) ? integOnly(ons, r.slots) : '';
+    const note = [only, memo].filter(Boolean).join(' · ');
+    hit.push({ it, on: GRADE_FILTER ? mine === 'on' : ons.length > 0, say: say + (memo ? ' · 메모: ' + memo : ''), nome:false, memo, only, note });
   });
   return hit;
+}
+function integMemoOf(cfg, ds, id){ const m = ((cfg && cfg.memo) || {})[igExKey(ds)]; const t = m && typeof m === 'object' ? m[id] : ''; return typeof t === 'string' ? t.trim().slice(0,60) : ''; }
+/* «초등부만» · «1~3학년만» — 있는 학년이 한 부서와 꼭 같으면 부서 이름으로 */
+function integOnly(ons, slots){
+  const ds = [...new Set(ons.map(deptOfGrade))];
+  if(ds.length === 1 && ds[0] && slots.filter(g=> deptOfGrade(g) === ds[0]).length === ons.length) return ds[0] + '만';
+  return gradeRangeText(ons) + '만';
+}
+/* 날짜 칸의 옅은 한 줄 — 수업이 하나면 내용만, 둘 이상이면 앞에 이름 두 글자 */
+function integNoteHTML(hit){
+  const hs = hit.filter(h=> h.note); if(!hs.length) return '';
+  const txt = hs.map(h=> (hit.length > 1 ? integShort(h.it.name) + ' ' : '') + h.note).join(' / ');
+  const full = hs.map(h=> h.it.name + ' — ' + h.note).join(' / ');
+  return `<span class="ig-note" title="${esc(full)}">${esc(txt)}</span>`;
 }
 function integBlocksHTML(ds, dayInfo, org){
   const hit = integHits(ds, dayInfo, org);
   if(!hit.length) return '';
   const mode = PHONE ? 1 : ((OG_NARROW || hit.length > 2) ? 2 : 0);
   return `<span class="igbs${integCanEdit()?' ed':''}${GRADE_FILTER?' solo':''}" onclick="integLaneClick('${ds}',event)">${hit.map(h=>
-    `<span class="igb${h.on?'':' off'}${mode===1?' one':''}${h.nome?' nome':''}" style="--lc:${integHex(h.it.color)}" role="img" aria-label="${esc(h.say)}" title="${esc(h.say)}">${esc(mode===1 ? String(h.it.name).trim().slice(0,1) : (mode===2 ? integShort(h.it.name) : h.it.name))}</span>`).join('')}</span>`;
+    `<span class="igb${h.on?'':' off'}${mode===1?' one':''}${h.nome?' nome':''}${h.note?' m':''}" style="--lc:${integHex(h.it.color)}" role="img" aria-label="${esc(h.say)}" title="${esc(h.say)}">${esc(mode===1 ? String(h.it.name).trim().slice(0,1) : (mode===2 ? integShort(h.it.name) : h.it.name))}</span>`).join('')}</span>${integNoteHTML(hit)}`;
 }
 function integCanEdit(){ return !!CU && ORG !== ORG_ALL && canEditCal(ORG) && !SHARE_MODE; }
 window.integLaneClick = function(ds, ev){
@@ -3106,7 +3135,7 @@ window.saveInteg = async function(){
     try{ if(window.TM && now.exists()) await window.TM.snapDoc('academicConfig', IG.key, '통합 수업 설정 고치기 전'); }catch(_){}      // v312 타임머신에도
     await setDoc(doc(db,'academicConfig',IG.key), { kind:'integ', org:integOrg(), termId:String(IG.term.id||''), termName:String(IG.term.name||''), termStart:IG.term.start, termEnd:IG.term.end,
       items, updatedByUid:CU?.uid||'', updatedByName:CU?.name||'', updatedAt:Timestamp.now() }, { merge:true });      // merge — 그날만 바꾼 것(ex)은 그대로 둠
-    INTEG[IG.key] = { items: integClean({ items }).items, ex: (now.exists() && now.data().ex) || (INTEG[IG.key]||{}).ex || {}, at: Date.now() };
+    INTEG[IG.key] = { items: integClean({ items }).items, ex: (now.exists() && now.data().ex) || (INTEG[IG.key]||{}).ex || {}, memo: (now.exists() && now.data().memo) || (INTEG[IG.key]||{}).memo || {}, at: Date.now() };
     acLog('설정', '통합 수업 · ' + String(IG.term.name||'학기'), items.length ? items.map(it=> `${it.name} ${it.days.map(d=> IG_DAYS[d]).join('')}`).join(' · ') : '모두 비움');
     IG.dirty = false; toast('통합 수업 설정을 저장했습니다 ✓','ok'); window.closeIntegDlg(true); render();
   }catch(e){ if(btn) btn.disabled = false; if(m) m.innerHTML = '<b style="color:#8A1C12">저장하지 못했어요 — ' + esc(saveFailWhy(e)) + '</b>'; }
@@ -3120,7 +3149,8 @@ window.openIntegDay = function(ds){
   const info = { holName: hi.name || closedOn(ds) || '', holWho: hi.name ? (hi.who || '') : (closedOn(ds) ? 'school' : '') };
   const r = dayGradeStates(ds, info, ORG);
   if(r.closedAll){ toast('쉬는 날에는 통합 수업을 바꿀 수 없습니다','err'); return; }
-  IGD = { ds, key:f.key, slots:r.slots, cls:r.states, st:{} };
+  IGD = { ds, key:f.key, slots:r.slots, cls:r.states, st:{}, memo:{} };
+  f.cfg.items.forEach(it=>{ IGD.memo[it.id] = integMemoOf(f.cfg, ds, it.id); });
   f.cfg.items.forEach(it=>{ IGD.st[it.id] = {}; r.slots.forEach(g=>{ IGD.st[it.id][g] = integState(f.cfg, it, ds, g, r.states[g]); }); });
   let ov = $I('igd-mod'); if(!ov){ ov = document.createElement('div'); ov.className = 'mov'; ov.id = 'igd-mod'; document.body.appendChild(ov); }
   integDayRender();
@@ -3134,6 +3164,7 @@ function integDayRender(){
       <div class="ig-row"><b style="font-size:14px">${esc(it.name)}</b><span style="font-size:12px;color:var(--ts)">${reg ? '' : '원래 이 요일에는 없는 수업 — 칸을 누르면 이날만 더합니다'}</span>
         <span style="margin-left:auto;display:flex;gap:6px"><button type="button" class="ig-chip q" onclick="igdAll('${it.id}','off')">이날 모두 쉼</button><button type="button" class="ig-chip q" onclick="igdAll('${it.id}','auto')">평소대로</button></span></div>
       <div class="ig-cells" style="grid-template-columns:repeat(${sl.length},minmax(0,1fr))" role="group" aria-label="${esc(it.name)} 학년별">${sl.map(g=> `<button type="button" class="ig-cell ${st[g]}" aria-label="${esc(g)} ${st[g]==='on'?'있음':(st[g]==='off'?'쉼':'없음')}" onclick="igdTap('${it.id}','${esc(g)}')">${esc(gradeNum(g) || g)}</button>`).join('')}</div>
+      <div class="ig-row"><label class="ig-lab" for="igd-memo-${it.id}" style="flex:none">이날 메모</label><input class="ig-name igd-memo" id="igd-memo-${it.id}" maxlength="60" autocomplete="off" value="${esc(IGD.memo[it.id]||'')}" placeholder="예: 강당에서 · 설교 김보미 (비워 두면 메모 없음)" oninput="igdMemo('${it.id}',this.value)" style="font-size:14px;font-weight:500"></div>
     </div>`;
   }).join('');
   const offCls = sl.filter(g=> IGD.cls[g] === 'off');
@@ -3148,6 +3179,7 @@ function integDayRender(){
     </div>`;
 }
 window.closeIntegDay = function(){ IGD = null; $I('igd-mod')?.remove(); };
+window.igdMemo = function(id, v){ if(IGD && IGD.memo && (id in IGD.memo)) IGD.memo[id] = String(v||'').slice(0,60); };
 window.igdTap = function(id, g){ if(!IGD || !IGD.st[id]) return; const cur = IGD.st[id][g], it = (INTEG[IGD.key]||{items:[]}).items.find(x=> x.id === id); if(!it) return;
   const auto = integAuto(it, IGD.ds, g, IGD.cls[g]);
   IGD.st[id][g] = (auto === 'x') ? (cur === 'on' ? 'x' : 'on') : (cur === 'on' ? 'off' : 'on');
@@ -3166,10 +3198,12 @@ window.saveIntegDay = async function(){
   const btn = $I('igd-save'); if(btn) btn.disabled = true;
   try{
     try{ if(window.TM) await window.TM.snapDoc('academicConfig', IGD.key, `통합 수업 ${acMD(IGD.ds)} 그날만 바꾸기 전`, { minGapSec:300 }); }catch(_){}      // v312 타임머신에도
-    await updateDoc(doc(db,'academicConfig',IGD.key), { ['ex.' + igExKey(IGD.ds)]: day, updatedByUid:CU?.uid||'', updatedByName:CU?.name||'', updatedAt:Timestamp.now() });
-    cfg.ex = { ...(cfg.ex||{}), [igExKey(IGD.ds)]: day };
-    acLog('설정', '통합 수업 · ' + acMD(IGD.ds), Object.keys(day).length ? cfg.items.filter(it=> day[it.id]).map(it=> `${it.name} ${Object.keys(day[it.id]).length}개 학년 바꿈`).join(' · ') : '평소대로 돌려놓음');
-    toast(Object.keys(day).length ? '이날의 통합 수업을 저장했습니다 ✓' : '이날은 평소대로 돌려놓았습니다 ✓','ok'); window.closeIntegDay(); render();
+    const memo = {}; cfg.items.forEach(it=>{ const t = String((IGD.memo||{})[it.id]||'').trim().slice(0,60); if(t) memo[it.id] = t; });
+    const memo0 = JSON.stringify(((cfg.memo||{})[igExKey(IGD.ds)]) || {}), memoChanged = memo0 !== JSON.stringify(memo);
+    await updateDoc(doc(db,'academicConfig',IGD.key), { ['ex.' + igExKey(IGD.ds)]: day, ['memo.' + igExKey(IGD.ds)]: memo, updatedByUid:CU?.uid||'', updatedByName:CU?.name||'', updatedAt:Timestamp.now() });
+    cfg.ex = { ...(cfg.ex||{}), [igExKey(IGD.ds)]: day }; cfg.memo = { ...(cfg.memo||{}), [igExKey(IGD.ds)]: memo };
+    acLog('설정', '통합 수업 · ' + acMD(IGD.ds), [Object.keys(day).length ? cfg.items.filter(it=> day[it.id]).map(it=> `${it.name} ${Object.keys(day[it.id]).length}개 학년 바꿈`).join(' · ') : (memoChanged ? '' : '평소대로 돌려놓음'), memoChanged ? (Object.keys(memo).length ? '메모 저장' : '메모 지움') : ''].filter(Boolean).join(' · '));
+    toast((Object.keys(day).length || Object.keys(memo).length) ? '이날의 통합 수업을 저장했습니다 ✓' : '이날은 평소대로 돌려놓았습니다 ✓','ok'); window.closeIntegDay(); render();
   }catch(e){ if(btn) btn.disabled = false; const m = $I('igd-msg'); if(m) m.innerHTML = '<b style="color:#8A1C12">저장하지 못했어요 — ' + esc(saveFailWhy(e)) + '</b>'; }
 };
 
@@ -4291,7 +4325,7 @@ function ddRender(){
       <div class="dd-gs" role="img" aria-label="${esc(sum)}">${r.slots.map((g,i)=> `<i class="${r.states[g] === 'off' ? 'off' : (r.states[g] === 'part' ? 'part' : 'on')}${(i > 0 && deptOfGrade(g) !== deptOfGrade(r.slots[i-1])) ? ' edge' : ''}" title="${esc(g)} — ${r.states[g] === 'off' ? word + ' 없음' : (r.states[g] === 'part' ? '일부만' : word + ' 있음')}">${esc(String(g).replace(/학년$/,'').slice(0,3))}</i>`).join('')}</div></section>`;
     const hits = integHits(ds, di, org);
     if(hits.length){ const ed = integCanEdit();
-      h += `<section><div class="dd-lab">통합 수업${ed ? ' <em>· 누르면 이날만 켜고 끔</em>' : ''}</div><div class="dd-igs${ed ? ' ed' : ''}"${ed ? ` onclick="ddInteg()"` : ''}>${hits.map(x=> `<span class="igb${x.on ? '' : ' off'}" style="--lc:${integHex(x.it.color)}" title="${esc(x.say)}">${esc(x.it.name)}</span>`).join('')}</div></section>`; }
+      h += `<section><div class="dd-lab">통합 수업${ed ? ' <em>· 누르면 이날만 켜고 끔 · 메모</em>' : ''}</div><div class="dd-igl${ed ? ' ed' : ''}"${ed ? ` onclick="ddInteg()"` : ''}>${hits.map(x=> `<div class="dd-igr"><span class="igb${x.on ? '' : ' off'}" style="--lc:${integHex(x.it.color)}" title="${esc(x.say)}">${esc(x.it.name)}</span>${x.note ? `<span class="dd-ign">${esc(x.note)}</span>` : ''}</div>`).join('')}</div></section>`; }
   }
   $I('dd-body').innerHTML = h;
   const f = $I('dd-foot'), can = evEditOn();
