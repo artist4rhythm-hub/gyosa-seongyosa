@@ -414,9 +414,11 @@ function pageCal(o, D, y, m, part){
       const red = !out && (w === 0 || (h && h.who !== 'staff'));
       const brk = !out && main.some(e => isBrk(e) && e._occ.includes(d));
       let nc = ''; if(!out && o.show.noClass) for(const e of main){ if(e._occ.includes(d)){ const l = noClassLabel(e, D.g.key === 'both' ? (e._orgs.find(x => D.g.orgs.includes(x)) || D.g.orgs[0]) : D.g.key); if(l){ nc = l; break; } } }
+      /* v313 통합 수업 이름 블록 — 교사용 달력에만 (쉼은 흰 블록에 가로줄) */
+      let ig = ''; if(!out && o.audience === 'teacher' && D.g.key !== 'both'){ try{ const hs = (C().integ ? C().integ(d, D.g.key) : []) || []; if(hs.length) ig = `<span class="igs">${hs.map(x => `<i class="${x.on ? '' : 'off'}" style="--lc:${esc(x.color)}">${esc(x.name)}</i>`).join('')}</span>`; }catch(_){} }
       const sg = out ? [] : singles[i].slice().sort((a, b) => (a.startTime || '99').localeCompare(b.startTime || '99'));
       return `<div class="cc${out ? ' out' : ''}${red ? ' hol' : ''}${brk ? ' brk' : ''}${h && h.who === 'staff' ? ' stf' : ''}" style="grid-column:${i + 1 + off};grid-row:1/-1"></div>
-        <div class="cd${(w === 0 || red) ? ' red' : w === 6 ? ' blue' : ''}${out ? ' out' : ''}" style="grid-column:${i + 1 + off};grid-row:1"><b>${dnum(d)}</b>${hn ? `<span class="hn${hn.who === 'staff' ? ' s' : ''}">${esc(hn.who === 'staff' ? hn.name + ' (교직원)' : hn.name)}</span>` : ''}${nc ? `<span class="nc">${esc(nc)}</span>` : ''}</div>
+        <div class="cd${(w === 0 || red) ? ' red' : w === 6 ? ' blue' : ''}${out ? ' out' : ''}" style="grid-column:${i + 1 + off};grid-row:1"><b>${dnum(d)}</b>${hn ? `<span class="hn${hn.who === 'staff' ? ' s' : ''}">${esc(hn.who === 'staff' ? hn.name + ' (교직원)' : hn.name)}</span>` : ''}${ig}${nc ? `<span class="nc">${esc(nc)}</span>` : ''}</div>
         <div class="sg" data-fit style="grid-column:${i + 1 + off};grid-row:${top[i] + 2}/-1">${sg.map(e => chip(e, d)).join('')}</div>`;
     }).join('');
     const items = bars.map(b => {
@@ -978,6 +980,10 @@ const PAGE_CSS = `
 .acp-pg .cc.out{background:#F6F6F4}.acp-pg .cc.hol{background:#FDF2F1}.acp-pg .cc.brk{background:#FFF7E8}.acp-pg .cc.stf{background:#F7F5EE}
 .acp-pg .cd{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:calc(var(--U)*.35);row-gap:0;padding:calc(var(--U)*.22) calc(var(--U)*.42) calc(var(--U)*.12);min-width:0;z-index:1}
 .acp-pg .cd b{font-size:calc(var(--U)*1.2);font-weight:900;flex:none}
+.acp-pg .cd .igs{margin-left:auto;display:inline-flex;flex-wrap:wrap;justify-content:flex-end;gap:calc(var(--U)*.18);align-self:center;min-width:0;order:9}
+.acp-pg .cd .igs i{font-style:normal;font-size:calc(var(--U)*.7);font-weight:800;line-height:1.5;padding:0 calc(var(--U)*.32);border-radius:calc(var(--U)*.25);white-space:nowrap;background:var(--lc,#8A9490);color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.acp-pg .cd .igs i.off{background:#fff;color:#6B7772;box-shadow:inset 0 0 0 1px #9AA6A0;text-decoration:line-through}
+.acp-pg.mono .cd .igs i{background:#fff;color:#111;box-shadow:inset 0 0 0 1px #111}.acp-pg.mono .cd .igs i.off{color:#555;box-shadow:inset 0 0 0 1px #888}
 .acp-pg .cd.out b{color:#B8BDB9;font-weight:700}
 .acp-pg .hn{font-size:calc(var(--U)*.8);font-weight:800;line-height:1.25;color:#C0392B;min-width:0;word-break:keep-all;overflow-wrap:anywhere}
 .acp-pg .hn.s{color:#8A7A4A}

@@ -14,6 +14,7 @@
 <!-- v305 (2026-12-29) 달 보기 새 모양 1단계 — 화면만 바꿈(저장 자료 그대로): 칸 선 또렷하게 · 전 학년 정상 수업인 날 초록 바탕 ·
      칸 아래 «학년 칸»(채움 = 수업 있음 · 빈 칸 = 없음 · 반 칸 = 일부) · 교사만 보는 일정 표시 · 범례.
      v310 기관 글자표(전체 · 아마츠 · 그루터기)를 띠 오른쪽 끝에 늘 보임 · «모두 보기» 학년 칸은 아마츠 일정만 셈 · 시작일을 옮기면 기간 길이 유지.
+     v313 통합 수업 이름 블록을 주간 보기 · 교사용 인쇄(달력형)에도.
      v312 변경 이력 — ⏱ 타임머신 서랍에 «변경 이력» 탭(누가 · 무엇을 · 어떻게 · 언제) · 일정 자세히에 넣은 사람 · 마지막 고침 · 통합 수업 설정도 타임머신 대상.
      v311 통합 수업을 단순하게 — 날짜 줄 오른쪽 «이름 블록»(학년 구분 없이 있음 · 쉼, 쉼은 가로줄) · 학년 띠는 칸 아래 폭을 채워 부서별 한 덩어리로.
      v309 통합 수업(4단계) — 학기마다 «요일 · 학년 · 줄 색»을 정하면 달력 칸 아래에 줄로 보임 · 줄을 누르면 그날만 켜고 끔 · 저장은 academicConfig/integ_*(규칙 v81 그대로) · 교사용 보기에서만.
@@ -1183,7 +1184,7 @@
   html[data-theme="dark"] #rp-body .acl-tabs button[aria-selected="true"]{ background:#D4E9E2; color:#10231C; }
   html[data-theme="dark"] .acl-f button[aria-pressed="true"]{ background:#D4E9E2; color:#10231C; }
   /* v311 통합 수업 — 날짜 줄 오른쪽 이름 블록 (학년 구분 없이 그날 있음 · 쉼) */
-  .cw-n .igbs{ margin-left:auto; display:inline-flex; gap:3px; align-self:flex-start; min-width:0; max-width:100%; flex-wrap:wrap; justify-content:flex-end; }
+  .cw-n .igbs, .wk-dh .igbs{ margin-left:auto; display:inline-flex; gap:3px; align-self:flex-start; min-width:0; max-width:100%; flex-wrap:wrap; justify-content:flex-end; }
   .igb{ -webkit-print-color-adjust:exact; print-color-adjust:exact; display:inline-flex; align-items:center; justify-content:center; height:18px; padding:0 6px; border-radius:5px; box-sizing:border-box;
     font-size:calc(10.5px * max(var(--acf,1),1)); font-weight:700; line-height:1; white-space:nowrap; background:var(--lc,#8A9490); color:#fff; }
   .igb.off{ background:var(--wh,#fff); color:#6B7772; box-shadow:inset 0 0 0 1px #B9C4BE; text-decoration:line-through; }
@@ -1743,7 +1744,7 @@ async function loadCloudVP(){
     try { localStorage.setItem('ac_vp_'+DEV_CLASS, JSON.stringify(p)); } catch(e){}
   } catch(e){}
 }
-const AC_BUILD = 'b32';   // 🔖 공유 화면 하단에 표시 — 배포 확인용
+const AC_BUILD = 'b33';   // 🔖 공유 화면 하단에 표시 — 배포 확인용
 let ORG = 'daniel';       // 지금 보고 있는 기관 (기관마다 학사일정이 다르다)
 let curOrg = 'daniel';    // 학년 대상을 고를 때 쓰는 기관
 
@@ -2895,9 +2896,12 @@ function integCurKey(){ const t = integTermAt(dateStr(curYear, curMonth, 15)) ||
 /* v311 날짜 줄 오른쪽 «이름 블록» — 학년 구분 없이 그날 있음 · 쉼만. 학년별로 다른 것은 눌렀을 때(또는 마우스를 올리면) 보인다.
    좁은 칸(아이패드 · 좁은 창)은 앞 두 글자, 휴대폰은 한 글자. 블록이 셋 넘는 날도 줄여 쓴다. */
 function integShort(n){ return String(n||'').trim().split(/\s+/)[0].slice(0,2); }
-function integBlocksHTML(ds, dayInfo, org){
-  const f = integFor(ds); if(!f) return '';
-  const r = dayGradeStates(ds, dayInfo, org); if(r.closedAll || !r.slots.length) return '';
+/* v313 그날의 통합 수업 목록 — 달 보기 · 주간 보기 · 인쇄가 함께 씀 (anyView: 인쇄는 화면의 교사용/학부모용 보기와 상관없이) */
+function integHits(ds, dayInfo, org, anyView){
+  let f = integFor(ds);
+  if(!f && anyView && !SHARE_MODE){ const t = integTermAt(ds), cfg = t ? INTEG[integKey(t)] : null; if(cfg && cfg.items.length) f = { t, cfg, key:integKey(t) }; }
+  if(!f) return [];
+  const r = dayGradeStates(ds, dayInfo, org); if(r.closedAll || !r.slots.length) return [];
   const hit = [];
   f.cfg.items.forEach(it=>{
     const sts = r.slots.map(g=> integState(f.cfg, it, ds, g, r.states[g]));
@@ -2908,6 +2912,10 @@ function integBlocksHTML(ds, dayInfo, org){
     if(GRADE_FILTER && (mine === 'x' || mine == null)) return;      // 학년을 골라 볼 때 — 그 학년에 원래 없는 수업은 블록을 안 그림
     hit.push({ it, on: GRADE_FILTER ? mine === 'on' : ons.length > 0, say, nome:false });
   });
+  return hit;
+}
+function integBlocksHTML(ds, dayInfo, org){
+  const hit = integHits(ds, dayInfo, org);
   if(!hit.length) return '';
   const mode = PHONE ? 1 : ((OG_NARROW || hit.length > 2) ? 2 : 0);
   return `<span class="igbs${integCanEdit()?' ed':''}${GRADE_FILTER?' solo':''}" onclick="integLaneClick('${ds}',event)">${hit.map(h=>
@@ -2921,7 +2929,7 @@ window.integLaneClick = function(ds, ev){
   openIntegDay(ds);
 };
 function integLegendHTML(){
-  if(SHARE_MODE || curView !== 'teacher' || WEEK_MODE) return '';
+  if(SHARE_MODE || curView !== 'teacher') return '';      // v313 주간 보기에도 블록이 나오므로 범례도 함께
   const ds = dateStr(curYear, curMonth, 15);
   const t = integTermAt(ds) || integTermAt(dateStr(curYear, curMonth, 1)) || integTermAt(dateStr(curYear, curMonth, daysInMonth(curYear, curMonth)));
   const cfg = t ? INTEG[integKey(t)] : null;
@@ -3452,7 +3460,7 @@ function renderWeekGrid(){
     head += `<div class="wk-col${isT?' today':''}${x.dow===6?' sat':''}">
       <div class="wk-dh"><span class="wk-dw">${'일월화수목금토'[x.dow]}</span>
         <span class="wk-dn">${x.d}</span>
-        ${di.holName?`<span class="cw-hn${di.holWho==='staff'?' stf':''}">${esc(di.holName)}</span>`:''}</div>
+        ${di.holName?`<span class="cw-hn${di.holWho==='staff'?' stf':''}">${esc(di.holName)}</span>`:''}${(di.holName && di.holWho !== 'staff') ? '' : integBlocksHTML(x.ds, di, ORG)}</div>
       ${(di.holName && di.holWho !== 'staff') ? '' : gradeCellsHTML(x.ds, di, ORG)}
     </div>`;
   });
@@ -7774,6 +7782,18 @@ window.acPrintCtx = {
     return { terms: lt.length ? lt : ((hit && hit.terms) || []), breaks: (hit && hit.breaks) || [] };
   },
   classStateOf, evKind, orgsOf, evGrades, evColor, catColor,
+  /* v313 통합 수업 이름 블록 — 교사용 인쇄에만 · 지금 보는 캘린더 · 지금 보는 해만 (다른 기관 · 다른 해는 설정을 읽어 두지 않아 비움) */
+  integ(ds, org){
+    try{
+      if(ORG === ORG_ALL || org !== ORG || Number(String(ds).slice(0,4)) !== curYear) return [];
+      const hi = (holInfoMap(curYear) || {})[ds], cn = closedOn(ds);
+      const di = { holName: (hi && hi.name) || cn || '', holWho: hi ? (hi.who || '') : (cn ? 'school' : '') };
+      if(di.holName && di.holWho !== 'staff') return [];
+      const gf = GRADE_FILTER; let out = [];
+      try{ GRADE_FILTER = ''; out = integHits(ds, di, ORG, true).map(h => ({ name: h.it.name, color: integHex(h.it.color), on: h.on })); } finally { GRADE_FILTER = gf; }
+      return out;
+    }catch(_){ return []; }
+  },
 };
 </script>
 
@@ -7783,7 +7803,7 @@ window.acPrintCtx = {
 <script src="menu.js"></script>
 <script src="timemachine.js?v=312"></script>
 <script src="holidays-kr.js"></script>
-<script src="academic-print.js"></script>
+<script src="academic-print.js?v=313"></script>
 <script src="filename.js"></script>
 <script src="drawer.js"></script>
 <script src="sidebar.js"></script>
