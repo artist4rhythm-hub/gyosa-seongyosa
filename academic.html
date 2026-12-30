@@ -13,6 +13,7 @@
 <link rel="icon" type="image/png" href="icon-192.png">
 <!-- v305 (2026-12-29) 달 보기 새 모양 1단계 — 화면만 바꿈(저장 자료 그대로): 칸 선 또렷하게 · 전 학년 정상 수업인 날 초록 바탕 ·
      칸 아래 «학년 칸»(채움 = 수업 있음 · 빈 칸 = 없음 · 반 칸 = 일부) · 교사만 보는 일정 표시 · 범례.
+     v310 기관 글자표(전체 · 아마츠 · 그루터기)를 띠 오른쪽 끝에 늘 보임 · «모두 보기» 학년 칸은 아마츠 일정만 셈 · 시작일을 옮기면 기간 길이 유지.
      v309 통합 수업(4단계) — 학기마다 «요일 · 학년 · 줄 색»을 정하면 달력 칸 아래에 줄로 보임 · 줄을 누르면 그날만 켜고 끔 · 저장은 academicConfig/integ_*(규칙 v81 그대로) · 교사용 보기에서만.
      v308 일정 넣기 2단계 — 제목을 쓰면 지난 일정 추천(고르면 분류 · 색 · 대상 · 수업 여부 · 시각 · 기간 길이를 가져옴) · 선명한 색 16 + 직접 고르기 · 미리 보기를 달력과 같은 학년 칸으로.
      v307 일정 띠를 연한 바탕 + 짙은 글자 + 왼쪽 색 줄로 (흰 글자가 연한 색에서 안 보이던 것) — 저장된 색은 그대로.
@@ -1256,6 +1257,16 @@
   .ig-cell{ height:32px; border:0; border-radius:6px; padding:0; cursor:pointer; background:var(--lc,#8A9490); color:#fff; font-family:inherit; font-size:11px; font-weight:700; }
   .ig-cell.off{ background:var(--wh,#fff); box-shadow:inset 0 0 0 1.5px var(--lc,#8A9490); color:var(--ts,#5A6560); }
   .ig-cell.x{ background:var(--iv,#F1EFEA); color:var(--ts,#8A9490); box-shadow:none; }
+  /* ═══ v310 기관 글자표 — 띠 오른쪽 끝에 «자물쇠 → 기관» 순서로 · 상자 크기는 글자 수와 상관없이 같게 ═══ */
+  .ev-bar.hasr{ position:relative; padding-right:calc(var(--pr, 22px) * max(var(--acf, 1), 1)); }
+  .ev-bar .eb-r{ position:absolute; right:0; top:0; bottom:0; padding:0 3px 0 4px; border-radius:0 5px 5px 0; display:inline-flex; align-items:center; gap:3px; pointer-events:none; background:var(--ct, #EEF1F0); box-shadow:inset 0 1px 0 rgba(31,42,55,.10), inset 0 -1px 0 rgba(31,42,55,.10), inset -1px 0 0 rgba(31,42,55,.10); }
+  html[data-theme="dark"] .ev-bar .eb-r{ background:var(--cd, #26322E); box-shadow:none; }
+  .eb-og.s{ width:15px; }
+  .ev-bar .eb-r .eb-tb{ position:static; flex:none; }
+  .eb-og{ flex:none; width:44px; height:15px; border-radius:4px; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center;
+    color:#fff; font-size:9.5px; font-weight:800; line-height:1; letter-spacing:0; white-space:nowrap; overflow:hidden; }
+  #legend .eb-og{ margin-right:1px; }
+  @media (max-width:640px){ .ev-bar.hasr{ padding-right:var(--pr, 16px); } .ev-bar .eb-r{ padding:0 2px; gap:2px; } .eb-og, .eb-og.s{ width:12px; height:12px; border-radius:3px; font-size:8px; margin-right:3px; position:relative; z-index:1; } #legend .eb-og{ width:auto; min-width:12px; padding:0 3px; margin-right:1px; } }
 </style>
 </head>
 <body>
@@ -1691,7 +1702,7 @@ async function loadCloudVP(){
     try { localStorage.setItem('ac_vp_'+DEV_CLASS, JSON.stringify(p)); } catch(e){}
   } catch(e){}
 }
-const AC_BUILD = 'b29';   // 🔖 공유 화면 하단에 표시 — 배포 확인용
+const AC_BUILD = 'b30';   // 🔖 공유 화면 하단에 표시 — 배포 확인용
 let ORG = 'daniel';       // 지금 보고 있는 기관 (기관마다 학사일정이 다르다)
 let curOrg = 'daniel';    // 학년 대상을 고를 때 쓰는 기관
 
@@ -2223,7 +2234,7 @@ function classDayInfo(ds, dayInfo){
   const org = (ORG===ORG_ALL) ? 'daniel' : ORG;
   const all = GRADE_ORDER[org] || [];
   if(!all.length) return { kind:'none' };
-  const evs = eventsOn(ds).filter(e=>noClassEvent(e));
+  const evs = eventsOn(ds).filter(e=>noClassEvent(e) && orgAllHit(e, org));
   const on = all.filter(g=> !evs.some(e=> evHitsGrade(e, g)));
   if(!on.length) return { kind:'none' };
   if(on.length === all.length) return { kind:'all', grades:on };
@@ -2293,6 +2304,12 @@ function classStateOf(e, grade){
 }
 
 /* 🆕 그날 학년별 종합 상태 — 여러 행사가 겹치면 «더 강한 쪽»(off > part > on)을 따릅니다 */
+/* 🩹 v310 «모두 보기»에서 학년 표 · 학년 칸은 한 기관(아마츠 또는 내 기관)의 학년 — 다른 기관만의 일정은 세지 않습니다 */
+function orgAllHit(e, org){
+  if(ORG !== ORG_ALL) return true;
+  const k = (org && org !== 'all' && org !== ORG_ALL) ? org : 'daniel';
+  return orgsOf(e).some(o=> o === 'all' || o === 'both' || o === k);
+}
 function dayGradeStates(ds, dayInfo, org){
   const slots = gradeSlots(org);
   const out = {};
@@ -2301,7 +2318,9 @@ function dayGradeStates(ds, dayInfo, org){
     || (dayInfo && dayInfo.holName && dayInfo.holWho !== 'staff')
     || !!breakOf(ds) || !termOf(ds);
   if(closedAll){ slots.forEach(g=> out[g] = 'none'); return { states:out, closedAll:true, slots }; }
-  const evs = eventsOn(ds);
+  /* 🩹 v310 «모두 보기»의 학년 칸은 아마츠 학년 — 그루터기만의 일정(휴원 · 행사)은 세지 않습니다 */
+  const sOrg = (org && org !== 'all' && org !== ORG_ALL) ? org : ((ORG === ORG_ALL) ? 'daniel' : ORG);
+  const evs = eventsOn(ds).filter(e=> orgAllHit(e, sOrg));
   const rank = { on:0, part:1, off:2 };
   slots.forEach(g=>{
     let st = 'on';
@@ -2450,7 +2469,8 @@ function weekBars(days){
   days.forEach((cell, i)=>{
     if(!cell) return;
     eventsOn(cell.ds).forEach(e=>{
-      if(e.category === 'closed' && cell.closedName === e.title) return;  // 날짜 옆에 이미 보임
+      /* v310 «휴교·휴일»로 넣은 일정도 띠로 보인다 — 예전엔 «날짜 옆에 이름이 보이니 띠는 뺀다»였는데,
+         날짜 옆 이름도 «띠와 같은 이름이면 뺀다»(holDupOn)여서 둘 다 사라졌다. 이제 띠 한 번만 보인다. */
       const key = e.id;
       if(seen.has(key+'@'+i)) return;
       /* 📝 (v-110) 그날 메모가 있는 날은 띠를 끊어 «그날 한 칸»으로 — 이어진 일정에서도 날마다 메모가 보이게.
@@ -2585,12 +2605,23 @@ function targetDots(e){
 /* 두 기관을 겹쳐 볼 때 어느 기관 것인지 표시
    🏷 v178 이름표: DA전체(두 기관 공통) · 아마츠(다니엘아마츠학교) · 그루터기 — 예전 «전체» · «DA»가 헷갈려서
    폰 달력 칸은 좁아 그림 하나로: 🏛 DA전체 · 🏫 아마츠 · 🌱 그루터기 (구글 캘린더 연결 줄과 같은 그림 · 아래 설명 줄에 뜻) */
-const ORG_MARK = { all:{t:'DA전체',s:'🏛',c:'#00704A',d:'두 기관 공통'}, daniel:{t:'아마츠',s:'🏫',c:'#2FB344',d:'다니엘아마츠학교'}, jihyebit:{t:'그루터기',s:'🌱',c:'#2E4A1F',d:'그루터기 선교원'} };
-function orgMark(e){
-  // 「모두 보기」에서만 — 어느 기관 일정인지 작은 태그로 구분한다
-  if(ORG !== ORG_ALL) return '';
-  const T = ORG_MARK;
-  return orgsOf(e).map(o=>{ const m=T[o]; return m ? `<span class="eb-org" style="background:${m.c}" title="${m.t}">${PHONE && m.s ? m.s : m.t}</span>` : ''; }).join('');
+const ORG_MARK = { all:{t:'DA전체',n:'전체',l:'전',s:'🏛',c:'#1E3932',d:'두 기관 공통'}, daniel:{t:'아마츠',n:'아마츠',l:'아',s:'🏫',c:'#2F5FB3',d:'다니엘아마츠학교'}, jihyebit:{t:'그루터기',n:'그루터기',l:'그',s:'🌱',c:'#B04C12',d:'그루터기 선교원'} };
+/* 🆕 v310 어느 기관 일정인지 — 띠 오른쪽 끝(자물쇠 다음)에 이름 글자표. 늘 보입니다(예전에는 «모두 보기»에서만 띠 앞에).
+   글자 수와 상관없이 상자 크기는 같습니다 (현우님 12/30). 휴대폰의 좁은 칸에서는 한 글자(전 · 아 · 그). 색은 기관마다 정해진 세 가지. */
+function orgKeysOf(e){
+  const a = orgsOf(e).filter(o=> ORG_MARK[o]);
+  if(a.includes('all') || (a.includes('daniel') && a.includes('jihyebit'))) return ['all'];
+  return a.slice(0,1);
+}
+/* 칸이 좁으면(아이패드 세로 · 좁은 창) 한 글자 상자로 — 이름 상자(44px)를 넣으면 제목이 한 글자씩 세로로 접힘 */
+let OG_NARROW = false;
+function ogMeasure(){ try{ const m = $I('cal-mount'); const w = (m && m.clientWidth) || innerWidth; OG_NARROW = (w / 8) < 128; }catch(_){ OG_NARROW = false; } }
+function ogShow(){ return curView === 'teacher' || ORG === ORG_ALL; }      // 학부모용 한 기관 보기에서는 굳이 붙이지 않음
+function orgMark(e, span){
+  if(!ogShow()) return '';
+  const short = PHONE || (OG_NARROW && !(span > 1));
+  return orgKeysOf(e).map(o=>{ const m = ORG_MARK[o];
+    return `<span class="eb-og${short?' s':''}" style="background:${m.c}" role="img" aria-label="${m.n} 일정" title="${m.t} — ${m.d}">${short ? m.l : m.n}</span>`; }).join('');
 }
 
 /* 칸의 행사를 눌렀을 때 — 보기 탭이면 상세 카드, 편집 탭이면 편집 창 */
@@ -2622,19 +2653,22 @@ function barHTML(b, days){
   //  그린 뒤 tuneBarText()가 실제 폭을 재서, 칸에 다 들어가는 글자는 가운데로 다듬는다
   const endCol = b.start + b.span - 1;
   const side = endCol >= 4 ? ' flow-left' : (endCol === 3 ? ' flow-center' : ' flow-right');
+  const om = orgMark(e, b.span);                                        // 🆕 v310 기관 글자표 — 컴퓨터: 띠 오른쪽 끝 · 휴대폰: 띠 맨 앞(제목이 칸 밖으로 흐르므로)
+  const omShort = om.includes('eb-og s');
+  const pr = ((om && !PHONE) ? (omShort ? 19 : 47) : 0) + ((curView === 'teacher' && e.audience === 'teacher') ? (PHONE ? 13 : 17) : 0);
   const tonly = (curView === 'teacher' && e.audience === 'teacher');      // 🆕 v305 · v306 교사만 보는 일정 — 띠 오른쪽 위 동그란 자물쇠
-  const cls = 'ev-bar' + (b.span>1?' wide':'') + (canDrag?' draggable':'') + dim + side + (tonly?' tonly':'');
+  const cls = 'ev-bar' + (b.span>1?' wide':'') + (canDrag?' draggable':'') + dim + side + (tonly?' tonly':'') + (pr?' hasr':'');
   const dmv = (curView === 'teacher' && b.span === 1 && fromDs && e.dayMemos) ? String(e.dayMemos[fromDs] || '') : '';   // 📝 (v-89) 그날 메모
   return `<div class="${cls}" data-ev="${e.id}" data-from="${fromDs}" data-lane="${b.lane==null?0:b.lane}" data-slot="${b.slot==null?'':b.slot}" data-endcol="${endCol}"
     ${canDrag?`draggable="true" ondragstart="onBarDrag(event,'${e.id}','${fromDs}')"`:''}
-    style="grid-column:${b.start+1} / span ${b.span};${barVars(evColor(e))}"
+    style="grid-column:${b.start+1} / span ${b.span};${barVars(evColor(e))}${pr ? ';--pr:' + (pr + 5) + 'px' : ''}"
     title="${tonly?'🔒 교사만 보는 일정 — ':''}${esc(e.title)}${e.subtitle?' · '+esc(e.subtitle):''}${dmv?'\n📝 '+esc(dmv):''}${canDrag?'\n끌어서 날짜를 옮길 수 있어요':''}"
-    onclick="onEvClick('${e.id}', event)">${orgMark(e)}${
+    onclick="onEvClick('${e.id}', event)">${PHONE ? om : ''}${
     (e.startTime && e.endTime) ? `<span class="eb-h">${esc(e.startTime)}</span>` : ''
     }<span class="eb-t">${esc(e.title)}</span>${
     e.subtitle && b.span>1 ? `<span class="eb-s">${esc(e.subtitle)}</span>` : ''}${targetDots(e)}${
     dmv ? `<span class="eb-dm">${esc(dmv)}</span>` : ''}${
-    tonly ? '<span class="eb-tb" role="img" aria-label="교사만 보는 일정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>' : ''}</div>`;
+    (tonly || (om && !PHONE)) ? `<span class="eb-r">${tonly ? '<span class="eb-tb" role="img" aria-label="교사만 보는 일정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>' : ''}${PHONE ? '' : om}</span>` : ''}</div>`;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -2898,6 +2932,7 @@ window.saveIntegDay = async function(){
 
 function render(){
   if(WEEK_MODE){ renderWeekGrid(); return; }        // 🆕 주간 보기는 따로 그립니다
+  ogMeasure();                                      // 🆕 v310 칸 너비에 따라 기관 글자표를 이름 / 한 글자로
   integEnsure();                                    // 🆕 v309 통합 수업 설정을 (학기가 바뀌었으면) 읽어 옴 — 다 읽으면 한 번 더 그림
   const y=curYear, m=curMonth;
   $I('ym-main').textContent = `${y}년 ${m}월`;
@@ -3503,7 +3538,7 @@ function tuneBarText(){
 let _tbtTimer = null;
 window.addEventListener('resize', ()=>{
   clearTimeout(_tbtTimer);
-  _tbtTimer = setTimeout(tuneBarText, 200);
+  _tbtTimer = setTimeout(()=>{ const was = OG_NARROW; ogMeasure(); if(was !== OG_NARROW && !WEEK_MODE){ try{ render(); }catch(_){} } tuneBarText(); }, 200);      // v310 창 너비가 바뀌어 글자표 모양이 달라지면 다시 그림
 });
 
 /* ═══ 🧭 지금 몇 월인지 · 다른 달로 바로 가기 ═══
@@ -3646,10 +3681,10 @@ function renderLegend(){
   });
   html += `<span><i style="background:#E5484D"></i>공휴일 · 휴교</span>`;
   // 🏷 v178 «모두 보기»일 때 일정 앞 이름표의 뜻
-  if(ORG === ORG_ALL){
-    const vis = visibleCals();
+  if(ogShow()){      // 🆕 v310 기관 글자표의 뜻
+    const vis = (ORG === ORG_ALL) ? visibleCals() : ['all', ORG];
     html += `<span class="lg-orgs">${['all','daniel','jihyebit'].filter(k=>vis.includes(k)).map(k=>{ const m=ORG_MARK[k];
-      return `<span><b class="eb-org" style="background:${m.c}">${PHONE ? m.s : m.t}</b>${PHONE ? m.t + ' · ' : ''}${m.d}</span>`; }).join('')}</span>`;
+      const sh = PHONE || OG_NARROW; return `<span><b class="eb-og${sh?' s':''}" style="background:${m.c}">${sh ? m.l : m.n}</b>${sh ? m.n + ' · ' : ''}${m.d}</span>`; }).join('')}</span>`;
   }
   if(!hasHolidayData(y)) html += `<span style="color:var(--goldd,#8A6410)">⚠ ${y}년 공휴일 자료 없음 — 직접 넣어주세요</span>`;
   $I('legend').innerHTML = html;
@@ -4000,8 +4035,14 @@ window.evsDateFix = function(which){
   const s = $I('ev-start'), en = $I('ev-end'); if(!s || !en) return;
   if(which === 's'){
     const prev = s.dataset.prev || '';
+    /* 🆕 v310 시작일을 옮기면 기간 길이를 그대로 — 3일짜리는 3일짜리로 (예전: 끝나는 날이 제자리에 남아 길어지거나 하루로 줄었음) */
+    const D = v => Date.parse(v + 'T00:00:00Z');
+    if(prev && s.value && en.value && en.value > prev && !(dlgWeekdays && dlgWeekdays.size) && !isNaN(D(prev)) && !isNaN(D(s.value))){      // 매주 반복 일정은 끝나는 날을 옮기지 않음
+      const n = Math.round((D(en.value) - D(prev)) / 86400000);
+      if(n > 0 && n < 370) en.value = new Date(D(s.value) + n * 86400000).toISOString().slice(0,10);
+    }
     if(!en.value || en.value < s.value || (prev && en.value === prev)) en.value = s.value;
-    s.dataset.prev = s.value;
+    if(s.value) s.dataset.prev = s.value;
   }
   evsPreview();
 };
@@ -5875,7 +5916,7 @@ function weekClassTable(days){
     const isHol = !!x.holName && x.holWho !== 'staff';   // 교사만 쉬는 날은 학생 수업일
     const off = (dow===0 || dow===6 || isHol || breakOf(x.ds) || !termOf(x.ds));
     return { ds:x.ds, d:x.d, dow, off, holName:isHol?x.holName:'',
-             evs: eventsOn(x.ds).filter(e=>noClassEvent(e)) };
+             evs: eventsOn(x.ds).filter(e=>noClassEvent(e) && orgAllHit(e, org)) };
   });
   const cellOf = (g,c) => {
     if(c.off) return { k:'off', why:c.holName || (c.dow===0||c.dow===6 ? '주말'
@@ -5960,7 +6001,7 @@ function renderClassDays(){
     // 학부모용에서는 «교사만» 쉬는 날을 없는 것으로 본다
     const isHol = !!holName && !(holWho==='staff');
     const off = (dow===0 || dow===6 || isHol || breakOf(ds) || !termOf(ds));
-    const evs = eventsOn(ds).filter(e=>noClassEvent(e));
+    const evs = eventsOn(ds).filter(e=>noClassEvent(e) && orgAllHit(e, org));
     cols.push({ d, ds, dow, off, holName: isHol?holName:'', evs });
   }
   const cellOf = (g, c) => {
