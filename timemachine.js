@@ -636,7 +636,7 @@ const TM = {
     let rows = [];
     try {
       const all = await F.getDocs(F.collection(c.db,'snapshots'));
-      all.forEach(d=>{ const v = d.data(); if(!v.part) rows.push({id:d.id, ...v}); });
+      all.forEach(d=>{ const v = d.data(); if(!v.part && !v.log) rows.push({id:d.id, ...v}); });   // v312 변경 이력 기록(log)은 되돌릴 자료가 아니라 여기서 뺌
     } catch(e){ el.innerHTML = `<p class="empty">불러올 수 없습니다: ${this._esc(e.message)}</p>`; return; }
     rows.sort((a,b)=>(b.at?.seconds||0)-(a.at?.seconds||0));
     const pages = Array.from(new Set(rows.map(r=>r.pageLabel||r.page))).filter(Boolean);
