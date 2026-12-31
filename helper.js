@@ -139,6 +139,7 @@ html[data-theme="dark"]{--hp-perm-bg:#132131;--hp-perm-ln:#27405C;--hp-perm-tx:#
   align-items:center;justify-content:center;transition:transform .22s ease,opacity .22s ease;-webkit-tap-highlight-color:transparent}
 #hp-fab.hide{transform:translateY(90px);opacity:0;pointer-events:none}
 @media(max-width:768px){#hp-fab{display:flex}}
+html.hp-tb #hp-fab{display:none!important}   /* 🧭 v318 위 막대에 돋보기가 있으면 떠 있는 단추는 숨김 */
 body.share-mode #hp-fab,body.share-mode #hp-tip{display:none!important}
 html.hp-open #hp-fab{opacity:0;pointer-events:none}
 
@@ -765,6 +766,7 @@ html[data-theme="dark"] .hp-btn.pr{color:#06130E}
   let liftT = 0;
   function liftSoon(){ clearTimeout(liftT); liftT = setTimeout(liftFab, 120); }
   function liftFab(){
+    try{ const th = document.querySelector('#tb .tb-help'); document.documentElement.classList.toggle('hp-tb', !!(th && th.getClientRects().length)); }catch(e){}
     const b = $('hp-fab'); if(!b || !phone()) return;
     const mt = $('mtab'), base = mt ? mt.getBoundingClientRect().top : innerHeight;
     let top = base;
@@ -798,7 +800,8 @@ html[data-theme="dark"] .hp-btn.pr{color:#06130E}
     if(ls.get(TIP_KEY) || ss.get(TOUR_KEY) || isHelperOpen() || T.a || document.body.classList.contains('share-mode')) return;
     if(busy()){ if(++tipTries < 10) setTimeout(showTip, 2500); return; }
     const ph = phone();
-    const anchor = ph ? $('hp-fab') : document.querySelector('#tb .tb-help');
+    const fb = $('hp-fab');
+    const anchor = (ph && fb && fb.getClientRects().length) ? fb : document.querySelector('#tb .tb-help');
     if(!anchor || !anchor.getClientRects().length) return;
     ls.set(TIP_KEY, '1');
     const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);

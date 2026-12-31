@@ -32,7 +32,7 @@ const RightPanel = {
     this._ensureDom();
   },
   _ensureDom(){
-    if(document.getElementById('rp-handle')) return;
+    if(this._btn || document.getElementById('rp-handle')){ this._dock(); return; }
     const css = document.createElement('style');
     css.textContent = `
       #rp-handle{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:800;
@@ -99,6 +99,15 @@ const RightPanel = {
       .tm-empty{font-size:12px;color:var(--tl,#999);padding:4px 2px}
       .tm-note{font-size:11px;color:var(--tl,#999);line-height:1.6;margin-top:2px}
       @media (max-width:600px){ #rp-handle{padding:11px 6px;font-size:11.5px} }
+      /* 🧭 v318 위 막대가 있는 화면에서는 떠 있는 꼬리표 대신 위 막대 오른쪽의 아이콘으로 (글 · 단추를 가리지 않게) */
+      #rp-handle.rp-dock{position:static;transform:none;writing-mode:horizontal-tb;width:34px;height:34px;min-width:34px;padding:0;margin:0;border-radius:9px;
+        background:transparent;color:var(--ink-2,#4D5852);box-shadow:none;opacity:1;letter-spacing:0;display:inline-flex;align-items:center;justify-content:center;flex:none;top:auto;bottom:auto}
+      #rp-handle.rp-dock:hover{background:var(--sb-mint-2,#E4F1EA);color:var(--sb-green,#00704A)}
+      #rp-handle.rp-dock:focus-visible{outline:2px solid var(--sb-green,#00704A);outline-offset:1px}
+      #rp-handle.rp-dock .material-symbols-rounded{font-size:21px}
+      html[data-theme="dark"] #rp-handle.rp-dock{color:#C8D3CE}
+      html[data-theme="dark"] #rp-handle.rp-dock:hover{background:#20352C;color:#7FD9B0}
+      @media print{ #rp-handle{display:none !important} }
       /* 📱 v180 패드 · 폰 · 좁은 창 — 글자 없이 ⏱ 만 (오른쪽 끝 칸 · 달력 토요일 칸을 가리지 않게) */
       @media (max-width:1100px), (pointer:coarse){ #rp-handle{padding:9px 4px;font-size:13px;letter-spacing:0;opacity:.78;top:auto;bottom:calc(140px + env(safe-area-inset-bottom));transform:none} #rp-handle .lb{display:none} }
     `;
@@ -108,6 +117,9 @@ const RightPanel = {
     btn.innerHTML = '⏱<span class="lb"> 타임머신</span>'; btn.title = '타임머신 — 저장 직전 모습으로 되돌리기'; btn.setAttribute('aria-label', '타임머신');
     btn.onclick = ()=>this.open();
     document.body.appendChild(btn);
+    this._btn = btn; this._btnHtml = btn.innerHTML;
+    this._dock();
+    if(!this._dockT) this._dockT = setInterval(()=>this._dock(), 1200);   // 위 막대가 늦게 생기거나 다시 그려져도 제자리로
     const wrap = document.createElement('div');
     wrap.id = 'rp-wrap';
     wrap.innerHTML = `
@@ -120,6 +132,17 @@ const RightPanel = {
     document.body.appendChild(wrap);
     wrap.querySelector('#rp-bk').onclick = ()=>this.close();
     wrap.querySelector('#rp-close').onclick = ()=>this.close();
+  },
+  /* 🧭 v318 위 막대(#tb .tb-right)가 있으면 그 안의 아이콘으로, 없으면(공유 화면 등) 예전처럼 화면 오른쪽 꼬리표로 */
+  _dock(){
+    const b = this._btn; if(!b) return;
+    const r = document.querySelector('#tb .tb-right');
+    if(r && r.getClientRects().length){
+      if(b.parentNode !== r){ r.insertBefore(b, r.querySelector('a.tb-ic') || null); }
+      if(!b.classList.contains('rp-dock')){ b.classList.add('rp-dock'); b.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">history</span>'; }
+    }else if(b.parentNode !== document.body || b.classList.contains('rp-dock')){
+      b.classList.remove('rp-dock'); b.innerHTML = this._btnHtml; document.body.appendChild(b);
+    }
   },
   open(){
     this._ensureDom();

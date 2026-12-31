@@ -416,7 +416,7 @@ window.gxPh = function(o){ window.__gxPh = Object.assign(window.__gxPh || {}, o 
 function loadShowroom(){
   if(!document.getElementById('gx-css')){
     const l = document.createElement('link');
-    l.id = 'gx-css'; l.rel = 'stylesheet'; l.href = 'showroom.css?v=188';
+    l.id = 'gx-css'; l.rel = 'stylesheet'; l.href = 'showroom.css?v=318';
     document.head.appendChild(l);
   }
   if(!window.__gxOn && !document.getElementById('gx-js')){
@@ -858,7 +858,8 @@ function injectSidebarCSS(){
   font:800 12.5px/1 inherit;font-family:inherit;padding:7px 12px 7px 10px;margin-right:4px;cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s;}
 .tb-help:hover{border-color:var(--gm);background:var(--sb-mint-2);}
 .tb-help-i{font-size:14px;line-height:1;}
-@media(max-width:768px){ .tb-help{display:none;} }
+@media(max-width:768px){ .tb-help{display:inline-flex;} }
+@media(max-width:768px){ .tb-right{gap:2px !important;} .tb-find{border-color:transparent !important;background:transparent !important;padding:0 6px !important;min-width:0 !important;} }   /* 🧭 v318 휴대폰도 위 막대의 돋보기로 (떠 있는 동그라미 대신) */
 
 #mn{flex:1;min-width:0;padding:var(--page-pad-y) var(--page-pad-x);zoom:var(--zoom);}
 
