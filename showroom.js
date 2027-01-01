@@ -54,6 +54,7 @@
   /* 맨 앞 그림 문자 하나 (변형 선택자 · 이어 붙인 사람 모양까지) */
   const LEAD = /^(\s*)((?:[←-⇿⌀-⏿☀-➿⬀-⯿]|[\u{1F300}-\u{1FAFF}])️?(?:‍(?:[☀-➿]|[\u{1F300}-\u{1FAFF}])️?)*)/u;
   const SEL = 'button,a,label,summary,th,h1,h2,h3,h4,.subtbtn,.tab-sub,.tab-main,.tbtn,.tabbtn,.pg-link,.actitle,.mtitle,.dir-sec,.dir-gt,.chip,' +
+              '.gx-t,html[data-gx-pk="parentadm"] .ct,html[data-gx-pk="myparents"] .ct,.cp-hd b,.pc-gh,.botl,#w-title,.sa-newsite,' +                       // v319 맨 앞 그림 문자가 남아 있던 칸 제목 · 안내
               '.hm-sec,.tl,.ptitle,.wx-t,.mm-t,.wc-t,.sl-t,.hm-tdc,.hm-qt-ic,.hm-ti';   // 홈 · 시간표 · 증명서의 칸 제목
   const SKIP = '[contenteditable="true"],[contenteditable=""],textarea,select,option,script,style,pre,code,svg,.ProseMirror,.no-gx,.gxe,#sb,' +
                '#union-key,' +                                                    // 숨은 문(연합 열쇠)은 그림 그대로 — 알아보기 쉬운 아이콘이 되면 안 됨
@@ -325,6 +326,7 @@
   /* ── ③ 기관 띠 · 바로 가기 칩 → 상단 바 ──
      · 원래 자리에 표시(주석)를 남기고 옮긴다 → 화면이 좁아지면(창 줄이기 · 폰 돌리기) 제자리로 돌려놓는다 */
   function park(el, minW){
+    if(el && (window.innerWidth || 1024) > minW) el.classList.remove('gx-end');
     const slot = document.getElementById('tb-org');
     if(!el || !slot) return;
     const wide = (window.innerWidth || 1024) > minW;
@@ -352,6 +354,17 @@
     let pl = slot && slot.querySelector('.pg-links');
     if(!pl && mn) pl = [...mn.querySelectorAll('.pg-links')].find(x => x.getClientRects().length && !x.closest('.tc,.acard,.mbox') && !x.querySelector('input,select,textarea'));
     if(pl) park(pl, 900);
+    /* 📱 v319 휴대폰 — «내 정보 · 로그아웃» 줄은 그 화면 맨 아래로 (첫 화면 한 줄을 아끼기 · 넓어지면 제자리로) */
+    if(pl && mn && mn.contains(pl) && pl.querySelector('[onclick*="doLogout"]')){
+      const ph = (window.innerWidth || 1024) <= 768, pa = pl.parentNode;
+      if(ph && pa.lastElementChild !== pl){
+        if(!pl.__gxHome){ pl.__gxHome = document.createComment('gx-home'); pa.insertBefore(pl.__gxHome, pl); }
+        pa.appendChild(pl); pl.classList.add('gx-end');
+      } else if(!ph && pl.classList.contains('gx-end')){
+        pl.classList.remove('gx-end');
+        if(pl.__gxHome && pl.__gxHome.isConnected) pl.__gxHome.parentNode.insertBefore(pl, pl.__gxHome);
+      }
+    }
   }
   window.gxMoveOrgBar = function(){ moveOrgBar(); moveLinks(); };
   let rz = 0;
