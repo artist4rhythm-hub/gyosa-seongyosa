@@ -18,6 +18,7 @@
      v315 «목록 · 연간» 보기 — 인쇄의 목록형 · 한눈에와 같은 그림을 화면에서 골라 봄(월 · 주 · 목록 · 연간) · «이대로 인쇄».
      v314 날짜 서랍 — 달 보기에서 날짜를 누르면 오른쪽 서랍(일정 · 학년별 수업 · 통합 수업 · 일정 넣기). 일정 넣기는 서랍 안 단추로.
           날짜 칸 구분선을 얇고 짙게 · 기관 글자표를 테두리 꼬리표로(통합 수업 블록과 구분).
+     v320 변경 이력 잠금 준비(규칙 v82) — 쓴 사람은 로그인한 본인 번호로 · 오래된 기록 정리는 수퍼관리자만.
      v318 고르는 단추를 한 가지 모양으로(밝은 화면 연한 바탕 + 흰 알약 · 어두운 화면 짙게 채움) · 타임머신은 위 막대 아이콘으로.
      v317 «보기 · 설정» 서랍을 아이콘 줄 + 한 칸으로 — 오른쪽 끝 아이콘 줄(보기 · 캘린더 · 학년 · 학년도 · 꾸미기 · 타임머신) · 위에 «보는 중» · 같은 종류 단추는 같은 크기 · 그림 문자 대신 선 그림.
      v313 통합 수업 이름 블록을 주간 보기 · 교사용 인쇄(달력형)에도.
@@ -1927,7 +1928,7 @@ async function loadCloudVP(){
     try { localStorage.setItem('ac_vp_'+DEV_CLASS, JSON.stringify(p)); } catch(e){}
   } catch(e){}
 }
-const AC_BUILD = 'b39';   // 🔖 공유 화면 하단에 표시 — 배포 확인용
+const AC_BUILD = 'b40';   // 🔖 공유 화면 하단에 표시 — 배포 확인용
 let ORG = 'daniel';       // 지금 보고 있는 기관 (기관마다 학사일정이 다르다)
 let curOrg = 'daniel';    // 학년 대상을 고를 때 쓰는 기관
 
@@ -2998,12 +2999,14 @@ function acDiff0(a, b){
   if((a.subtitle||'') !== (b.subtitle||'')) out.push('덧붙임 글 바뀜');
   return out.length ? out.slice(0,4).join(' · ') + (out.length > 4 ? ` 외 ${out.length-4}` : '') : '내용 고침';
 }
+/* v320 로그인한 본인의 번호 — 규칙 v82 가 «변경 이력의 쓴 사람 = 본인»만 받으므로 로그인 정보에서 바로 읽는다 */
+function acMyUid(){ try{ return (auth && auth.currentUser && auth.currentUser.uid) || (CU && CU.uid) || ''; }catch(_){ return (CU && CU.uid) || ''; } }
 function acLog(act, title, detail, x){
   try{
     if(!CU || SHARE_MODE) return;
     const rec = { key:ACLOG_KEY, log:true, page:'academic', pageLabel:'학사일정', col:'academicEvents',
       act:String(act), title:String(title||'').slice(0,80), detail:String(detail||'').slice(0,240), label:`${act}: ${String(title||'').slice(0,60)}`,
-      evId:String((x && x.evId) || ''), org:String((x && x.org) || (ORG === ORG_ALL ? '' : ORG)), at:Timestamp.now(), byUid:CU.uid||'', byName:CU.name||'' };
+      evId:String((x && x.evId) || ''), org:String((x && x.org) || (ORG === ORG_ALL ? '' : ORG)), at:Timestamp.now(), byUid:acMyUid(), byName:CU.name||'' };      // v320 쓴 사람 = 로그인한 본인 (규칙 v82 가 본인 것만 받음)
     if(ACLOG) ACLOG.unshift({ id:'tmp' + Date.now(), ...rec });
     addDoc(collection(db,'snapshots'), rec).then(()=>{ try{ if(window.RightPanel && window.RightPanel._open && AC_TAB === 'log') window.RightPanel.refresh(); }catch(_){} }).catch(()=>{});
   }catch(_){}
@@ -3013,9 +3016,9 @@ async function acLogLoad(force){
   const g = await getDocs(query(collection(db,'snapshots'), where('key','==',ACLOG_KEY)));
   const rows = []; g.forEach(d=>{ const v = d.data(); if(v && v.log) rows.push({ id:d.id, ...v }); });
   rows.sort((a,b)=> ((b.at && b.at.seconds)||0) - ((a.at && a.at.seconds)||0));
-  /* 1년 지난 기록은 담당자가 열 때 조금씩 정리 (한 번에 40개까지) */
+  /* 1년 지난 기록은 수퍼관리자가 열 때 조금씩 정리 (한 번에 40개까지) — v320 규칙 v82 부터 변경 이력은 수퍼관리자만 지울 수 있음 */
   const lim = Date.now()/1000 - 366*86400, old = rows.filter(r=> ((r.at && r.at.seconds)||0) < lim);
-  if(old.length && CAN_EDIT){ old.slice(0,40).forEach(r=>{ deleteDoc(doc(db,'snapshots',r.id)).catch(()=>{}); }); }
+  if(old.length && CU && CU.role === 'super'){ old.slice(0,40).forEach(r=>{ deleteDoc(doc(db,'snapshots',r.id)).catch(()=>{}); }); }
   ACLOG = rows.filter(r=> ((r.at && r.at.seconds)||0) >= lim); ACLOG_AT = Date.now();
   return ACLOG;
 }
@@ -3033,7 +3036,7 @@ async function acLogRender(el){
   try{ rows = await acLogLoad(); }catch(e){ el.innerHTML = `<div class="tm-empty">변경 이력을 불러오지 못했어요 — ${esc(saveFailWhy(e))}</div>`; return; }
   const F = [['all','모두'],['넣음','넣음'],['고침','고침'],['지움','지움'],['me','내 것']];
   const mine = r => ORG === ORG_ALL || !r.org || r.org === 'all' || r.org === 'both' || r.org === ORG;      // 지금 보는 캘린더(+공통) 것만
-  const list = rows.filter(mine).filter(r=> ACLOG_F === 'all' ? true : (ACLOG_F === 'me' ? r.byUid === (CU && CU.uid) : (ACLOG_F === '고침' ? ['고침','옮김','되돌림','설정'].includes(r.act) : r.act === ACLOG_F)));
+  const list = rows.filter(mine).filter(r=> ACLOG_F === 'all' ? true : (ACLOG_F === 'me' ? (r.byUid === acMyUid() || r.byUid === (CU && CU.uid)) : (ACLOG_F === '고침' ? ['고침','옮김','되돌림','설정'].includes(r.act) : r.act === ACLOG_F)));
   const canR = CAN_EDIT || ['super','org_admin'].includes(CU && CU.role);
   const body = list.slice(0,120).map(r=>{
     const idOk = /^[A-Za-z0-9_-]{1,64}$/.test(String(r.evId||''));      // 단추의 onclick에 넣기 전에 번호 모양 확인
